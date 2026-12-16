@@ -7,6 +7,6 @@
   "keep_vars": true,
   "kv_namespaces": [
     // replace PASTE_KV_ID_HERE with the ID of your rf-orders namespace (Storage & Databases > KV)
-    { "binding": "ORDERS", "id": "PASTE_KV_ID_HERE" }
+    { "binding": "ORDERS", "id": "9745d076bf30407d8ed9dd45c1cdd1da" }
   ]
 }
