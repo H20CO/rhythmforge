@@ -1,0 +1,12 @@
+{
+  // RhythmForge bot. Cloudflare reads this when it deploys from GitHub.
+  "name": "rf-bot",
+  "main": "worker.js",
+  "compatibility_date": "2025-12-01",
+  // keeps the Variables you set in the Cloudflare dashboard (OWNER_ID, APP_URL, PRICE_STARS) on every deploy
+  "keep_vars": true,
+  "kv_namespaces": [
+    // replace PASTE_KV_ID_HERE with the ID of your rf-orders namespace (Storage & Databases > KV)
+    { "binding": "ORDERS", "id": "PASTE_KV_ID_HERE" }
+  ]
+}
