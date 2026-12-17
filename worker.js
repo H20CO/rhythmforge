@@ -13,6 +13,9 @@
 //   PRICE_STARS           price in Telegram Stars for every 30 s of video (200 → 30 s = 200⭐, 60 s = 400⭐; 0 = free, no payment step)
 //   MAX_CLIPS             most photos/videos a customer can send (default 15)
 //   PRIORITY_STARS        extra Stars to skip the line (0 = no such option)
+//   FREE_TRIAL            1 (default) = once you charge (PRICE_STARS > 0), each new customer's first video is free; 0 = off
+//   TRIAL_SECONDS         length of the free trial video (default 30)
+//   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
 //   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
 //   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
 //   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
@@ -58,7 +61,10 @@ const DESC = {
   'Minimal': 'clean cuts on the beat, no effects, full screen'
 };
 const presets = env => { const L = String(env.PRESETS || '').split(',').map(x => x.trim()).filter(x => ALL_PRESETS.includes(x)); return L.length ? L : ALL_PRESETS; };
-const limitFor = (env, d) => d && d.custom ? customMax(env) : maxClips(env);
+const trialOn = env => per30(env) > 0 && String(env.FREE_TRIAL ?? '1') !== '0';
+const trialSecs = env => Math.max(5, Math.min(maxSecs(env), Number(env.TRIAL_SECONDS) || 30));
+const trialClips = env => Math.max(1, Math.min(100, Number(env.TRIAL_CLIPS) || 10));
+const limitFor = (env, d) => d && d.custom ? customMax(env) : d && d.trial ? Math.min(trialClips(env), maxClips(env)) : maxClips(env);
 const maxClips = env => env._pc ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50)) : Math.max(1, Math.min(100, Number(env.MAX_CLIPS) || 15));   // PC mode (set from the Station) allows more
 const maxSecs = env => Math.max(15, Math.min(300, Number(env.MAX_SECONDS) || 90));
 const SHAPES = { v: ['Vertical 9:16', '📱'], h: ['Horizontal 16:9', '🖥'], q: ['Square 1:1', '⬛'] };
@@ -96,6 +102,7 @@ async function newStationLink(env) {
 // Remove an order. A paid order gets its Stars back and the customer is told; unpaid ones (tests) go quietly unless notify is set.
 async function cancelOrder(env, o, notify, quiet) {
   let refunded = false;
+  if (o.trialUse && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { delete u.trialUsed; await putJ(env, 'user:' + u.id, u); } o.trialUse = false; }
   if (o.creditsUsed && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.credits = (u.credits || 0) + o.creditsUsed; await putJ(env, 'user:' + u.id, u); } o.creditsUsed = 0; }
   if (o.paid && o.charge && o.user && o.user.id) { const r = await TG(env, 'refundStarPayment', { user_id: o.user.id, telegram_payment_charge_id: o.charge }); refunded = !!r.ok; }
   if (quiet) {} else if (refunded) await say(env, o.chat, `Your order #${o.id} was cancelled and your ${o.paid}⭐ were refunded.`);
@@ -185,6 +192,7 @@ async function idxDel(env, id) { const ids = (await getJ(env, 'idx')) || []; if 
 
 async function placeOrder(env, o) {
   o.created = Date.now(); delete o.step;
+  if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; await putJ(env, 'user:' + u.id, u); }
   if (reviewMedia(env)) {
     o.status = 'review'; await saveOrder(env, o);
@@ -217,7 +225,7 @@ async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
-  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
   for (let k = 0; k < idx.length; k += 10) {
     const part = idx.slice(k, k + 10);
@@ -453,6 +461,10 @@ async function onUpdate(env, u) {
     if (q.data === 'done') return askPreset(env, cd);
     if (q.data.startsWith('p:')) { const L = presets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
     if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLength(env, cd); }
+    if (q.data === 'l:trial' && cd.step === 'length') {
+      const u = await getJ(env, 'user:' + q.from.id); if (!cd.trial || (u && u.trialUsed)) return say(env, cd.chat, 'Your free trial was already used. Pick a length below.');
+      const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialSecs(env), dur) : trialSecs(env); cd.free = true; cd.trialUse = true; return checkout(env, cd);
+    }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
     if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
     if (q.data.startsWith('k:') && cd.step === 'speed') { cd.priority = q.data === 'k:1'; return checkout(env, cd); }
@@ -532,7 +544,7 @@ async function onUpdate(env, u) {
   if (t === '/start' || t.startsWith('/start ')) {
     const su = await onStart(env, from, t.split(' ')[1] || '');
     const extra = isOwner(env, from.id) ? '\n\n<b>You are the owner.</b> Menu button → RhythmForge → ✈ Orders → ▶ Auto-render queue. /orders lists the queue, /clearqueue removes unfinished orders, /station gives you a link to render from a computer without Telegram.' : '';
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n\n${HOW(env)}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n\n${HOW(env)}${trialOn(env) && !su.trialUsed ? `\n\n🎁 <b>Your first video is free</b> (${trialSecs(env)} s, up to ${trialClips(env)} photos/videos). Tap Make my video to try it.` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []) } });
   }
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
   if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
@@ -618,7 +630,7 @@ async function onUpdate(env, u) {
   }
   if (d.step === 'song') {
     const f = m.audio || m.voice || m.video || m.video_note || (m.document && /audio|video|octet/.test(m.document.mime_type || '') ? m.document : null);
-    if (!f) return say(env, chat, 'Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.');
+    if (!f) return say(env, chat, 'Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
     d.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
     d.step = 'clips'; d.clips = []; await putJ(env, 'draft:' + chat, d, 86400);
@@ -674,6 +686,7 @@ async function askLength(env, d) {
     const frow = fr.map(x => ({ text: `🎁 ${fmt2(x)} free · ${x} credits`, callback_data: 'l:f' + x })), fRows = [];
     for (let i = 0; i < frow.length; i += 2) fRows.push(frow.slice(i, i + 2));
     rows.unshift(...fRows);
+    if (d.trial) { const ts = dur ? Math.min(trialSecs(env), dur) : trialSecs(env); rows.unshift([{ text: `🎁 ${ts} s · free trial`, callback_data: 'l:trial' }]); }
     const nx = freeLens(env).find(x => x > c);
     note = fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
@@ -696,9 +709,10 @@ async function checkout(env, d) {
 
 async function startOrder(env, chat, from, custom) {
   if (custom && !customOn(env)) return;
-  await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
-  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom }, 86400);
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + '🎵 Send me the song as an audio file (MP3 is best, max 20 MB). /cancel to stop.');
+  const u = await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
+  const trial = !custom && trialOn(env) && !u.trialUsed;
+  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial }, 86400);
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialSecs(env)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '🎵 Send me the song as an audio file (MP3 is best, max 20 MB). /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
 }
 
 async function sendFile(env, chat, blob, name, caption, markup, thread) {
