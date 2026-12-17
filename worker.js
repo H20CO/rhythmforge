@@ -804,6 +804,10 @@ async function openStore(env) {
 }
 let MOVED_CHECKED = false;
 async function migrate(env, st) {   // copy everything from KV into D1, once
+  // several copies of the bot can start at the same moment: only the one that claims the move does it (and messages you)
+  if (await st.get('meta:migrated')) { MIGRATED = true; return; }
+  const claim = await env.DB.prepare("INSERT INTO kv (k, v, exp) VALUES ('meta:migrating', ?1, NULL) ON CONFLICT(k) DO NOTHING").bind(String(Date.now())).run();
+  if (!claim || !claim.meta || !claim.meta.changes) { MIGRATED = true; return; }
   const kv = env.ORDERS, now = Math.floor(Date.now() / 1000); let n = 0, cursor, rows = [];
   do {
     const r = await kv.list({ cursor }); cursor = r.list_complete ? null : r.cursor;
