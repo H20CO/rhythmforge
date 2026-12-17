@@ -1,0 +1,790 @@
+// RhythmForge Telegram bot — runs free on Cloudflare Workers (no PC needed).
+//
+// Customers: /start → send the song (MP3 or a video) → send their photos/videos → pick a style → pay in Stars (or free)
+//   → they get a place in the queue → the finished video arrives in the chat.
+// You (the owner): open the Mini App from the menu button and tap "Auto-render queue": your phone builds and sends
+//   every queued video by itself. You can also still edit by hand.
+//
+// Settings (Worker → Settings → Variables and Secrets):
+//   BOT_TOKEN   (secret)  the token @BotFather gave you
+//   OWNER_ID              your Telegram user id (ask @userinfobot)
+//   APP_URL               where the Mini App page lives, e.g. https://yourname.github.io/rhythmforge/
+//   SETUP_KEY   (secret)  any password you make up; used once to connect the bot
+//   PRICE_STARS           price in Telegram Stars for every 30 s of video (200 → 30 s = 200⭐, 60 s = 400⭐; 0 = free, no payment step)
+//   MAX_CLIPS             most photos/videos a customer can send (default 15)
+//   PRIORITY_STARS        extra Stars to skip the line (0 = no such option)
+//   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
+//   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
+//   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
+//   CUSTOM                1 (default) = customers can ask for a custom edit you make by hand and price yourself; 0 = off
+// Orders group (optional): make a group, turn on Topics, add the bot as admin with "Manage topics", send /here in it.
+//   Every order then gets its own topic; text you write in a topic goes to that customer and their replies come back.
+//   MAX_CLIPS_PC          most photos/videos while you render in PC mode (default 50)
+//   MAX_SECONDS           longest video made (default 90; longer songs use the part around the drop)
+//   PRESETS               optional: the styles customers can pick, comma separated (default: all)
+//   REVIEW_MEDIA          1 (default) = you get every photo/video to approve or decline before it is queued; 0 = skip
+//   REVIEW_RESULT         1 (default) = finished videos come to you first with Send / Redo buttons; 0 = straight to the customer
+// Binding (Worker → Settings → Bindings): KV namespace bound as ORDERS
+
+const tok = env => String(env.BOT_TOKEN || '').trim().replace(/^bot/i, '');   // copied tokens often carry a space or line break
+const TG = async (env, method, body) => {
+  for (let k = 0; ; k++) {
+    const r = await (await fetch(`https://api.telegram.org/bot${tok(env)}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
+    const wait = r.error_code === 429 ? ((r.parameters && r.parameters.retry_after) || 1) : 0;   // Telegram's rate limit: wait and try once more
+    if (!wait || k > 0 || wait > 15) return r;
+    await new Promise(res => setTimeout(res, wait * 1000));
+  }
+};
+
+const say = (env, chat, text, extra) => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true }, extra || {}));
+const esc = s => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const isOwner = (env, id) => String(id) === String(env.OWNER_ID).trim();
+const newId = () => Date.now().toString(36).slice(-6) + Math.floor(Math.random() * 36 * 36).toString(36);
+
+const ALL_PRESETS = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Smooth Cinematic', 'Rapid Fire', 'Building Intensity', 'Sync Wall', 'Colour Story', 'Drop Riser', 'Flow', 'Matched Panels', 'Cock Hero', 'Minimal'];
+const DESC = {
+  'PMV Hype': 'cuts on every hit, mirrored side panels, neon glow and glitch, building up through the song',
+  'PMV Hypno': 'PMV Hype plus a pulsing spiral, pink flashes and strobe on drops (⚠️ flashing light)',
+  'High Energy Montage': 'fast cuts in the loud parts, split screens and punchy hits',
+  'Smooth Cinematic': 'long shots, slow push-ins and soft dissolves, calm and movie-like',
+  'Rapid Fire': 'a cut on every beat, grids and speed ramps everywhere, the fastest style',
+  'Building Intensity': 'starts calm and full screen, then panels, pace and effects grow with the music',
+  'Sync Wall': 'grids where every clip moves on the same beats, colour-matched, with a riser into each drop',
+  'Colour Story': 'calm and colour-led: clips with similar colours grouped together, dreamy glow, long shots',
+  'Drop Riser': 'a big build into every drop: sliding strips, a grid that fills panel by panel, then a slam',
+  'Flow': 'smooth transitions on every cut: whips, light leaks, flashes on drops, reveals in calm parts',
+  'Matched Panels': 'split screens where the side panels match the main one in colours and setting',
+  'Cock Hero': 'a beat meter with stroke rounds (slow, normal, fast), rest rounds and an edge before each drop',
+  'Minimal': 'clean cuts on the beat, no effects, full screen'
+};
+const presets = env => { const L = String(env.PRESETS || '').split(',').map(x => x.trim()).filter(x => ALL_PRESETS.includes(x)); return L.length ? L : ALL_PRESETS; };
+const limitFor = (env, d) => d && d.custom ? customMax(env) : maxClips(env);
+const maxClips = env => env._pc ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50)) : Math.max(1, Math.min(100, Number(env.MAX_CLIPS) || 15));   // PC mode (set from the Station) allows more
+const maxSecs = env => Math.max(15, Math.min(300, Number(env.MAX_SECONDS) || 90));
+const SHAPES = { v: ['Vertical 9:16', '📱'], h: ['Horizontal 16:9', '🖥'], q: ['Square 1:1', '⬛'] };
+const reviewMedia = env => String(env.REVIEW_MEDIA ?? '1') !== '0';
+const reviewResult = env => String(env.REVIEW_RESULT ?? '1') !== '0';
+const per30 = env => Math.max(0, Math.round(Number(env.PRICE_STARS) || 0));
+const priceFor = (env, sec) => Math.ceil(per30(env) * Math.max(30, sec || 30) / 30);   // paid videos are at least 30 s; 200 per 30 s → 45 s = 300, 60 s = 400
+const FREE_SECS = 10;   // 1 credit = 1 second of a free video; the shortest free video is 10 s
+const freeLens = env => [FREE_SECS, 30, 45, 60, 90, 120, 180, 240, 300].filter(x => x <= maxSecs(env));
+const prio = env => Math.max(0, Math.round(Number(env.PRIORITY_STARS) || 0));
+const customOn = env => String(env.CUSTOM ?? '1') !== '0';
+const customMax = env => Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50));
+const totalFor = (env, d) => d.custom ? (d.quote || 0) : d.free ? 0 : priceFor(env, d.seconds) + (d.priority ? prio(env) : 0);
+const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
+const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
+const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
+const DAY = 24 * 3600 * 1000;
+const queueSort = (a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
+const LENGTHS = [30, 45, 60, 90, 120, 180, 240, 300];
+const HOW = env => `<b>How it works</b>
+1️⃣ Send your song: an MP3 (or a video; I use its sound)
+2️⃣ Send up to ${maxClips(env)} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>
+3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to ${maxSecs(env)} s)
+4️⃣ ${per30(env) > 0 ? `Pay ${per30(env)}⭐ for every 30 s` : 'Confirm'} and you get a place in the queue
+5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who starts the bot with your link (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, the creator makes it by hand and tells you the price.` : ''}`;
+
+let ORIGIN = '', CFG = { at: 0, pc: false, hub: '' };   // this worker's own address, filled in on every request
+async function sha(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+// Station link: a private key that lets RhythmForge Station run in a normal browser window (no Telegram needed). Only its hash is stored.
+async function newStationLink(env) {
+  const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+  await env.ORDERS.put('station', await sha(key));
+  return env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
+}
+// Remove an order. A paid order gets its Stars back and the customer is told; unpaid ones (tests) go quietly unless notify is set.
+async function cancelOrder(env, o, notify, quiet) {
+  let refunded = false;
+  if (o.creditsUsed && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.credits = (u.credits || 0) + o.creditsUsed; await putJ(env, 'user:' + u.id, u); } o.creditsUsed = 0; }
+  if (o.paid && o.charge && o.user && o.user.id) { const r = await TG(env, 'refundStarPayment', { user_id: o.user.id, telegram_payment_charge_id: o.charge }); refunded = !!r.ok; }
+  if (quiet) {} else if (refunded) await say(env, o.chat, `Your order #${o.id} was cancelled and your ${o.paid}⭐ were refunded.`);
+  else if (notify) await say(env, o.chat, `Your order #${o.id} was cancelled.`);
+  if (o.topic && env._hub) { o.status = 'cancelled'; await saveOrder(env, o); try { await TG(env, 'sendMessage', { chat_id: env._hub, message_thread_id: o.topic, text: `✖️ Cancelled${refunded ? ', ' + o.paid + '⭐ refunded' : ''}.` }); } catch (e) {} }
+  await env.ORDERS.delete('order:' + o.id); await idxDel(env, o.id);
+  return refunded;
+}
+// ---- Orders group: one forum topic per order (send /here in a group with Topics turned on) ----
+const STAGE = { quote: '💬', custom: '🛠', review: '🔎', replace: '🔁', queued: '⏳', rendering: '🎬', check: '👀', done: '✅', failed: '⚠️', cancelled: '✖️' };
+function whoTxt(o) { return o.user ? `${o.user.first_name || 'Customer'}${o.user.username ? ' @' + o.user.username : ''}` : 'Customer'; }
+function topicName(o) { return `${STAGE[o.status] || '•'} ${o.priority ? '⚡' : ''}${o.custom ? '✨' : ''}${whoTxt(o)} · #${o.id}${o.seconds ? ' · ' + o.seconds + 's' : ''}`.slice(0, 128); }
+// where messages about this order go: its topic in the group, or your private chat when there is no group
+async function dest(env, o) {
+  if (!env._hub || !o) return { chat_id: env.OWNER_ID };
+  if (!o.topic || o.topicHub !== env._hub) {
+    const r = await TG(env, 'createForumTopic', { chat_id: env._hub, name: topicName(o) });
+    if (!r.ok) { console.log('topic failed', r.description); return { chat_id: env.OWNER_ID }; }
+    o.topic = r.result.message_thread_id; o.topicHub = env._hub; o.topicTitle = topicName(o);
+    await putJ(env, 'order:' + o.id, o); await env.ORDERS.put(`topic:${env._hub}:${o.topic}`, o.id);
+  }
+  return { chat_id: env._hub, message_thread_id: o.topic };
+}
+async function saveOrder(env, o) {   // one write per change; the topic title follows the status
+  const isNew = !o.inIdx; o.inIdx = true;
+  const retitle = !!(env._hub && o.topic && o.topicHub === env._hub && o.topicTitle !== topicName(o));
+  if (retitle) o.topicTitle = topicName(o);
+  await putJ(env, 'order:' + o.id, o, o.status === 'done' ? 30 * 86400 : 0);
+  if (isNew) await idxAdd(env, o.id);
+  if (retitle) {
+    try {
+      await TG(env, 'editForumTopic', { chat_id: env._hub, message_thread_id: o.topic, name: o.topicTitle });
+      if (o.status === 'done' || o.status === 'cancelled') await TG(env, 'closeForumTopic', { chat_id: env._hub, message_thread_id: o.topic });
+      else await TG(env, 'reopenForumTopic', { chat_id: env._hub, message_thread_id: o.topic });
+    } catch (e) {}
+  }
+}
+const sayO = async (env, o, text, extra) => TG(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML', disable_web_page_preview: true }, await dest(env, o), extra || {}));
+async function getJ(env, key) { const v = await env.ORDERS.get(key); return v ? JSON.parse(v) : null; }
+async function putJ(env, key, val, ttl) { await env.ORDERS.put(key, JSON.stringify(val), ttl ? { expirationTtl: ttl } : undefined); }
+
+function cors(req, extra) {
+  const h = new Headers(extra || {});
+  h.set('Access-Control-Allow-Origin', req.headers.get('Origin') || '*');
+  h.set('Access-Control-Allow-Headers', 'Content-Type, X-Init-Data, X-Station-Key');
+  h.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  h.set('Access-Control-Expose-Headers', 'X-File-Name');
+  return h;
+}
+const text = (req, s, status) => new Response(s, { status: status || 200, headers: cors(req, { 'Content-Type': 'text/plain; charset=utf-8' }) });
+const json = (req, o, status) => new Response(JSON.stringify(o), { status: status || 200, headers: cors(req, { 'Content-Type': 'application/json' }) });
+
+// Telegram Mini App sign-in check: the page sends Telegram.WebApp.initData; it is signed with the bot token.
+async function checkInit(env, initData) {
+  if (!initData) return null;
+  const p = new URLSearchParams(initData), hash = p.get('hash'); if (!hash) return null;
+  p.delete('hash');
+  const dcs = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  const enc = new TextEncoder();
+  const k1 = await crypto.subtle.importKey('raw', enc.encode('WebAppData'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const secret = await crypto.subtle.sign('HMAC', k1, enc.encode(tok(env)));
+  const k2 = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k2, enc.encode(dcs)));
+  const hex = [...sig].map(b => b.toString(16).padStart(2, '0')).join('');
+  if (hex !== hash) return null;
+  if (Date.now() / 1000 - Number(p.get('auth_date') || 0) > 86400) return null;   // older than a day: open the app again
+  try { return JSON.parse(p.get('user') || 'null'); } catch (e) { return null; }
+}
+
+// Orders are found through one index key ('idx': the list of order ids), so checking the queue costs a single
+// read instead of a KV "list" (the free plan allows only 1,000 lists a day). Finished orders drop out after 7 days.
+async function listOrders(env) {
+  let ids = await getJ(env, 'idx');
+  if (!Array.isArray(ids)) {   // first run after the update: build the index once from the old way
+    ids = []; let cursor;
+    do { const r = await env.ORDERS.list({ prefix: 'order:', cursor }); r.keys.forEach(k => ids.push(k.name.slice(6))); cursor = r.list_complete ? null : r.cursor; } while (cursor);
+    await putJ(env, 'idx', ids);
+  }
+  const out = [], keep = [], old = Date.now() - 7 * 86400 * 1000;
+  for (const id of ids) { const o = await getJ(env, 'order:' + id); if (!o) continue; if ((o.status === 'done' || o.status === 'cancelled') && (o.delivered || o.created || 0) < old) continue; out.push(o); keep.push(id); }
+  if (keep.length !== ids.length) await putJ(env, 'idx', keep);
+  return out.sort((a, b) => b.created - a.created);
+}
+async function idxAdd(env, id) { const ids = (await getJ(env, 'idx')) || []; if (!ids.includes(id)) { ids.push(id); await putJ(env, 'idx', ids); } }
+async function idxDel(env, id) { const ids = (await getJ(env, 'idx')) || []; if (ids.includes(id)) await putJ(env, 'idx', ids.filter(x => x !== id)); }
+
+async function placeOrder(env, o) {
+  o.created = Date.now(); delete o.step;
+  if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; await putJ(env, 'user:' + u.id, u); }
+  if (reviewMedia(env)) {
+    o.status = 'review'; await saveOrder(env, o);
+    await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! The creator checks your media first, then it goes into the queue. /status shows where it is.`);
+    return sendForReview(env, o, o.clips.map((c, i) => i));
+  }
+  return queueOrder(env, o);
+}
+
+async function queueOrder(env, o) {
+  o.clips = o.clips.filter(c => !c.declined); o.status = 'queued'; o.queuedAt = Date.now(); await saveOrder(env, o);
+  const L = (await listOrders(env)).filter(x => x.status === 'queued' || x.status === 'rendering'), q = L.filter(x => x.status === 'rendering').length + L.filter(x => x.status === 'queued').sort(queueSort).findIndex(x => x.id === o.id) + 1;
+  await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.`);
+  const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
+  await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.`);
+}
+
+// Owner review: the song, then the photos/videos as numbered albums, then one message with a button per item
+// (tap a number to decline it), Approve / Ask for replacements (or Set price for custom edits), Deny and Block.
+function reviewKb(o, armed) {
+  const idx = o.reviewIdx || o.clips.map((c, i) => i), rows = [];
+  for (let k = 0; k < idx.length; k += 5) rows.push(idx.slice(k, k + 5).map(i => ({ text: (o.clips[i] && o.clips[i].declined ? '❌' : '') + (i + 1), callback_data: `x:${o.id}:${i}:k` })));
+  rows.push(o.custom ? [{ text: '💰 Set price', callback_data: `m:${o.id}` }] : [{ text: '✅ Approve & queue', callback_data: `a:${o.id}` }]);
+  rows.push([{ text: '↩️ Ask for replacements', callback_data: `r:${o.id}` }]);
+  rows.push([armed === 'deny' ? { text: '⛔ Tap again to deny', callback_data: `N:${o.id}` } : { text: '⛔ Deny order', callback_data: `n:${o.id}` },
+             armed === 'block' ? { text: '🚫 Tap again to block', callback_data: `B:${o.id}` } : { text: '🚫 Block customer', callback_data: `b:${o.id}` }]);
+  return { inline_keyboard: rows };
+}
+async function sendForReview(env, o, idx) {
+  const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
+  const D = await dest(env, o), full = idx.length === o.clips.length;
+  const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
+  if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
+  for (let k = 0; k < idx.length; k += 10) {
+    const part = idx.slice(k, k + 10);
+    if (part.length === 1) { const c = o.clips[part[0]]; await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(part[0] + 1) }, D)); continue; }
+    const r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D));
+    if (!r.ok) for (const i of part) { const c = o.clips[i]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(i + 1) }, D)); } catch (e) {} }
+  }
+  o.reviewIdx = idx; await saveOrder(env, o);
+  return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: tap a number to decline that item (❌), then:`, reply_markup: reviewKb(o) }, D));
+}
+async function denyOrder(env, o, block) {
+  const refunded = await cancelOrder(env, o, false, true);
+  await say(env, o.chat, `❌ Sorry, the creator can't take order #${o.id}.${refunded ? ` Your ${o.paid}⭐ were refunded.` : ''}`);
+  if (block && o.user && o.user.id) await env.ORDERS.put('block:' + o.user.id, JSON.stringify({ name: whoTxt(o), at: Date.now() }));
+  return refunded;
+}
+async function ownerCmd(env, cmd, args, o, where) {
+  const back = t => TG(env, 'sendMessage', Object.assign({ text: t, parse_mode: 'HTML' }, where));
+  if (cmd === '/unblock') { const id = (args[0] || '').replace(/\D/g, ''); if (!id) return back('Use /unblock ID (see /blocked).'); await env.ORDERS.delete('block:' + id); return back(`✅ ${id} can use the bot again.`); }
+  if (!o) return back('That order no longer exists.');
+  if (cmd === '/price') { const n = Number(args[0]); if (args[0] === undefined || !(n >= 0)) return askPrice(env, o, where); return sendQuote(env, o, Math.round(n)); }
+  if (cmd === '/deny' || cmd === '/block') { const r = await denyOrder(env, o, cmd === '/block'); return back(`#${o.id} denied${cmd === '/block' ? ' and the customer is blocked' : ''}${r ? `, ${o.paid}⭐ refunded` : ''}.`); }
+  if (cmd === '/done') { o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o); return back(`✅ #${o.id} marked as delivered.`); }
+}
+// ---- credits: daily claim, invites, balance ----
+async function userRec(env, from) {
+  let u = await getJ(env, 'user:' + from.id);
+  if (!u) u = { id: from.id, credits: 0, joined: Date.now(), invites: 0, isNew: true };
+  u.name = from.first_name || u.name || ''; u.username = from.username || u.username || '';
+  return u;
+}
+const saveUser = (env, u) => { const c = Object.assign({}, u); delete c.isNew; return putJ(env, 'user:' + u.id, c); };
+async function botName(env) {
+  let n = await env.ORDERS.get('botname'); if (n) return n;
+  const r = await TG(env, 'getMe', {}); n = r.ok ? r.result.username : ''; if (n) await env.ORDERS.put('botname', n); return n;
+}
+async function onStart(env, from, payload) {   // registers the user; a first start through someone's link gives them credits
+  const u = await userRec(env, from);
+  if (u.isNew) {
+    const ref = /^r\d+$/.test(payload || '') ? payload.slice(1) : '';
+    if (ref && ref !== String(from.id) && creditsOn(env) && crInvite(env) && !(await env.ORDERS.get('block:' + ref))) {
+      const r = await getJ(env, 'user:' + ref);
+      if (r) { const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; await putJ(env, 'user:' + ref, r); u.invitedBy = Number(ref);
+        await say(env, ref, `🎉 ${esc(from.first_name || 'Someone')} joined with your link: +${crInvite(env)} credits. You have <b>${r.credits}</b> now (/credits).${milestone(env, b0, r.credits)}`); }
+    }
+  }
+  await saveUser(env, u); return u;
+}
+// when a balance reaches a new free length: "use them now or keep saving"
+function milestone(env, before, after) {
+  const L = freeLens(env), hit = L.filter(x => x > before && x <= after).pop();
+  if (!hit) return '';
+  const next = L.find(x => x > after), f = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
+  return `\n\n🎉 You can now use your credits for a free <b>${f(hit)}</b> video (/order)${next ? `, or keep saving for a longer one: ${next} credits = ${f(next)}` : ''}.`;
+}
+function creditsKb(env) { return { inline_keyboard: [[{ text: `🎁 Claim daily credit`, callback_data: 'daily' }, { text: '👥 Invite friends', callback_data: 'invite' }]] }; }
+async function showCredits(env, chat, from) {
+  const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
+  return say(env, chat, `🎁 You have <b>${u.credits || 0}</b> credit${u.credits === 1 ? '' : 's'} (1 credit = 1 second of a free video, from ${FREE_SECS} s up: pick it when you choose the length).\n👥 Friends invited: ${u.invites || 0}`, { reply_markup: creditsKb(env) });
+}
+async function claimDaily(env, chat, from) {
+  const u = await userRec(env, from), left = (u.lastDaily || 0) + DAY - Date.now();
+  if (left > 0) return say(env, chat, `⏳ You already claimed today's credit. Next one in ${Math.floor(Math.ceil(left / 60000) / 60)} h ${Math.ceil(left / 60000) % 60} min. You have <b>${u.credits || 0}</b>.`);
+  const b0 = u.credits || 0; u.credits = b0 + crDaily(env); u.lastDaily = Date.now(); await saveUser(env, u);
+  return say(env, chat, `🎁 +${crDaily(env)} credit! You have <b>${u.credits}</b> now${u.credits < FREE_SECS ? ` (${FREE_SECS} = a free ${FREE_SECS} s video)` : ''}. Come back tomorrow for another.${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: [[{ text: '👥 Invite friends for more', callback_data: 'invite' }]] } });
+}
+async function showInvite(env, chat, from) {
+  const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
+  const bn = await botName(env); if (!bn) return say(env, chat, 'Invite links are not ready yet, try again in a minute.');
+  const link = `https://t.me/${bn}?start=r${from.id}`;
+  return say(env, chat, `👥 Share your link. For every new person who starts the bot with it you get <b>${crInvite(env)} credits</b>.\n\n${link}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
+}
+// ---- /help (everyone) and /admin (you) ----
+function helpText(env) {
+  const L = ['<b>Commands</b>', '/order: make a music video (song → photos/videos → style → format → length)'];
+  if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
+  L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
+  if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
+  L.push('/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to the creator.');
+  return L.join('\n');
+}
+const ADMIN = `<b>Your commands</b> (only you can use these)
+
+<b>Orders</b>
+/orders: list unfinished orders
+/clearqueue: remove every unfinished order (paid ones are refunded)
+/price ID N: send a custom edit a price of N⭐ (or tap 💰 Set price)
+/deny ID: turn an order down (refunds Stars and credits)
+/block ID: turn it down and block that customer
+/done ID: mark an order delivered (e.g. you sent the video yourself)
+
+<b>Customers</b>
+/blocked: list blocked customers
+/unblock USER_ID: let them use the bot again
+/give USER_ID N: give credits (a negative N takes them away)
+
+<b>Rendering</b>
+/station: private link to run RhythmForge Station in a browser (Telegram can stay closed)
+/station_off: switch that link off
+Station buttons: ▶ Start / ■ Stop, 🖥 PC 1080p (50 files) / 📱 Phone 720p (15 files), ✕ remove an order, 🧹 Clear all
+
+<b>Orders group</b>
+/here: (send it in a group with Topics on, bot as admin) one topic per order from now on
+/here_off: back to your private chat
+Inside an order's topic: /price N, /deny, /block, /done work without the ID, and anything else you write or send goes to that customer.
+
+<b>Review buttons</b>
+Numbers: decline that photo/video ❌ · ✅ Approve & queue · ↩️ Ask for replacements · ⛔ Deny · 🚫 Block · 💰 Set price (custom)
+Finished videos: ✅ Send to customer · 🔁 Redo (new take)
+
+/help: what customers see, plus this · /admin: this list`;
+async function askPrice(env, o, where) {
+  await env.ORDERS.put('ask:price', JSON.stringify({ id: o.id, where }), { expirationTtl: 1800 });
+  return TG(env, 'sendMessage', Object.assign({ text: `💰 Send the price for #${o.id} in Stars (just the number, e.g. 800), or 0 to make it free.` }, where));
+}
+async function sendQuote(env, o, stars) {
+  if (!stars) {   // 0 = on the house: no payment, straight to making it
+    o.quote = 0; o.status = 'custom'; o.paid = 0; o.paidAt = Date.now(); await saveOrder(env, o);
+    await say(env, o.chat, `🎁 Good news: your custom edit #${o.id} is on the house! The creator is making it now. It will arrive here.`);
+    return sayO(env, o, `🎁 #${o.id} is free for the customer. Make it in RhythmForge (✈ Orders → Open in editor), then Deliver. Or send the video in this topic and write /done.`);
+  }
+  o.quote = stars; o.status = 'quote'; await saveOrder(env, o);
+  await say(env, o.chat, `💰 The creator's price for your custom edit #${o.id}: <b>${stars}⭐</b>. Pay below and they start working on it.`);
+  const r = await TG(env, 'sendInvoice', { chat_id: o.chat, title: 'Custom music video', description: (o.notes ? 'Custom edit: ' + o.notes : 'Custom edit #' + o.id).slice(0, 255), payload: 'c:' + o.id, currency: 'XTR', prices: [{ label: 'Custom edit #' + o.id, amount: stars }] });
+  return sayO(env, o, r.ok ? `💰 Sent the customer a price of ${stars}⭐ for #${o.id}. You'll see it here when they pay.` : 'Could not send the invoice: ' + esc(r.description || ''));
+}
+
+async function ownerButton(env, q) {
+  const [kind, id, n] = q.data.split(':'), o = await getJ(env, 'order:' + id), chat = q.message.chat.id;
+  const reply = (t, x) => say(env, chat, t, Object.assign(q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}, x || {}));
+  if (!o) return reply('That order no longer exists.');
+  if (kind === 'x') { // decline / undo one item
+    const c = o.clips[Number(n)]; if (!c) return; c.declined = !c.declined; await saveOrder(env, o);
+    if (q.data.endsWith(':k')) return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: reviewKb(o) });
+    return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: c.declined ? '↩️ Declined: tap to undo' : '❌ Decline', callback_data: `x:${o.id}:${n}` }]] } });
+  }
+  if (kind === 'n' || kind === 'b') return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: reviewKb(o, kind === 'n' ? 'deny' : 'block') });
+  if (kind === 'N' || kind === 'B') {
+    const refunded = await denyOrder(env, o, kind === 'B');
+    await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: kind === 'B' ? '🚫 Denied and blocked' : '⛔ Denied', callback_data: 'noop' }]] } });
+    return reply(`#${o.id} ${kind === 'B' ? 'denied and the customer is blocked (/unblock ' + o.user.id + ' to undo)' : 'denied'}${refunded ? `, ${o.paid}⭐ refunded` : ''}.`);
+  }
+  if (kind === 'm') return askPrice(env, o, Object.assign({ chat_id: chat }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}));
+  if (kind === 'a') {
+    if (o.status !== 'review') return reply(`#${o.id} is already ${o.status}.`);
+    if (!o.clips.some(c => !c.declined)) return reply(`#${o.id}: everything is declined. Ask for replacements instead.`);
+    return queueOrder(env, o);
+  }
+  if (kind === 'r') {
+    const bad = o.clips.map((c, i) => c.declined ? i : -1).filter(i => i >= 0);
+    if (!bad.length) return reply(`#${o.id}: nothing is declined. Tap ❌ on the items to replace first.`);
+    o.status = 'replace'; o.need = bad.length; await saveOrder(env, o);
+    await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'replace', replaceFor: o.id }, 7 * 86400);
+    await say(env, o.chat, `🔁 The creator asks you to replace <b>${bad.length}</b> of your photos/videos for order #${o.id} (shown below). Please send ${bad.length} new one${bad.length === 1 ? '' : 's'}.`);
+    for (const i of bad) { const c = o.clips[i]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', { chat_id: o.chat, [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: '❌ please replace this one' }); } catch (e) {} }
+    return reply(`#${o.id}: asked the customer for ${bad.length} replacement${bad.length === 1 ? '' : 's'}.`);
+  }
+  if (kind === 'd') { // result approved: send it to the customer
+    if (!o.result) return reply(`#${o.id} has no finished video yet.`);
+    const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `🎬 Your video is ready! (order #${o.id})`, supports_streaming: true });
+    if (!r.ok) return reply('Could not send it: ' + esc(r.description));
+    o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o);
+    return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
+  }
+  if (kind === 'o') { // redo with a new take
+    o.status = 'queued'; o.seed = (o.seed || 1) + 7919; o.result = null; await saveOrder(env, o);
+    await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '🔁 Back in the queue (new take)', callback_data: 'noop' }]] } });
+    return say(env, o.chat, `🎬 Your video (#${o.id}) is getting a final polish, it'll be here soon.`);
+  }
+}
+
+async function onUpdate(env, u) {
+  if (u.pre_checkout_query) { // Stars payment: confirm the order still exists and the amount is right
+    const pq = u.pre_checkout_query, blocked = await env.ORDERS.get('block:' + pq.from.id);
+    if (pq.invoice_payload.startsWith('c:')) {
+      const o = await getJ(env, 'order:' + pq.invoice_payload.slice(2));
+      const ok = !blocked && o && o.status === 'quote' && o.quote === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
+      return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This price is no longer valid. Ask the creator for a new one.' });
+    }
+    const d = await getJ(env, 'draft:' + pq.from.id);
+    return TG(env, 'answerPreCheckoutQuery', !blocked && d && d.id === pq.invoice_payload && pq.total_amount === totalFor(env, d) ? { pre_checkout_query_id: u.pre_checkout_query.id, ok: true } : { pre_checkout_query_id: u.pre_checkout_query.id, ok: false, error_message: 'This order expired. Send /order to start again.' });
+  }
+  if (u.callback_query) {
+    const q = u.callback_query; await TG(env, 'answerCallbackQuery', { callback_query_id: q.id });
+    if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
+    if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
+    if (await env.ORDERS.get('block:' + q.from.id)) return;
+    if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
+    if (q.data === 'daily' && creditsOn(env)) return claimDaily(env, q.message.chat.id, q.from);
+    if (q.data === 'invite' && creditsOn(env)) return showInvite(env, q.message.chat.id, q.from);
+    const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
+    if (q.data === 'done') return askPreset(env, cd);
+    if (q.data.startsWith('p:')) { const L = presets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
+    if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLength(env, cd); }
+    if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
+    if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
+    if (q.data.startsWith('k:') && cd.step === 'speed') { cd.priority = q.data === 'k:1'; return checkout(env, cd); }
+    return;
+  }
+  const m = u.message; if (!m || !m.chat) return;
+  const chat = m.chat.id, from = m.from || {}, t = (m.text || '').trim();
+  if (!isOwner(env, from.id) && await env.ORDERS.get('block:' + from.id)) { if (t === '/start' || t === '/order') return say(env, chat, 'Sorry, you can\'t place orders here.'); return; }
+  // waiting for a price you are typing (after 💰 Set price)
+  if (isOwner(env, from.id) && t && !t.startsWith('/')) {
+    const ask = JSON.parse(await env.ORDERS.get('ask:price') || 'null');
+    let po = null, n = NaN, where = { chat_id: chat };
+    if (m.message_thread_id) where.message_thread_id = m.message_thread_id;
+    if (ask && String(ask.where.chat_id) === String(chat) && (!ask.where.message_thread_id || ask.where.message_thread_id === m.message_thread_id)) po = await getJ(env, 'order:' + ask.id);
+    else if (m.message_thread_id && /^\s*\d[\d\s.,]*\s*(⭐|stars?)?\s*$/i.test(t)) {   // a bare number in the topic of a custom order still waiting for its price
+      const oid = await env.ORDERS.get(`topic:${chat}:${m.message_thread_id}`), o = oid && await getJ(env, 'order:' + oid);
+      if (o && o.custom && o.status === 'quote' && !o.quote) po = o;
+    }
+    if (po) {
+      n = /^\s*\d[\d\s.,]*\s*(⭐|stars?)?\s*$/i.test(t) ? Number(t.replace(/[^\d]/g, '')) : NaN;
+      if (!(n >= 0 && n <= 100000)) po = null;   // not a number: it's a normal message to the customer; the price question stays open
+    }
+    if (po) {
+      await env.ORDERS.delete('ask:price');
+      return sendQuote(env, po, n);
+    }
+  }
+  if (m.chat.type !== 'private') {   // the orders group: only you, only /here and replies inside order topics
+    if (!isOwner(env, from.id)) return;
+    const cmd = t.split(/[\s@]/)[0];
+    if (cmd === '/here') {
+      if (!m.chat.is_forum) return say(env, chat, 'Turn on <b>Topics</b> for this group first (group settings → Topics), then send /here again.');
+      const me = await TG(env, 'getMe', {}), mem = await TG(env, 'getChatMember', { chat_id: chat, user_id: me.result && me.result.id });
+      if (!mem.ok || mem.result.status !== 'administrator' || !mem.result.can_manage_topics) return say(env, chat, 'Make me an <b>admin</b> of this group with <b>Manage topics</b> allowed, then send /here again.');
+      await env.ORDERS.put('hub', String(chat)); CFG.at = 0;
+      return say(env, chat, '✅ Orders will open here from now on: one topic per order, named with its status (🔎 review, 🔁 replacements, ⏳ queued, 🎬 rendering, 👀 your OK, ✅ sent). Finished topics close by themselves.\n\nWrite in an order\'s topic and I pass it to that customer; their replies come back to the topic. /here_off goes back to your private chat.');
+    }
+    const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
+    if (toid && /^\/(price|deny|block|done)\b/.test(cmd)) return ownerCmd(env, cmd, t.split(/\s+/).slice(1), await getJ(env, 'order:' + toid), { chat_id: chat, message_thread_id: tid });
+    if (cmd === '/unblock') return ownerCmd(env, cmd, t.split(/\s+/).slice(1), null, { chat_id: chat, message_thread_id: tid });
+    if (cmd === '/help' || cmd === '/admin') return say(env, chat, ADMIN, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/here_off') { await env.ORDERS.delete('hub'); CFG.at = 0; return say(env, chat, 'Orders go to your private chat again.'); }
+    if (m.message_thread_id && !t.startsWith('/') && !m.forum_topic_created && !m.forum_topic_edited && !m.forum_topic_closed && !m.forum_topic_reopened) {
+      const oid = await env.ORDERS.get(`topic:${chat}:${m.message_thread_id}`), o = oid && await getJ(env, 'order:' + oid);
+      if (!o) return;
+      const r = await TG(env, 'copyMessage', { chat_id: o.chat, from_chat_id: chat, message_id: m.message_id });
+      if (!r.ok) return say(env, chat, 'Could not pass that on: ' + esc(r.description || ''), { message_thread_id: m.message_thread_id });
+      try { await TG(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
+    }
+    return;
+  }
+
+  if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('c:')) {
+    const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
+    if (o) { o.paid = m.successful_payment.total_amount; o.charge = m.successful_payment.telegram_payment_charge_id; o.status = 'custom'; o.paidAt = Date.now(); await saveOrder(env, o);
+      await say(env, chat, `✅ Paid, thank you! The creator is making your custom edit #${o.id}. It will arrive here.`);
+      return sayO(env, o, `✅ #${o.id} paid ${o.paid}⭐. Make it in RhythmForge (✈ Orders → Open in editor), then Deliver. Or send the video in this topic and write /done.`); }
+  }
+  if (m.successful_payment) {
+    const d = await getJ(env, 'draft:' + chat);
+    if (d && d.id === m.successful_payment.invoice_payload) { d.paid = m.successful_payment.total_amount; d.charge = m.successful_payment.telegram_payment_charge_id; await env.ORDERS.delete('draft:' + chat); return placeOrder(env, d); }
+    return say(env, chat, 'Payment received, but I could not find the order. Message the creator with this code: ' + esc(m.successful_payment.telegram_payment_charge_id));
+  }
+  if (t === '/start' || t.startsWith('/start ')) {
+    const su = await onStart(env, from, t.split(' ')[1] || '');
+    const extra = isOwner(env, from.id) ? '\n\n<b>You are the owner.</b> Menu button → RhythmForge → ✈ Orders → ▶ Auto-render queue. /orders lists the queue, /clearqueue removes unfinished orders, /station gives you a link to render from a computer without Telegram.' : '';
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n\n${HOW(env)}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []) } });
+  }
+  if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
+  if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
+  if (t === '/order') return startOrder(env, chat, from);
+  if (creditsOn(env) && (t === '/daily' || t === '/credits' || t === '/invite')) return t === '/daily' ? claimDaily(env, chat, from) : t === '/invite' ? showInvite(env, chat, from) : showCredits(env, chat, from);
+  if (t.startsWith('/give ') && isOwner(env, from.id)) {
+    const [, id, n] = t.split(/\s+/), uid = (id || '').replace(/\D/g, ''), u = uid && ((await getJ(env, 'user:' + uid)) || { id: Number(uid), credits: 0, joined: Date.now(), invites: 0 });
+    if (!u || !Number(n)) return say(env, chat, 'Use /give USER_ID NUMBER (the id is in the order topic name or /blocked). Negative numbers take credits away.');
+    const b0 = u.credits || 0; u.credits = Math.max(0, b0 + Math.round(Number(n))); await putJ(env, 'user:' + u.id, u);
+    if (Number(n) > 0) await say(env, u.id, `🎁 The creator gave you ${Math.round(Number(n))} credit${Number(n) === 1 ? '' : 's'}! You have <b>${u.credits}</b> now.${milestone(env, b0, u.credits)}`);
+    return say(env, chat, `${esc(u.name || u.id)} has ${u.credits} credits now.`);
+  }
+  if (t === '/custom' && customOn(env)) return startOrder(env, chat, from, true);
+  if (t === '/status') {
+    const mine = (await listOrders(env)).filter(o => String(o.chat) === String(chat)).slice(0, 5);
+    const all = await listOrders(env), queue = all.filter(o => o.status === 'queued').sort(queueSort);
+    return say(env, chat, mine.length ? mine.map(o => `#${o.id}: ${o.status === 'done' ? '✅ delivered' : o.status === 'rendering' ? '🎬 rendering now' : o.status === 'failed' ? '⚠️ problem, the creator will check' : o.status === 'review' ? '🔎 the creator is checking your media' : o.status === 'replace' ? `🔁 waiting for ${o.need} replacement${o.need === 1 ? '' : 's'} from you` : o.status === 'check' ? '🎬 finished, final check' : o.status === 'quote' ? (o.quote ? `💰 price ${o.quote}⭐, pay with the button I sent` : '💬 the creator is looking at it and will send you a price') : o.status === 'custom' ? '🛠 the creator is making it by hand' : `⏳ #${queue.findIndex(x => x.id === o.id) + 1} in the queue`} (${esc(o.song.name)})`).join('\n') : 'No orders yet. Send /order.');
+  }
+  if (isOwner(env, from.id) && /^\/(price|deny|block|unblock|done|blocked)\b/.test(t)) {
+    const a = t.split(/\s+/), cmd = a[0];
+    if (cmd === '/blocked') { const r = await env.ORDERS.list({ prefix: 'block:' }), L = []; for (const k of r.keys) { const v = JSON.parse(await env.ORDERS.get(k.name) || '{}'); L.push(`${k.name.slice(6)} · ${esc(v.name || '')}`); } return say(env, chat, L.length ? '🚫 Blocked:\n' + L.join('\n') + '\n\n/unblock ID to undo.' : 'Nobody is blocked.'); }
+    if (cmd === '/unblock') return ownerCmd(env, cmd, a.slice(1), null, { chat_id: chat });
+    const o = a[1] ? await getJ(env, 'order:' + a[1].replace('#', '')) : null;
+    if (!o) return say(env, chat, `Use it with an order number, e.g. ${cmd} abc123${cmd === '/price' ? ' 800' : ''} (or write it inside the order's topic in your orders group).`);
+    return ownerCmd(env, cmd, a.slice(2), o, { chat_id: chat });
+  }
+  if (t === '/station' && isOwner(env, from.id)) {
+    const link = await newStationLink(env);
+    return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
+  }
+  if (t === '/station_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station'); return say(env, chat, 'Station link switched off.'); }
+  if (t === '/clearqueue' && isOwner(env, from.id)) {
+    const L = (await listOrders(env)).filter(o => o.status !== 'done');
+    let ref = 0; for (const o of L) if (await cancelOrder(env, o, false)) ref++;
+    return say(env, chat, `🧹 Removed ${L.length} unfinished order${L.length === 1 ? '' : 's'}${ref ? ` (${ref} refunded)` : ''}.`);
+  }
+  if (t === '/orders' && isOwner(env, from.id)) {
+    const L = (await listOrders(env)).filter(o => o.status !== 'done').slice(0, 20);
+    return say(env, chat, L.length ? L.map(o => `#${o.id} · ${o.status} · ${esc(o.song.name)} · ${esc(o.preset || '')} · ${o.seconds ? o.seconds + ' s · ' : ''}${(o.clips || []).length} clips`).join('\n') : 'No open orders.');
+  }
+  if (t === '/cancel') { await env.ORDERS.delete('draft:' + chat); return say(env, chat, 'Cancelled.'); }
+
+  const d = await getJ(env, 'draft:' + chat);
+  if (!d) {   // not in the middle of an order: pass it to the creator, in the topic of their latest order
+    if (isOwner(env, from.id) || !env._hub || t.startsWith('/')) return;
+    const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
+    if (!o) return say(env, chat, 'Send /order to make a video, or /help for everything I can do.');
+    const D = await dest(env, o);
+    await TG(env, 'sendMessage', Object.assign({ text: `💬 ${esc(whoTxt(o))} wrote:`, parse_mode: 'HTML' }, D));
+    const r = await TG(env, 'copyMessage', Object.assign({ from_chat_id: chat, message_id: m.message_id }, D));
+    if (r.ok) try { await TG(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
+    return;
+  }
+  if (d.step === 'replace') {
+    const o = await getJ(env, 'order:' + d.replaceFor); if (!o || o.status !== 'replace') { await env.ORDERS.delete('draft:' + chat); return; }
+    let f = null, kind = '';
+    if (m.photo && m.photo.length) { f = m.photo[m.photo.length - 1]; kind = 'photo'; }
+    else if (m.video || m.animation) { f = m.video || m.animation; kind = 'video'; }
+    else if (m.document && /^(image|video)\//.test(m.document.mime_type || '')) { f = m.document; kind = /^image/.test(m.document.mime_type) ? 'photo' : 'video'; }
+    if (!f) return say(env, chat, `Please send ${o.need} photo${o.need === 1 ? '' : 's'}/video${o.need === 1 ? '' : 's'} to replace the declined ones.`);
+    if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ That file is over 20 MB. Send it as a regular video so Telegram compresses it.');
+    const i = o.clips.findIndex(c => c.declined); if (i < 0) return;
+    o.clips[i] = { file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4'), fresh: true }; o.need--;
+    if (o.need > 0) { await saveOrder(env, o); if (!m.media_group_id) await say(env, chat, `Got it 👍 ${o.need} more to go.`); return; }
+    const fresh = o.clips.map((c, j) => c.fresh ? j : -1).filter(j => j >= 0); o.clips.forEach(c => delete c.fresh);
+    o.status = 'review'; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
+    await say(env, chat, 'Thanks! The creator will check the new ones.');
+    await sayO(env, o, `🔁 #${o.id}: the replacement${fresh.length === 1 ? '' : 's'} arrived.`);
+    return sendForReview(env, o, fresh);
+  }
+  if (d.step === 'notes') {
+    const notes = (m.text || m.caption || '').trim();
+    if (!notes) return say(env, chat, 'Please write what you want as a text message.');
+    d.notes = notes.slice(0, 3500); d.status = 'quote'; d.created = Date.now(); delete d.step;
+    await env.ORDERS.delete('draft:' + chat); await saveOrder(env, d);
+    await say(env, chat, `✅ Custom edit request <b>#${d.id}</b> sent! The creator will look at it and send you a price here. /status shows where it is.`);
+    return sendForReview(env, d, d.clips.map((c, i) => i));
+  }
+  if (d.step === 'song') {
+    const f = m.audio || m.voice || m.video || m.video_note || (m.document && /audio|video|octet/.test(m.document.mime_type || '') ? m.document : null);
+    if (!f) return say(env, chat, 'Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.');
+    if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
+    d.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
+    d.step = 'clips'; d.clips = []; await putJ(env, 'draft:' + chat, d, 86400);
+    return say(env, chat, `Got the song 🎵\n\nNow send up to <b>${limitFor(env, d)}</b> photos or videos for the edit (you can select several at once). Tap <b>Done</b> when you've sent them all.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+  }
+  if (d.step === 'clips') {
+    if (t === '/done') return askPreset(env, d);
+    let f = null, kind = '';
+    if (m.photo && m.photo.length) { f = m.photo[m.photo.length - 1]; kind = 'photo'; }
+    else if (m.video) { f = m.video; kind = 'video'; }
+    else if (m.animation) { f = m.animation; kind = 'video'; }
+    else if (m.document && /^(image|video)\//.test(m.document.mime_type || '')) { f = m.document; kind = /^image/.test(m.document.mime_type) ? 'photo' : 'video'; }
+    if (!f) return say(env, chat, 'Send photos or videos, then tap Done (or send /done).', { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ One file is over 20 MB and was skipped (bots can only download up to 20 MB). Send it as a regular video so Telegram compresses it.');
+    if (d.clips.length >= limitFor(env, d)) return;
+    d.clips.push({ file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') });
+    await putJ(env, 'draft:' + chat, d, 86400);
+    if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return askPreset(env, d); }
+    const firstOfAlbum = !m.media_group_id || !(await env.ORDERS.get('mg:' + m.media_group_id));
+    if (m.media_group_id) await env.ORDERS.put('mg:' + m.media_group_id, '1', { expirationTtl: 120 });
+    if (firstOfAlbum) return say(env, chat, `Got ${m.media_group_id ? 'them' : 'it'} 👍 Send more or tap Done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    return;
+  }
+}
+
+async function askPreset(env, d) {
+  if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
+  if (d.custom) { d.step = 'notes'; await putJ(env, 'draft:' + d.chat, d, 86400); return say(env, d.chat, `${d.clips.length} file${d.clips.length === 1 ? '' : 's'} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…`); }
+  d.step = 'preset'; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const L = presets(env), rows = [];
+  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: n, callback_data: 'p:' + (i + j) })));
+  rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
+  const list = L.map(n => `<b>${esc(n)}</b>: ${esc(DESC[n] || '')}`).join('\n');
+  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you`, { reply_markup: { inline_keyboard: rows } });
+}
+
+async function askShape(env, d) {
+  d.step = 'shape'; await putJ(env, 'draft:' + d.chat, d, 86400);
+  return say(env, d.chat, `Style: <b>${esc(d.preset)}</b> ✔️ (${esc(DESC[d.preset] || '')})\nWhich format?`, { reply_markup: { inline_keyboard: [Object.keys(SHAPES).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] } });
+}
+
+async function askLength(env, d) {
+  d.step = 'length'; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const max = maxSecs(env), dur = Math.floor(d.song.dur || 0), fmt = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
+  const L = LENGTHS.filter(x => x <= max && (!dur || x < dur - 3)), opts = L.map(x => ({ sec: x, label: fmt(x) }));
+  if (dur && dur <= max && !L.includes(dur)) opts.push({ sec: dur, label: 'Whole song (' + (dur < 60 ? dur + ' s' : Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0')) + ')' });
+  if (!opts.length) opts.push({ sec: Math.min(max, dur || max), label: fmt(Math.min(max, dur || max)) });
+  const rows = []; for (let i = 0; i < opts.length; i += 2) rows.push(opts.slice(i, i + 2).map(o => ({ text: o.label + (per30(env) ? ' · ' + priceFor(env, o.sec) + '⭐' : ''), callback_data: 'l:' + o.sec })));
+  let note = '';
+  if (creditsOn(env) && per30(env)) {
+    const u = await getJ(env, 'user:' + d.user.id), c = (u && u.credits) || 0;
+    const fr = freeLens(env).filter(x => x <= c && (!dur || x <= dur + 3)), fmt2 = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
+    const frow = fr.map(x => ({ text: `🎁 ${fmt2(x)} free · ${x} credits`, callback_data: 'l:f' + x })), fRows = [];
+    for (let i = 0; i < frow.length; i += 2) fRows.push(frow.slice(i, i + 2));
+    rows.unshift(...fRows);
+    const nx = freeLens(env).find(x => x > c);
+    note = fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
+  }
+  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
+}
+
+async function askSpeed(env, d) {
+  d.step = 'speed'; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const ahead = (await listOrders(env)).filter(o => o.status === 'queued' || o.status === 'rendering').length, base = priceFor(env, d.seconds);
+  return say(env, d.chat, `Length: <b>${d.seconds} s</b> ✔️ ${ahead ? `There ${ahead === 1 ? 'is 1 order' : 'are ' + ahead + ' orders'} in the queue right now.` : 'The queue is empty right now.'}\nWant to skip the line?`, { reply_markup: { inline_keyboard: [[{ text: `Standard${base ? ' · ' + base + '⭐' : ''}`, callback_data: 'k:0' }], [{ text: `⚡ Skip the line · ${base + prio(env)}⭐`, callback_data: 'k:1' }]] } });
+}
+
+async function checkout(env, d) {
+  d.step = 'pay';
+  const price = totalFor(env, d);
+  if (price <= 0) { await env.ORDERS.delete('draft:' + d.chat); return placeOrder(env, d); }
+  await putJ(env, 'draft:' + d.chat, d, 86400);
+  return TG(env, 'sendInvoice', { chat_id: d.chat, title: 'Music video', description: `${d.priority ? '⚡ ' : ''}${d.seconds || ''} s, ${d.preset}, ${SHAPES[d.shape || 'v'][0]}: "${d.song.name}" with ${d.clips.length} clips`.slice(0, 255), payload: d.id, currency: 'XTR', prices: [{ label: `Music video, ${d.seconds} s${d.priority ? ', skip the line' : ''}`, amount: price }] });
+}
+
+async function startOrder(env, chat, from, custom) {
+  if (custom && !customOn(env)) return;
+  await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
+  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom }, 86400);
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + '🎵 Send me the song as an audio file (MP3 is best, max 20 MB). /cancel to stop.');
+}
+
+async function sendFile(env, chat, blob, name, caption, markup, thread) {
+  const send = async asVideo => {
+    const fd = new FormData();
+    fd.append('chat_id', String(chat)); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
+    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); } else fd.append('document', blob, name);
+    return (await fetch(`https://api.telegram.org/bot${tok(env)}/${asVideo ? 'sendVideo' : 'sendDocument'}`, { method: 'POST', body: fd })).json();
+  };
+  if (/\.(mp4|mov)$/i.test(name)) { const r = await send(true); if (r.ok) return r; }   // MOV usually works as a video too; if not, it goes as a file
+  return send(false);
+}
+
+// ---- Cloudflare's free daily storage limit: when it runs out, storage calls fail until 00:00 UTC. Telegram still works,
+// so the bot says it is taking a break (and when it is back), refuses new payments, and refunds one that slipped through.
+const isKvLimit = e => /KV|limit|exceed|429|Too Many/i.test(String(e && (e.message || e)));
+const untilReset = () => { const ms = (Math.floor(Date.now() / 86400000) + 1) * 86400000 - Date.now(), m = Math.ceil(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min'; };
+const told = new Map(); let ownerTold = 0;
+async function onOutage(env, u) {
+  const back = untilReset(), msg = `😴 The bot is taking a short break and will be back in about <b>${back}</b>. Anything you send during the break can't be saved, so please send it again then.`;
+  try {
+    if (u.pre_checkout_query) return await TG(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: u.pre_checkout_query.id, ok: false, error_message: `The bot is taking a short break. Please try again in about ${back}.` });
+    const m = u.message || (u.callback_query && u.callback_query.message), from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
+    if (u.message && u.message.successful_payment) {   // paid just as the limit hit: give the Stars back right away
+      const sp = u.message.successful_payment, r = await TG(env, 'refundStarPayment', { user_id: from.id, telegram_payment_charge_id: sp.telegram_payment_charge_id });
+      await say(env, u.message.chat.id, r.ok ? `😴 The bot is taking a short break, so your ${sp.total_amount}⭐ were refunded. Please order again in about <b>${back}</b>.` : msg);
+      await say(env, env.OWNER_ID, `⚠️ A payment of ${sp.total_amount}⭐ arrived during the storage break and was ${r.ok ? 'refunded' : 'NOT refunded (' + esc(r.description || '') + '); charge ' + esc(sp.telegram_payment_charge_id)}.`);
+      return;
+    }
+    if (Date.now() - ownerTold > 3 * 3600000) { ownerTold = Date.now(); await say(env, env.OWNER_ID, `⚠️ Cloudflare's free daily storage limit (KV) is used up. Until it resets in ${back} (00:00 UTC) the bot can't save or read orders: customers are told it's on a break and payments are refused. The $5/month Workers Paid plan removes this limit.`); }
+    if (m && m.chat && m.chat.type === 'private' && !isOwner(env, from.id) && Date.now() - (told.get(m.chat.id) || 0) > 1800000) { told.set(m.chat.id, Date.now()); await say(env, m.chat.id, msg); }
+  } catch (e) {}
+}
+
+export default {
+  async fetch(req, env) {
+    try { return await handle(req, env); }
+    catch (e) {
+      if (isKvLimit(e)) return text(req, `Cloudflare's free daily storage limit is used up. The bot is paused until 00:00 UTC (about ${untilReset()}).`, 503);
+      return text(req, 'Error: ' + (e && e.message || e), 500);
+    }
+  }
+};
+
+async function handle(req, env) {
+  {
+    const url = new URL(req.url), path = url.pathname; ORIGIN = url.origin;
+    if (env.ORDERS) { if (Date.now() - CFG.at > 30000) { try { const [md, hb] = await Promise.all([env.ORDERS.get('mode'), env.ORDERS.get('hub')]); CFG = { at: Date.now(), pc: md === 'pc', hub: hb || '' }; } catch (e) {} } env = Object.assign({}, env, { _pc: CFG.pc, _hub: CFG.hub }); }
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+
+    if (path === '/setup') { // one-time: connect the webhook and give the owner the menu button
+      const want = String(env.SETUP_KEY || '').trim(), got = String(url.searchParams.get('key') || '').trim();
+      if (!want) return text(req, 'This worker has no SETUP_KEY yet. Add it under Settings → Variables and Secrets on THIS worker (' + url.host + '), tap Deploy, then try again.', 403);
+      if (!got) return text(req, 'The link has no key. Put ?key=YOUR-SETUP_KEY right after /setup.', 403);
+      if (got !== want) return text(req, 'The key does not match this worker\'s SETUP_KEY (yours has ' + got.length + ' characters, the saved one has ' + want.length + '). Check capital letters, or set SETUP_KEY again using only letters and numbers, Deploy, and retry.', 403);
+      const miss = ['BOT_TOKEN', 'OWNER_ID', 'APP_URL'].filter(k => !env[k]); if (!env.ORDERS) miss.push('ORDERS (KV binding)');
+      if (miss.length) return text(req, 'Missing settings: ' + miss.join(', '), 400);
+      const secret = (await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok(env) + String(env.SETUP_KEY).trim())));
+      const sec = [...new Uint8Array(secret)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+      const app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(url.origin);
+      const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query'], max_connections: 1 });   // one at a time: album photos never overwrite each other
+      const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
+      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'help', description: 'All commands' }] });
+      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
+      if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
+      if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
+      return text(req, (a.ok && b.ok && c.ok) ? '✅ Done. Open your bot in Telegram: the menu button opens RhythmForge.' : 'Something failed: ' + JSON.stringify({ webhook: a, menu: b, commands: c }));
+    }
+
+    if (path === '/tg' && req.method === 'POST') {
+      const secret = (await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok(env) + String(env.SETUP_KEY).trim())));
+      const sec = [...new Uint8Array(secret)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== sec) return new Response('no', { status: 403 });
+      let upd = null;
+      try { upd = await req.json(); await onUpdate(env, upd); } catch (e) { console.log('update error', e && e.stack); if (upd && isKvLimit(e)) await onOutage(env, upd); }
+      return new Response('ok');
+    }
+
+    if (path.startsWith('/api/')) {
+      let user = await checkInit(env, req.headers.get('X-Init-Data'));
+      const sk = req.headers.get('X-Station-Key');
+      if (!user && sk) { const h = await env.ORDERS.get('station'); if (h && h === await sha(sk)) user = { id: Number(env.OWNER_ID), first_name: 'Station' }; else return text(req, 'This Station link is no longer valid. Send /station to the bot for a new one.', 401); }
+      if (!user) return text(req, 'Open RhythmForge from the bot again (sign-in expired).', 401);
+      const owner = isOwner(env, user.id);
+      if (path === '/api/me') return json(req, { owner, name: user.first_name });
+      if (!owner) return text(req, 'Only the owner can do this.', 403);
+      if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50), maxSeconds: maxSecs(env) });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign({}, o, { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
+      if (path === '/api/cancel') {
+        const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
+        const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
+        return json(req, { ok: true, refunded });
+      }
+      if (path === '/api/clear') {   // everything unfinished, except an order that is rendering right now (skip=id)
+        const skip = url.searchParams.get('skip'), L = (await listOrders(env)).filter(o => o.status !== 'done' && o.id !== skip);
+        let ref = 0; for (const o of L) if (await cancelOrder(env, o, false)) ref++;
+        return json(req, { ok: true, removed: L.length, refunded: ref });
+      }
+      if (path === '/api/mode') {   // the Station says whether it renders on a computer (more files allowed) or a phone
+        const pc = url.searchParams.get('pc'); if (pc === '1') await env.ORDERS.put('mode', 'pc'); else if (pc === '0') await env.ORDERS.delete('mode'); CFG.at = 0;
+        return json(req, { ok: true, pc: (await env.ORDERS.get('mode')) === 'pc', maxClips: pc === '1' ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50)) : pc === '0' ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS) || 15)) : maxClips(env) });
+      }
+      if (path === '/api/note') { const no = url.searchParams.get('order') ? await getJ(env, 'order:' + url.searchParams.get('order')) : null; await sayO(env, no, esc(url.searchParams.get('msg') || '').slice(0, 900)); return json(req, { ok: true }); }
+      if (path === '/api/file') { // any customer file by its Telegram file id (owner only)
+        const f = await TG(env, 'getFile', { file_id: url.searchParams.get('id') }); if (!f.ok) return text(req, 'Telegram could not give the file: ' + (f.description || ''), 502);
+        const r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${f.result.file_path}`);
+        return new Response(r.body, { headers: cors(req, { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(f.result.file_path.split('/').pop()) }) });
+      }
+      if (path === '/api/mark') {
+        const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return text(req, 'No such order.', 404);
+        const st = url.searchParams.get('status');
+        if (!['queued', 'rendering', 'failed'].includes(st)) return text(req, 'Bad status.', 400);
+        o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
+        if (st === 'rendering') await say(env, o.chat, `🎬 Making your video now (#${o.id})…`);
+        if (st === 'failed') { await say(env, o.chat, `⚠️ Something went wrong with #${o.id}. The creator has been told and will sort it out.`); await sayO(env, o, `⚠️ #${o.id} failed: ${esc(o.note)}`); }
+        return json(req, { ok: true });
+      }
+      if (path === '/api/song') {
+        const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return text(req, 'No such order.', 404);
+        const f = await TG(env, 'getFile', { file_id: o.song.file_id }); if (!f.ok) return text(req, 'Telegram could not give the file: ' + (f.description || ''), 502);
+        const r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${f.result.file_path}`);
+        return new Response(r.body, { headers: cors(req, { 'Content-Type': r.headers.get('Content-Type') || 'audio/mpeg', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(o.song.name) }) });
+      }
+      if (path === '/api/send' && req.method === 'POST') {
+        const name = (url.searchParams.get('name') || 'video.mp4').replace(/[^\w.\- ()]/g, '_').slice(0, 120), oid = url.searchParams.get('order');
+        const blob = await req.blob();
+        if (blob.size > 50 * 1024 * 1024) return text(req, 'Telegram bots can send files up to 50 MB; this one is ' + (blob.size / 1048576).toFixed(1) + ' MB. Export shorter, at 720p, or at a lower quality.', 413);
+        let o = null;
+        if (oid) { o = await getJ(env, 'order:' + oid); if (!o) return text(req, 'No such order.', 404); }
+        if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, ''); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
+        if (reviewResult(env) && !o.custom) { // you see it first
+          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }]] }, D.message_thread_id);
+          if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
+          const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
+          o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
+          return json(req, { ok: true, review: true });
+        }
+        const r = await sendFile(env, o.chat, blob, name, `🎬 Your video is ready! (order #${o.id})`);
+        if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
+        const res2 = r.result || {}, f2 = res2.video || res2.document;
+        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}` }, await dest(env, o))); } catch (e) {} }
+        return json(req, { ok: true });
+      }
+      return text(req, 'Unknown request.', 404);
+    }
+    return text(req, 'RhythmForge bot is running.');
+  }
+}
