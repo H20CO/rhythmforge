@@ -8,5 +8,8 @@
   "kv_namespaces": [
     // replace PASTE_KV_ID_HERE with the ID of your rf-orders namespace (Storage & Databases > KV)
     { "binding": "ORDERS", "id": "9745d076bf30407d8ed9dd45c1cdd1da" }
+    ],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rhythmforge", "database_id": "e2d5b341-6f23-4421-b16c-ed45e6bde961" }
   ]
 }
