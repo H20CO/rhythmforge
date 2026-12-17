@@ -8627,6 +8627,23 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
    * Diagonal grid of the watermark text over the whole frame. It is hard to clean off: the rows drift in opposite
    * directions, swap between filled and outlined on every beat and pulse with it, so no pixel stays the same.
    */
+  function drawBrand(g, W, H, t, T, text, endOnly) {   // small tag in the corner (unless endOnly) + a short end card in the last 2 s
+    var u = Math.min(W, H) / 720, fs = Math.round(22 * u), pad = 12 * u;
+    g.save(); g.font = '700 ' + fs + 'px Inter, "Segoe UI", Arial, sans-serif'; g.textBaseline = 'middle';
+    if (!endOnly) {
+      var tw = g.measureText(text).width, bw = tw + pad * 2, bh = fs + pad * 1.2, x = W - bw - 18 * u, y = H - bh - 18 * u;
+      g.globalAlpha = 0.78; g.fillStyle = 'rgba(0,0,0,0.55)'; if (g.roundRect) { g.beginPath(); g.roundRect(x, y, bw, bh, bh / 2); g.fill(); } else g.fillRect(x, y, bw, bh);
+      g.globalAlpha = 0.95; g.fillStyle = '#fff'; g.fillText(text, x + pad, y + bh / 2);
+    }
+    var e = Math.max(0, Math.min(1, (t - (T - 2)) / 0.4));   // end card fades in over the last 2 s
+    if (e > 0) {
+      g.globalAlpha = 0.72 * e; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+      g.globalAlpha = e; g.textAlign = 'center'; g.fillStyle = '#fff';
+      g.font = '800 ' + Math.round(54 * u) + 'px Inter, "Segoe UI", Arial, sans-serif'; g.fillText('Make yours', W / 2, H / 2 - 34 * u);
+      g.font = '700 ' + Math.round(34 * u) + 'px Inter, "Segoe UI", Arial, sans-serif'; g.fillText(text.replace(/^made with /i, ''), W / 2, H / 2 + 30 * u);
+    }
+    g.restore();
+  }
   function drawWatermark(g, W, H, t, o) {
     var text = String(o.text || 'PREVIEW').toUpperCase().slice(0, 40), u = Math.min(W, H) / 1080, beats = state.plan ? state.plan.markers.beats : [], bi = -1;
     for (var lo = 0, hi = beats.length - 1; lo <= hi;) { var m = (lo + hi) >> 1; if (beats[m] <= t) { bi = m; lo = m + 1; } else hi = m - 1; }
@@ -8734,7 +8751,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 
     var wasPlaying = !player.paused; player.pause();
     state.exporting = true; renderer.exporting = true; state.exportSize = [w, h]; clearPool(pool); resizeView();
-    var wmCv = pv ? document.createElement('canvas') : null; if (wmCv) { wmCv.width = w; wmCv.height = h; }
+    var brand = !pv && window.RF && RF.tgBrand ? String(RF.tgBrand) : '', wmCv = (pv || brand) ? document.createElement('canvas') : null; if (wmCv) { wmCv.width = w; wmCv.height = h; }
     var xp = {}, started = performance.now(), total = f1 - f0, a0 = Math.round(f0 / fps * sr), gop = Math.max(1, Math.round(fps * 2)), view = $('#view');
     try {
       if (state.x.interp) await prepareInterp(plan, fps);
@@ -8784,7 +8801,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         Object.keys(xp).forEach(function (k) { if (!need[k]) dropEntry(k, xp); });
         ensureStory(st); ensureText(st); ensureBar(st); renderer.draw(st, plan, lookup);
         var frameSrc = view;
-        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); frameSrc = wmCv; }
+        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly); frameSrc = wmCv; }
         var vf = new VideoFrame(frameSrc, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
         enc.encode(vf, { keyFrame: (f - f0) % gop === 0 }); vf.close();
         if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); }
@@ -10512,6 +10529,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   async function openMine(btn) {
     var b = state.mine; btn.disabled = true; armed = btn;   // pause Station redraws while loading
+    window.RF.tgBrand = '';   // your own edits never get the tag
     try {
       var A = window.RF.app, clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var files = [];
@@ -10524,7 +10542,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   function refresh() {
     return api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
-      state.owner = me.owner; if (!me.owner) { render(); return; }
+      state.owner = me.owner; if (me.bot) state.bot = me.bot; if (!me.owner) { render(); return; }
       return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { state.orders = d.orders || []; state.mine = d.mine || null; render(); });
     }).catch(function (e) { render(); panel.appendChild(el('p', 'err', e.message)); });
   }
@@ -10537,6 +10555,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       btn.textContent = 'Song…'; var song = await fetchFile(o.song.file_id, 'song', 0);
       for (var i = 0; i < L.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + L.length + '…'; files.push(await fetchFile(L[i].file_id, L[i].kind, i)); }
       await A.loadAudio(song); await A.addFiles(files);
+      window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
+      window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -10566,6 +10586,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   async function renderOrder(o, maxSeconds) {
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
+    window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
+    window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     await api('/api/mark?order=' + o.id + '&status=rendering');
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
@@ -10643,6 +10665,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function setPc(on) { try { localStorage.setItem('rfPc', on ? '1' : '0'); } catch (e) {} return api('/api/mode?pc=' + (on ? 1 : 0)).then(function (r) { return r.json(); }).then(function (d) { stErr = ''; stInfo = (on ? '🖥 PC mode: 1080p, customers can send up to ' : '📱 Phone mode: 720p, customers can send up to ') + d.maxClips + ' files.'; drawStation(); }).catch(function (e) { stErr = e.message; drawStation(); }); }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
   async function wipeOrder() {
+    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false;
     try {
       var clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var S = window.RF.app.state; if (S.audio) { try { S.audio.buffer = null; } catch (e) {} }
@@ -10842,6 +10865,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   // computers open straight into the Station view (the phone keeps the editor first); it remembers your last choice
   api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
+    if (me.bot) state.bot = me.bot;
     if (!me.owner) return;
     setTimeout(wipeOrder, 2500);
     var saved = null; try { saved = localStorage.getItem('rfStation'); } catch (e) {}

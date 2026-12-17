@@ -82,6 +82,9 @@ const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
 const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
+// free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
+const needsMark = (env, o) => !!o && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
+const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : (o.free && !o.trialUse) ? 'end' : 'full' });   // credits: end card only
 const queueSort = (a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
@@ -304,7 +307,7 @@ function helpText(env) {
   if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
   L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
   if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
-  L.push('/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to the creator.');
+  L.push('/rules: what you can and can\'t send', '/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to the creator.');
   return L.join('\n');
 }
 const ADMIN = `<b>Your commands</b> (only you can use these)
@@ -455,6 +458,11 @@ async function onUpdate(env, u) {
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Send a new song and files to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
+    if (q.data === 'agree:o' || q.data === 'agree:c') {
+      const u = await userRec(env, q.from); u.agreed = Date.now(); await saveUser(env, u);
+      try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Agreed', callback_data: 'noop' }]] } }); } catch (e) {}
+      return startOrder(env, q.message.chat.id, q.from, q.data === 'agree:c');
+    }
     if (q.data === 'daily' && creditsOn(env)) return claimDaily(env, q.message.chat.id, q.from);
     if (q.data === 'invite' && creditsOn(env)) return showInvite(env, q.message.chat.id, q.from);
     const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
@@ -546,6 +554,7 @@ async function onUpdate(env, u) {
     const extra = isOwner(env, from.id) ? '\n\n<b>You are the owner.</b> Menu button → RhythmForge → ✈ Orders → ▶ Auto-render queue. /orders lists the queue, /clearqueue removes unfinished orders, /station gives you a link to render from a computer without Telegram.' : '';
     return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n\n${HOW(env)}${trialOn(env) && !su.trialUsed ? `\n\n🎁 <b>Your first video is free</b> (${trialSecs(env)} s, up to ${trialClips(env)} photos/videos). Tap Make my video to try it.` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []) } });
   }
+  if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
   if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
   if (t === '/order') return startOrder(env, chat, from);
@@ -707,9 +716,18 @@ async function checkout(env, d) {
   return TG(env, 'sendInvoice', { chat_id: d.chat, title: 'Music video', description: `${d.priority ? '⚡ ' : ''}${d.seconds || ''} s, ${d.preset}, ${SHAPES[d.shape || 'v'][0]}: "${d.song.name}" with ${d.clips.length} clips`.slice(0, 255), payload: d.id, currency: 'XTR', prices: [{ label: `Music video, ${d.seconds} s${d.priority ? ', skip the line' : ''}`, amount: price }] });
 }
 
+const TERMS = `📋 <b>Before your first video</b>
+
+By continuing you confirm that:
+• You only send photos, videos and music you own or have permission to use
+• Every person shown in your media is <b>18 or older</b> and agreed to be in it
+• Nothing you send is illegal or shows someone without their consent
+
+The creator can decline any order. Breaking these rules gets you blocked.`;
 async function startOrder(env, chat, from, custom) {
   if (custom && !customOn(env)) return;
   const u = await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
+  if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const trial = !custom && trialOn(env) && !u.trialUsed;
   await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial }, 86400);
   return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialSecs(env)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '🎵 Send me the song as an audio file (MP3 is best, max 20 MB). /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
@@ -850,7 +868,7 @@ async function handle(req, env) {
       const app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(url.origin);
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
-      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'help', description: 'All commands' }] });
+      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
       try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
@@ -872,11 +890,11 @@ async function handle(req, env) {
       if (!user && sk) { const h = await env.ORDERS.get('station'); if (h && h === await sha(sk)) user = { id: Number(env.OWNER_ID), first_name: 'Station' }; else return text(req, 'This Station link is no longer valid. Send /station to the bot for a new one.', 401); }
       if (!user) return text(req, 'Open RhythmForge from the bot again (sign-in expired).', 401);
       const owner = isOwner(env, user.id);
-      if (path === '/api/me') return json(req, { owner, name: user.first_name });
+      if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
-      if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine') });
+      if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine') });
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign({}, o, { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
