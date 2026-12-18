@@ -271,6 +271,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 .stX.armed, .stClear.armed { background: #7a1f2b; color: #fff; border-color: #a33; }
 .stClear { margin-top: 8px; width: 100%; }
 .stEncRow { display: flex; gap: 8px; } .stEncRow button { flex: 1; }
+.stMineForm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #22222b; }
+.stMineForm .stEncRow { align-items: center; } .stMineForm .stEncRow > span { min-width: 54px; } .stMineForm select { flex: 1; background: #0f0f15; color: #e8e8ee; border: 1px solid #333; border-radius: 8px; padding: 6px; }
 
 </style>
 </head>
@@ -10522,10 +10524,46 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     row.appendChild(el('div', 'muted', '🎵 ' + (b.song ? b.song.name : 'no song yet') + ' · 🖼 ' + ph + ' · 🎞 ' + (b.clips.length - ph)));
     var br = el('div', 'btnrow');
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
+    var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
+    if (mineBusy) row.appendChild(el('div', 'tgActive', '⚡ Generating your edit… ' + (auto.cur && auto.cur.mine ? '' : '(next in line)')));
+    else if (mineOpts.open && b.song && b.clips.length) row.appendChild(mineForm(b));
     if (!b.song || !b.clips.length) row.appendChild(el('div', 'muted', b.song ? 'Send some photos/videos to the bot too.' : 'Send the song to the bot too.'));
     return row;
+  }
+  // ⚡ auto-generate your own edit, like an order: style, format, length → rendered and sent back to Telegram
+  var mineOpts = { open: false, preset: '🎲', shape: 'v', len: '30' }, mineBusy = false;
+  try { Object.assign(mineOpts, JSON.parse(localStorage.getItem('rfMineOpts') || '{}'), { open: false }); } catch (e) {}
+  function saveMineOpts() { try { localStorage.setItem('rfMineOpts', JSON.stringify(mineOpts)); } catch (e) {} }
+  function mineForm(b) {
+    var f = el('div', 'stMineForm');
+    var ps = el('select', ''), names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {});
+    ['🎲'].concat(names).forEach(function (n) { var op = el('option', '', n === '🎲' ? '🎲 Surprise me' : n); op.value = n; if (n === mineOpts.preset) op.selected = true; ps.appendChild(op); });
+    ps.onchange = function () { mineOpts.preset = ps.value; saveMineOpts(); };
+    var r1 = el('div', 'stEncRow'); r1.appendChild(el('span', 'muted', 'Style')); r1.appendChild(ps); f.appendChild(r1);
+    var r2 = el('div', 'stEncRow');
+    [['v', '📱 9:16'], ['h', '🖥 16:9'], ['q', '⬛ 1:1']].forEach(function (x) { var bt = el('button', 'small' + (mineOpts.shape === x[0] ? ' primary' : ''), x[1]); bt.onclick = function () { mineOpts.shape = x[0]; saveMineOpts(); render(); if (station) drawStation(); }; r2.appendChild(bt); });
+    f.appendChild(r2);
+    var ls = el('select', ''); [['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min'], ['90', '1.5 min'], ['0', 'Whole song']].forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === mineOpts.len) op.selected = true; ls.appendChild(op); });
+    ls.onchange = function () { mineOpts.len = ls.value; saveMineOpts(); };
+    var r3 = el('div', 'stEncRow'); r3.appendChild(el('span', 'muted', 'Length')); r3.appendChild(ls); f.appendChild(r3);
+    var go = el('button', 'primary', '▶ Generate'); go.onclick = function () { startMine(b); }; f.appendChild(go);
+    f.appendChild(el('div', 'muted', 'The best part of the song (drop in the middle) is used. The finished edit is sent back to Telegram, no watermark.'));
+    return f;
+  }
+  function startMine(b) {
+    var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
+    var job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false };
+    mineOpts.open = false; saveMineOpts(); mineBusy = true;
+    if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
+    runMine(job);
+  }
+  async function runMine(job) {
+    mineBusy = true; render(); if (station) drawStation();
+    try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
+    catch (e) { auto.log.unshift({ o: job, at: Date.now(), ok: false, err: e.message }); setMsg('🎬 My edit failed: ' + e.message); }
+    auto.cur = null; mineBusy = false; await wipeOrder(); render(); if (station) pollStation();
   }
   async function openMine(btn) {
     var b = state.mine; btn.disabled = true; armed = btn;   // pause Station redraws while loading
@@ -10589,7 +10627,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
-    await api('/api/mark?order=' + o.id + '&status=rendering');
+    if (!o.mine) await api('/api/mark?order=' + o.id + '&status=rendering');
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     var song = await fetchFile(o.song.file_id, 'song', 0), files = [];
     for (var i = 0; i < o.clips.length; i++) { setMsg('#' + o.id + ': downloading clip ' + (i + 1) + ' / ' + o.clips.length + '…'); files.push(await fetchFile(o.clips[i].file_id, o.clips[i].kind, i)); }
@@ -10698,8 +10736,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     haptic();
     while (auto.on) {
       try {
+        if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
         var q = await (await api('/api/queue')).json(), L = q.orders || [];
-        if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); await sleep(45000); continue; }
+        if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
         try { await renderOrder(o, q.maxSeconds); auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: true }); setMsg('#' + o.id + ' sent ✅'); }
         catch (e) { auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
@@ -10776,6 +10815,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   var LABEL = { quote: '💬 custom, waiting on price/payment', custom: '🛠 custom, paid: make it in the editor', queued: '⏳ queued', rendering: '🎬 rendering', review: '🔎 your media review', replace: '🔁 waiting for replacements', check: '👀 waiting for your OK', failed: '⚠️ failed', done: '✅ sent', paid: '💳 paid' };
   function drawStation() {
     if (!station || armed) return;
+    var ae = document.activeElement; if (ae && ae.tagName === 'SELECT' && station.contains(ae)) return;   // keep a dropdown open while you choose
     var box = station.querySelector('.stBody'); box.innerHTML = '';
     var top = station.querySelector('.stState'); top.textContent = auto.on ? '● Running' : '○ Stopped'; top.className = 'stState ' + (auto.on ? 'on' : 'off');
     var md = station.querySelector('.stMode'); md.textContent = pcMode() ? '🖥 PC 1080p' : '📱 Phone 720p';
