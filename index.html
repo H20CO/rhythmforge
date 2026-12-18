@@ -10543,7 +10543,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     ps.onchange = function () { mineOpts.preset = ps.value; saveMineOpts(); };
     var r1 = el('div', 'stEncRow'); r1.appendChild(el('span', 'muted', 'Style')); r1.appendChild(ps); f.appendChild(r1);
     var r2 = el('div', 'stEncRow');
-    [['v', '📱 9:16'], ['h', '🖥 16:9'], ['q', '⬛ 1:1']].forEach(function (x) { var bt = el('button', 'small' + (mineOpts.shape === x[0] ? ' primary' : ''), x[1]); bt.onclick = function () { mineOpts.shape = x[0]; saveMineOpts(); render(); if (station) drawStation(); }; r2.appendChild(bt); });
+    [['v', '📱 Vertical'], ['h', '🖥 Horizontal'], ['q', '⬛ Square']].forEach(function (x) { var bt = el('button', 'small' + (mineOpts.shape === x[0] ? ' primary' : ''), x[1]); bt.onclick = function () { mineOpts.shape = x[0]; saveMineOpts(); render(); if (station) drawStation(); }; r2.appendChild(bt); });
     f.appendChild(r2);
     var ls = el('select', ''); [['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min'], ['90', '1.5 min'], ['0', 'Whole song']].forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === mineOpts.len) op.selected = true; ls.appendChild(op); });
     ls.onchange = function () { mineOpts.len = ls.value; saveMineOpts(); };
