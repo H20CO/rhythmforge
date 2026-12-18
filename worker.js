@@ -505,6 +505,8 @@ async function onUpdate(env, u) {
     }
   }
   if (m.chat.type !== 'private') {   // the orders group: only you, only /here and replies inside order topics
+    // tidy up: remove the "changed the topic name / closed / reopened the topic" notices the bot causes (needs the admin right "Delete messages")
+    if (m.forum_topic_edited || m.forum_topic_closed || m.forum_topic_reopened) { try { await TG(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id }); } catch (e) {} return; }
     if (!isOwner(env, from.id)) return;
     const cmd = t.split(/[\s@]/)[0];
     if (cmd === '/here') {
