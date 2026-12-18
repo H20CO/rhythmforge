@@ -10692,6 +10692,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   async function startAuto() {
     if (auto.on) return; auto.on = true; render();
+    var ping = function () { if (auto.on) api('/api/ping?on=1').catch(function () {}); }; ping(); clearInterval(auto.ping); auto.ping = setInterval(ping, 60000);   // tells the bot you are online
     try { await api('/api/mode?pc=' + (pcMode() ? 1 : 0)); } catch (e) {}
     try { if (navigator.wakeLock) auto.lock = await navigator.wakeLock.request('screen'); } catch (e) {}
     haptic();
@@ -10707,7 +10708,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       } catch (e) { setMsg('Connection problem: ' + e.message + ' (retrying)'); await sleep(15000); }
     }
   }
-  function stopAuto() { auto.on = false; try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg('Auto-render stopped.'); }
+  function stopAuto() { auto.on = false; clearInterval(auto.ping); api('/api/ping?on=0').catch(function () {}); try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg('Auto-render stopped.'); }
 
   // ---- exports: Telegram can't save downloads, so finished files are sent through the bot ----
   function sendBlob(blob, name, orderId, btns) {
