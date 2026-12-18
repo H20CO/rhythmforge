@@ -1627,8 +1627,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
 
   /** Scroll parts to use: the ones you marked, plus automatic ones on quiet stretches (not overlapping yours). */
-  function scrollParts(S, st, an) {
-    var out = (S.scroll || []).filter(function (r) { return r && r.t1 - r.t0 > 0.5; }).map(function (r) { return r; }), A = S.scrollAuto;
+  function scrollParts(S, st, an) { return scrollPartsAll(S, st, an).filter(function (r) { return !r.toRapid; }); }
+  function autoRapidParts(S, st, an) { return scrollPartsAll(S, st, an).filter(function (r) { return r.toRapid; }).map(function (r) { return { t0: r.t0, t1: r.t1, rate: (S.scrollAuto && S.scrollAuto.rapidRate) || 4, accel: true, auto: true }; }); }
+  function scrollPartsAll(S, st, an) {
+    var na = 0, out = (S.scroll || []).filter(function (r) { return r && r.t1 - r.t0 > 0.5; }).map(function (r) { return r; }), A = S.scrollAuto;
     if (A && A.on && st && st.sections && an && an.bpm) {
       var bar = 60 / an.bpm * (st.beatsPerBar || 4), minL = Math.max(1, A.minBars || 4) * bar, maxL = Math.max(1, A.maxBars || 8) * bar, drops = st.drops || [];
       st.sections.forEach(function (sc, i) {
@@ -1637,7 +1639,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         if (!ok || sc.t1 - sc.t0 < minL) return;
         var a = endsOnDrop ? Math.max(sc.t0, sc.t1 - maxL) : sc.t0, b = endsOnDrop ? sc.t1 : Math.min(sc.t1, sc.t0 + maxL);
         if (out.some(function (r) { return r.t0 < b && r.t1 > a; })) return;
-        out.push({ t0: a, t1: b, dir: A.dir || 'left', speed: A.speed || 0.3, lanes: A.lanes || 2, alt: A.alt !== false, surge: A.surge || 0, gap: 0.012, slam: !!A.slam && endsOnDrop, auto: true });
+        out.push({ t0: a, t1: b, dir: A.dir || 'left', speed: A.speed || 0.3, lanes: A.lanes || 2, alt: A.alt !== false, surge: A.surge || 0, gap: 0.012, slam: !!A.slam && endsOnDrop, auto: true, toRapid: !!A.rapidSwap && (na++ % 2 === 1) });
       });
       out.sort(function (x, y) { return x.t0 - y.t0; });
     }
@@ -1747,7 +1749,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     }
     // Rapid cuts: inside each range the cuts are replaced by `rate` per beat, on the beat grid (or speeding up into the end)
     // (rapid cuts get their own negative beat ids: -1 is the cut at 0, which the first layout segment looks up)
-    var RP = (S.rapid || []).filter(function (r) { return r && r.t1 - r.t0 > 0.1 && r.rate > 0; });
+    var RP = (S.rapid || []).concat(autoRapidParts(S, st, an)).filter(function (r) { return r && r.t1 - r.t0 > 0.1 && r.rate > 0; });
     if (RP.length) {
       var snapB = function (t) { var q = nearestBeat(beats, t); return q >= 0 && Math.abs(beats[q] - t) < 0.2 ? beats[q] : t; }, add = [];
       RP.forEach(function (r, ri) {
@@ -10445,7 +10447,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     requestAnimationFrame(loop);
     if (typeof VideoEncoder === 'undefined') $('#exportNote').textContent = 'This browser cannot export video (no WebCodecs). Preview works; use current Chrome or Edge to render.';
   }
-  RF.app = { loadAudio: loadAudio, metaStore: function () { return meta; }, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
+  RF.app = { loadAudio: loadAudio, metaStore: function () { return meta; }, setLutText: function (txt, name) { if (!txt) { renderer.setLut(null); state.lutName = ''; state.lutText = ''; return; } renderer.setLut(media.parseCube(txt)); state.lutName = name || 'LUT'; state.lutText = txt; }, findMovement: findMovement, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
     frame: function (t) { return previewFrame(t, false); } }; // exposed for DevTools and tests
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
@@ -10548,13 +10550,16 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var ls = el('select', ''); [['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min'], ['90', '1.5 min'], ['0', 'Whole song']].forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === mineOpts.len) op.selected = true; ls.appendChild(op); });
     ls.onchange = function () { mineOpts.len = ls.value; saveMineOpts(); };
     var r3 = el('div', 'stEncRow'); r3.appendChild(el('span', 'muted', 'Length')); r3.appendChild(ls); f.appendChild(r3);
+    var lk = el('select', ''); [['', '🙂 Natural']].concat(Object.keys(LOOKS).map(function (k) { return [k, LOOKS[k].name]; })).forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === (mineOpts.look || '')) op.selected = true; lk.appendChild(op); });
+    lk.onchange = function () { mineOpts.look = lk.value; saveMineOpts(); };
+    var r4 = el('div', 'stEncRow'); r4.appendChild(el('span', 'muted', 'Look')); r4.appendChild(lk); f.appendChild(r4);
     var go = el('button', 'primary', '▶ Generate'); go.onclick = function () { startMine(b); }; f.appendChild(go);
     f.appendChild(el('div', 'muted', 'The best part of the song (drop in the middle) is used. The finished edit is sent back to Telegram, no watermark.'));
     return f;
   }
   function startMine(b) {
     var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
-    var job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false };
+    var job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
     mineOpts.open = false; saveMineOpts(); mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10635,11 +10640,14 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
     await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 300000, 'the clips');
     if (!S.clips.some(function (c) { return c.analyzed; })) throw new Error('None of the clips could be opened.');
+    if (A.findMovement && S.clips.some(function (c) { return c.analyzed && !c.still && !c.motion; })) { setMsg('#' + o.id + ': measuring movement in the clips…'); try { await A.findMovement(); } catch (e) {} }
     var bad = S.clips.filter(function (c) { return c.failed; });
     if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened on this device (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
+    S.settings.fx.lut = { on: false, amt: 1, name: '' }; if (A.setLutText) A.setLutText(null);
     var sel = document.getElementById('presetSel'); if (o.preset && sel) { sel.value = o.preset; sel.dispatchEvent(new Event('change')); }
     var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; S.settings.comp.fps = 30;
     if (o.seed) S.settings.seed = o.seed;
+    applyHouse(S.settings, o);
     if (pcMode()) { S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 }); S.settings.timing.rampSmooth = 'blur'; }
     A.replan();
     await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
@@ -10671,6 +10679,42 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (!ok) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': the finished video seems to have no sound. Check it before sending.')).catch(function () {});
     setMsg('#' + o.id + ': sending…'); await sendBlob(auto.blob.blob, auto.blob.name, o.id, []);
   }
+  // ---- House settings: on every automatic edit, on top of the chosen style ----
+  var HOUSE_SCROLL = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Building Intensity', 'Drop Riser', 'Flow', 'Rapid Fire'];
+  function applyHouse(T, o) {
+    T.select.colorGroup = 0.7; T.select.screenMatch = 0.7;                       // group similar colours, match colours on screen
+    T.fx.cine.beat = 0.4; T.fx.vignette = 0.2; T.fx.tilt = 0.2;                  // bars on the beat, vignette, 3D tilt
+    T.timing.rampSlow = 0.25; T.timing.velFast = 4; T.timing.velKick = 1;        // slow 25% / fast 400%, kick = the whole beat
+    T.fx.riser = Object.assign({ beats: 8 }, T.fx.riser || {}, { on: true, amt: 2, curve: 2.8 });   // riser before every drop: 200% boost, curve 2.8
+    if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: true, rapidRate: 4 });   // scroll parts; every 2nd one is rapid cuts
+    var a = o.adv || {};
+    if (a.fx === 'subtle') T.fx.intensity = (T.fx.intensity || 1) * 0.65; else if (a.fx === 'extreme') T.fx.intensity = (T.fx.intensity || 1) * 1.35;
+    if (a.pace === 'calm') Object.assign(T.timing, { density: 'adaptive', quietBeats: 16, midBeats: 8, highBeats: 4, burst: 0.1 });
+    else if (a.pace === 'fast') Object.assign(T.timing, { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 1, burst: 0.45 });
+    if (a.ramps === 'off') { T.timing.rampProb = 0; T.timing.velProb = 0; } else if (a.ramps === 'lots') { T.timing.rampProb = 0.5; T.timing.velProb = 0.45; }
+    if (o.look && LOOKS[o.look] && window.RF.app.setLutText) { window.RF.app.setLutText(lookCube(o.look), LOOKS[o.look].name); T.fx.lut = { on: true, amt: 0.85, name: LOOKS[o.look].name }; }
+  }
+  // ---- 5 colour looks, made here as 3D LUTs (.cube) ----
+  var LOOKS = {
+    neon: { name: 'Neon Night', f: function (r, g, b) { var l = lum(r, g, b), sh = 1 - l, hi = l; r = r + 0.10 * hi - 0.06 * sh; g = g + 0.06 * sh - 0.04 * hi; b = b + 0.10 * sh + 0.06 * hi; return con(sat([r, g, b], 1.25), 1.12); } },
+    golden: { name: 'Golden Hour', f: function (r, g, b) { return con(sat([r * 1.08 + 0.03, g * 1.0 + 0.015, b * 0.84], 1.08), 0.95); } },
+    steel: { name: 'Cold Steel', f: function (r, g, b) { return con(sat([r * 0.9, g * 0.98 + 0.01, b * 1.08 + 0.03], 0.72), 1.15); } },
+    dream: { name: 'Pink Dream', f: function (r, g, b) { var c = sat([r, g, b], 0.85), l = lum(c[0], c[1], c[2]); c = [c[0] + 0.07 * l + 0.02, c[1] - 0.01, c[2] + 0.05 * l + 0.03]; c = con(c, 0.85); return c.map(function (x) { return 0.08 + x * 0.9; }); } },
+    film: { name: 'Vintage Film', f: function (r, g, b) { var c = sat([r, g, b], 0.78), l = lum(c[0], c[1], c[2]); c = [c[0] + 0.02 * l, c[1] + 0.035 * (1 - l), c[2] - 0.03]; c = con(c, 1.08); return c.map(function (x) { return 0.06 + x * 0.88; }); } }
+  };
+  function lum(r, g, b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+  function sat(c, k) { var l = lum(c[0], c[1], c[2]); return c.map(function (x) { return l + (x - l) * k; }); }
+  function con(c, k) { return c.map(function (x) { x = Math.min(1, Math.max(0, x)); var y = 0.5 + (x - 0.5) * k; var sm = x * x * (3 - 2 * x); return Math.min(1, Math.max(0, y * 0.75 + (0.5 + (sm - 0.5) * k) * 0.25)); }); }
+  var cubeCache = {};
+  function lookCube(key) {
+    if (cubeCache[key]) return cubeCache[key];
+    var N = 25, f = LOOKS[key].f, out = ['TITLE "' + LOOKS[key].name + '"', 'LUT_3D_SIZE ' + N];
+    for (var bi = 0; bi < N; bi++) for (var gi = 0; gi < N; gi++) for (var ri = 0; ri < N; ri++) {
+      var c = f(ri / (N - 1), gi / (N - 1), bi / (N - 1)); out.push(c.map(function (x) { return Math.min(1, Math.max(0, x)).toFixed(5); }).join(' '));
+    }
+    return (cubeCache[key] = out.join('\n'));
+  }
+  window.RF.tgLookCube = lookCube;
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   /**
    * Which part of the song to use: L seconds with the strongest drop in the middle, starting on a bar.
@@ -10703,6 +10747,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function setPc(on) { try { localStorage.setItem('rfPc', on ? '1' : '0'); } catch (e) {} return api('/api/mode?pc=' + (on ? 1 : 0)).then(function (r) { return r.json(); }).then(function (d) { stErr = ''; stInfo = (on ? '🖥 PC mode: 1080p, customers can send up to ' : '📱 Phone mode: 720p, customers can send up to ') + d.maxClips + ' files.'; drawStation(); }).catch(function (e) { stErr = e.message; drawStation(); }); }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
   async function wipeOrder() {
+    try { if (window.RF.app.setLutText) window.RF.app.setLutText(null); } catch (e) {}
     window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false;
     try {
       var clr = document.getElementById('clipsClear'); if (clr) clr.click();

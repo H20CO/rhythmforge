@@ -16,6 +16,8 @@
 //   FREE_TRIAL            1 (default) = once you charge (PRICE_STARS > 0), each new customer's first video is free; 0 = off
 //   TRIAL_SECONDS         length of the free trial video (default 30)
 //   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
+//   LOOKS                 1 (default) = customers can pick a colour look (LUT); 0 = off
+//   ADVANCED              1 (default) = customers can open ⚙️ Advanced (effects / cutting pace / speed ramps); 0 = off
 //   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
 //   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
 //   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
@@ -60,6 +62,40 @@ const DESC = {
   'Cock Hero': 'a beat meter with stroke rounds (slow, normal, fast), rest rounds and an edge before each drop',
   'Minimal': 'clean cuts on the beat, no effects, full screen'
 };
+// colour looks (built-in LUTs, made in the app); key → [name, description]
+const LOOKS = {
+  neon: ['🌃 Neon Night', 'teal shadows and hot pink highlights, rich and punchy: club and night vibes'],
+  golden: ['🌅 Golden Hour', 'warm sunset glow, soft contrast, skin looks great'],
+  steel: ['🧊 Cold Steel', 'cool blue and crisp, a little desaturated: moody and clean'],
+  dream: ['🌸 Pink Dream', 'soft pastel pinks and lilacs with faded blacks: dreamy and light'],
+  film: ['🎞 Vintage Film', 'faded old-film colours with a gentle green-gold tint']
+};
+const looksOn = env => String(env.LOOKS ?? '1') !== '0';
+const advOn = env => String(env.ADVANCED ?? '1') !== '0';
+const ADV = {   // ⚙️ Advanced: three simple choices
+  fx: ['✨ Effects', [['subtle', 'Subtle'], ['normal', 'Normal'], ['extreme', 'Extreme']]],
+  pace: ['✂️ Cutting pace', [['calm', 'Calmer'], ['normal', 'Normal'], ['fast', 'Faster']]],
+  ramps: ['🏎 Speed ramps', [['off', 'Off'], ['some', 'Some'], ['lots', 'Lots']]]
+};
+async function askLook(env, d) {
+  if (!looksOn(env)) return askAdv(env, d);
+  d.step = 'look'; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const rows = []; const ks = Object.keys(LOOKS); for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => ({ text: LOOKS[k][0], callback_data: 'lk:' + k })));
+  rows.push([{ text: '🙂 Natural (no look)', callback_data: 'lk:none' }]);
+  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ Want a colour look? (optional)\n\n${ks.map(k => `<b>${LOOKS[k][0]}</b>: ${LOOKS[k][1]}`).join('\n')}`, { reply_markup: { inline_keyboard: rows } });
+}
+async function askAdv(env, d) {
+  if (!advOn(env)) return askLength(env, d);
+  d.step = 'adv'; d.adv = d.adv || {}; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const lk = d.look && LOOKS[d.look] ? `Look: <b>${LOOKS[d.look][0]}</b> ✔️ ` : '';
+  return say(env, d.chat, `${lk}All set! Continue, or fine-tune the edit?`, { reply_markup: { inline_keyboard: [[{ text: '▶ Continue', callback_data: 'av:go' }], [{ text: '⚙️ Advanced options', callback_data: 'av:open' }]] } });
+}
+function advKb(d) {
+  const a = d.adv || {}, rows = [];
+  for (const k of Object.keys(ADV)) { rows.push([{ text: ADV[k][0], callback_data: 'noop' }]); rows.push(ADV[k][1].map(([v, t]) => ({ text: ((a[k] || 'normal') === v || (!a[k] && v === 'some' && k === 'ramps') ? '● ' : '') + t, callback_data: `av:${k}:${v}` }))); }
+  rows.push([{ text: '✅ Done', callback_data: 'av:go' }]);
+  return { inline_keyboard: rows };
+}
 const presets = env => { const L = String(env.PRESETS || '').split(',').map(x => x.trim()).filter(x => ALL_PRESETS.includes(x)); return L.length ? L : ALL_PRESETS; };
 const trialOn = env => per30(env) > 0 && String(env.FREE_TRIAL ?? '1') !== '0';
 const trialSecs = env => Math.max(5, Math.min(maxSecs(env), Number(env.TRIAL_SECONDS) || 30));
@@ -231,7 +267,7 @@ function reviewKb(o, armed) {
 async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
-  const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
+  const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
   await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
   for (let k = 0; k < idx.length; k += 10) {
@@ -472,7 +508,15 @@ async function onUpdate(env, u) {
     const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
     if (q.data === 'done') return askPreset(env, cd);
     if (q.data.startsWith('p:')) { const L = presets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
-    if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLength(env, cd); }
+    if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLook(env, cd); }
+    if (q.data.startsWith('lk:') && cd.step === 'look') { const k = q.data.slice(3); cd.look = LOOKS[k] ? k : ''; return askAdv(env, cd); }
+    if (q.data.startsWith('av:') && cd.step === 'adv') {
+      const [, k, v] = q.data.split(':');
+      if (k === 'go') return askLength(env, cd);
+      if (k === 'open') return TG(env, 'sendMessage', { chat_id: cd.chat, text: '⚙️ Pick what you like, then tap Done. (● = selected)', reply_markup: advKb(cd) });
+      if (ADV[k] && ADV[k][1].some(x => x[0] === v)) { cd.adv = cd.adv || {}; cd.adv[k] = v; await putJ(env, 'draft:' + cd.chat, cd, 86400); return TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: advKb(cd) }); }
+      return;
+    }
     if (q.data === 'l:trial' && cd.step === 'length') {
       const u = await getJ(env, 'user:' + q.from.id); if (!cd.trial || (u && u.trialUsed)) return say(env, cd.chat, 'Your free trial was already used. Pick a length below.');
       const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialSecs(env), dur) : trialSecs(env); cd.free = true; cd.trialUse = true; return checkout(env, cd);
