@@ -18,6 +18,11 @@
 //   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
 //   LOOKS                 1 (default) = customers can pick a colour look (LUT); 0 = off
 //   ADVANCED              1 (default) = customers can open ⚙️ Advanced (effects / cutting pace / speed ramps); 0 = off
+//   SHOWCASE_SFW          your public (suggestive) showcase channel: @channelname or its -100… ID (the bot must be an admin that can post)
+//   SHOWCASE_SFW_LINK     link shown to customers (default: t.me/channelname)
+//   SHOWCASE_NSFW         your 18+ showcase channel's -100… ID (post /id in the channel and the bot tells you the ID)
+//   SHOWCASE_NSFW_LINK    its invite link, shown to customers
+//   SHOWCASE_REWARD       credits a customer gets when their edit is featured (default 5; 0 = none)
 //   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
 //   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
 //   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
@@ -128,7 +133,7 @@ const HOW = env => `<b>How it works</b>
 2️⃣ Send up to ${maxClips(env)} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>
 3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to ${maxSecs(env)} s)
 4️⃣ ${per30(env) > 0 ? `Pay ${per30(env)}⭐ for every 30 s` : 'Confirm'} and you get a place in the queue
-5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who starts the bot with your link (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.` : ''}`;
+5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who joins with your link and buys a video (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.` : ''}`;
 
 let ORIGIN = '', CFG = { at: 0, pc: false, hub: '' };   // this worker's own address, filled in on every request
 async function sha(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
@@ -291,7 +296,7 @@ async function ownerCmd(env, cmd, args, o, where) {
   if (!o) return back('That order no longer exists.');
   if (cmd === '/price') { const n = Number(args[0]); if (args[0] === undefined || !(n >= 0)) return askPrice(env, o, where); return sendQuote(env, o, Math.round(n)); }
   if (cmd === '/deny' || cmd === '/block') { const r = await denyOrder(env, o, cmd === '/block'); return back(`#${o.id} denied${cmd === '/block' ? ' and the customer is blocked' : ''}${r ? `, ${o.paid}⭐ refunded` : ''}.`); }
-  if (cmd === '/done') { o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o); return back(`✅ #${o.id} marked as delivered.`); }
+  if (cmd === '/done') { o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o); await onDelivered(env, o); return back(`✅ #${o.id} marked as delivered.`); }
 }
 // ---- credits: daily claim, invites, balance ----
 async function userRec(env, from) {
@@ -305,14 +310,27 @@ async function botName(env) {
   let n = await env.ORDERS.get('botname'); if (n) return n;
   const r = await TG(env, 'getMe', {}); n = r.ok ? r.result.username : ''; if (n) await env.ORDERS.put('botname', n); return n;
 }
+// when a customer's video is delivered: pay their inviter (once), then offer the showcase
+async function onDelivered(env, o) {
+  if (o.user && o.user.id) {
+    const u = await getJ(env, 'user:' + o.user.id);
+    if (u && u.refPending && u.invitedBy && creditsOn(env) && crInvite(env) && earnsFeature(env, o)) {
+      delete u.refPending; await putJ(env, 'user:' + u.id, u);
+      const r = await getJ(env, 'user:' + u.invitedBy);
+      if (r && !(await env.ORDERS.get('block:' + r.id))) { const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; await putJ(env, 'user:' + r.id, r);
+        await say(env, r.id, `🎉 ${esc(u.name || 'Your friend')} bought their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits}</b> now (/credits).${milestone(env, b0, r.credits)}`); }
+    }
+  }
+  return askShare(env, o);
+}
 async function onStart(env, from, payload) {   // registers the user; a first start through someone's link gives them credits
   const u = await userRec(env, from);
   if (u.isNew) {
     const ref = /^r\d+$/.test(payload || '') ? payload.slice(1) : '';
     if (ref && ref !== String(from.id) && creditsOn(env) && crInvite(env) && !(await env.ORDERS.get('block:' + ref))) {
       const r = await getJ(env, 'user:' + ref);
-      if (r) { const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; await putJ(env, 'user:' + ref, r); u.invitedBy = Number(ref);
-        await say(env, ref, `🎉 ${esc(from.first_name || 'Someone')} joined with your link: +${crInvite(env)} credits. You have <b>${r.credits}</b> now (/credits).${milestone(env, b0, r.credits)}`); }
+      if (r) { u.invitedBy = Number(ref); u.refPending = true;
+        await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>${crInvite(env)} credits</b> as soon as they buy their first video.`); }
     }
   }
   await saveUser(env, u); return u;
@@ -339,14 +357,14 @@ async function showInvite(env, chat, from) {
   const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
   const bn = await botName(env); if (!bn) return say(env, chat, 'Invite links are not ready yet, try again in a minute.');
   const link = `https://t.me/${bn}?start=r${from.id}`;
-  return say(env, chat, `👥 Share your link. For every new person who starts the bot with it you get <b>${crInvite(env)} credits</b>.\n\n${link}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
+  return say(env, chat, `👥 Share your link. For every new person who starts the bot with it and buys their first video, you get <b>${crInvite(env)} credits</b>.\n\n${link}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
 }
 // ---- /help (everyone) and /admin (you) ----
 function helpText(env) {
   const L = ['<b>Commands</b>', '/order: make a music video (song → photos/videos → style → format → length)'];
   if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
   L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
-  if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
+  if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend who buys a video`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
   L.push('/rules: what you can and can\'t send', '/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to RhythmGen support.');
   return L.join('\n');
 }
@@ -375,6 +393,9 @@ Station buttons: ▶ Start / ■ Stop, 🖥 PC 1080p (50 files) / 📱 Phone 720
 Send a song + photos/videos to me here (or in the 🎬 My edits topic: /myedits in your group makes it). Then RhythmForge → ✈ Orders → 🎬 My edit → Open in editor; the finished edit comes back to the same place.
 /mine: what's in your edit · /newedit: start over
 A video with the caption "song" is used as the song.
+
+<b>Showcase channels</b>
+Set SHOWCASE_SFW / SHOWCASE_NSFW (+ _LINK) in Cloudflare. Customers are offered sharing after delivery; you get 🟢 public / 🔞 18+ / ❌ buttons. Your My edits come back with the same buttons. Post /id in a channel (bot as admin) to get its ID.
 
 <b>Orders group</b>
 /here: (send it in a group with Topics on, bot as admin) one topic per order from now on
@@ -419,6 +440,53 @@ async function mineStatus(env, where) {
   if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Send a song and some photos/videos here to start one.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length, vd = b.clips.length - ph;
   return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎬 <b>My edit</b>\n🎵 ${b.song ? esc(b.song.name) : '<i>no song yet</i>'}\n🖼 ${ph} photo${ph === 1 ? '' : 's'} · 🎞 ${vd} video${vd === 1 ? '' : 's'}\n\nOpen RhythmForge → ✈ Orders → 🎬 My edit.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
+}
+// ---- Showcase channels: customers can offer their edit (with their @name or anonymously); you post it to the public or 18+ channel
+const earnsFeature = (env, o) => !!o && o.paid > 0 && !o.free && !o.trialUse && !(o.user && isOwner(env, o.user.id));   // only real Stars purchases earn the featured reward
+const scOn = env => !!(env.SHOWCASE_SFW || env.SHOWCASE_NSFW);
+const scLink = (env, k) => k === 'sfw' ? (env.SHOWCASE_SFW_LINK || (/^@\w+/.test(env.SHOWCASE_SFW || '') ? 'https://t.me/' + env.SHOWCASE_SFW.slice(1) : '')) : (env.SHOWCASE_NSFW_LINK || '');
+function scButtons(env) {
+  const row = [];
+  if (scLink(env, 'sfw')) row.push({ text: '📺 Showcase', url: scLink(env, 'sfw') });
+  if (scLink(env, 'nsfw')) row.push({ text: '🔞 18+ showcase', url: scLink(env, 'nsfw') });
+  return row.length ? [row] : [];
+}
+function postKb(env, id) {
+  const row = [];
+  if (env.SHOWCASE_SFW) row.push({ text: '🟢 Post to public', callback_data: `sc:s:${id}` });
+  if (env.SHOWCASE_NSFW) row.push({ text: '🔞 Post to 18+', callback_data: `sc:x:${id}` });
+  return { inline_keyboard: [row, [{ text: '❌ Skip', callback_data: `sc:n:${id}` }]] };
+}
+async function askShare(env, o) {   // after delivery
+  if (!scOn(env) || !o.result || isOwner(env, o.user && o.user.id)) return;
+  const nm = o.user && o.user.username ? '@' + o.user.username : (o.user && o.user.first_name) || 'my name';
+  return say(env, o.chat, '🎉 Like it? Want it featured in our showcase channel?' + (Number(env.SHOWCASE_REWARD ?? 5) > 0 && earnsFeature(env, o) ? ` Featured edits get <b>${Number(env.SHOWCASE_REWARD ?? 5)} free credits</b>.` : ''), { reply_markup: { inline_keyboard: [[{ text: `✅ Yes, show ${nm}`, callback_data: `sh:name:${o.id}` }], [{ text: '🕶 Yes, anonymously', callback_data: `sh:anon:${o.id}` }], [{ text: 'No thanks', callback_data: `sh:no:${o.id}` }]] } });
+}
+async function shareAnswer(env, q, mode, id) {   // the customer's answer
+  const o = await getJ(env, 'order:' + id); if (!o || String(o.chat) !== String(q.message.chat.id) || !o.result || o.share) return;
+  try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: mode === 'no' ? 'No thanks ✔️' : mode === 'anon' ? '🕶 Shared anonymously ✔️' : '✅ Shared with your name ✔️', callback_data: 'noop' }]] } }); } catch (e) {}
+  o.share = mode; await saveOrder(env, o);
+  if (mode === 'no') return;
+  await say(env, o.chat, "Thanks! If it gets picked you'll get a message here.");
+  const D = await dest(env, o), cap = `📤 #${o.id}: ${esc(whoTxt(o))} wants this in the showcase (${mode === 'anon' ? 'anonymously' : 'with their name'}). Where should it go?`;
+  return TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: cap, reply_markup: postKb(env, o.id) }, D));
+}
+async function showcasePost(env, q, where, id) {   // your choice: public, 18+ or skip
+  const chat = q.message.chat.id, mid = q.message.message_id, done = t => TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[{ text: t, callback_data: 'noop' }]] } });
+  if (where === 'n') return done('❌ Not posted');
+  const target = where === 's' ? env.SHOWCASE_SFW : env.SHOWCASE_NSFW; if (!target) return;
+  const o = id === 'mine' ? null : await getJ(env, 'order:' + id), bn = await botName(env);
+  const by = !o ? '' : o.share === 'name' ? (o.user && o.user.username ? '@' + o.user.username : esc((o.user && o.user.first_name) || 'a fan')) : 'an anonymous fan';
+  const caption = `🎬 ${by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
+  const r = await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] } });
+  if (!r.ok) return TG(env, 'sendMessage', { chat_id: chat, message_thread_id: q.message.message_thread_id, text: 'Could not post it: ' + (r.description || '') + ' (is the bot an admin of that channel, allowed to post?)' });
+  await done(where === 's' ? '✅ Posted to public' : '✅ Posted to 18+');
+  if (o && o.chat) {
+    const rw = Math.max(0, Math.round(Number(env.SHOWCASE_REWARD ?? 5)));
+    if (rw && o.user && !o.featured && earnsFeature(env, o)) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; const b0 = u.credits || 0; u.credits = b0 + rw; await putJ(env, 'user:' + u.id, u); o.featured = Date.now(); await saveOrder(env, o);
+      await say(env, o.chat, `🌟 Your edit was featured in our showcase! +${rw} credits (you have <b>${u.credits}</b>).${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: scButtons(env) } }); }
+    else if (!o.featured) { o.featured = Date.now(); await saveOrder(env, o); await say(env, o.chat, '🌟 Your edit was featured in our showcase!', { reply_markup: { inline_keyboard: scButtons(env) } }); }
+  }
 }
 async function askPrice(env, o, where) {
   await env.ORDERS.put('ask:price', JSON.stringify({ id: o.id, where }), { expirationTtl: 1800 });
@@ -471,7 +539,8 @@ async function ownerButton(env, q) {
     const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `🎬 Your video is ready! (order #${o.id})`, supports_streaming: true });
     if (!r.ok) return reply('Could not send it: ' + esc(r.description));
     o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o);
-    return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
+    await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
+    return onDelivered(env, o);
   }
   if (kind === 'o') { // redo with a new take
     o.status = 'queued'; o.seed = (o.seed || 1) + 7919; o.result = null; await saveOrder(env, o);
@@ -481,6 +550,11 @@ async function ownerButton(env, q) {
 }
 
 async function onUpdate(env, u) {
+  if (u.channel_post) {   // post /id in a channel where the bot is admin: it tells you the channel's ID (for SHOWCASE_NSFW) and removes the post
+    const cp = u.channel_post;
+    if ((cp.text || '').trim().split('@')[0] === '/id') { await say(env, env.OWNER_ID, `🆔 <b>${esc(cp.chat.title || 'Channel')}</b>: <code>${cp.chat.id}</code>\nPaste it into SHOWCASE_SFW or SHOWCASE_NSFW in Cloudflare.`); try { await TG(env, 'deleteMessage', { chat_id: cp.chat.id, message_id: cp.message_id }); } catch (e) {} }
+    return;
+  }
   if (u.pre_checkout_query) { // Stars payment: confirm the order still exists and the amount is right
     const pq = u.pre_checkout_query, blocked = await env.ORDERS.get('block:' + pq.from.id);
     if (pq.invoice_payload.startsWith('c:')) {
@@ -495,6 +569,8 @@ async function onUpdate(env, u) {
     const q = u.callback_query; await TG(env, 'answerCallbackQuery', { callback_query_id: q.id });
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
+    if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); return showcasePost(env, q, w, id); }
+    if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Send a new song and files to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
@@ -603,7 +679,7 @@ async function onUpdate(env, u) {
     const su = await onStart(env, from, t.split(' ')[1] || '');
     const extra = isOwner(env, from.id) ? '\n\n<b>You are the owner.</b> Menu button → RhythmForge → ✈ Orders → ▶ Auto-render queue. /orders lists the queue, /clearqueue removes unfinished orders, /station gives you a link to render from a computer without Telegram.' : '';
     const onl = await stationOn(env);
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${trialOn(env) && !su.trialUsed ? `\n\n🎁 <b>Your first video is free</b> (${trialSecs(env)} s, up to ${trialClips(env)} photos/videos). Tap Make my video to try it.` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${trialOn(env) && !su.trialUsed ? `\n\n🎁 <b>Your first video is free</b> (${trialSecs(env)} s, up to ${trialClips(env)} photos/videos). Tap Make my video to try it.` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)) } });
   }
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
@@ -917,7 +993,7 @@ async function handle(req, env) {
       const secret = (await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok(env) + String(env.SETUP_KEY).trim())));
       const sec = [...new Uint8Array(secret)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
       const app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(url.origin);
-      const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query'], max_connections: 1 });   // one at a time: album photos never overwrite each other
+      const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
       try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
@@ -988,7 +1064,7 @@ async function handle(req, env) {
         if (blob.size > 50 * 1024 * 1024) return text(req, 'Telegram bots can send files up to 50 MB; this one is ' + (blob.size / 1048576).toFixed(1) + ' MB. Export shorter, at 720p, or at a lower quality.', 413);
         if (url.searchParams.get('mine') === '1') {   // your own edit: back to where you sent the files, then forget their IDs
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
-          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : ''), null, w.message_thread_id);
+          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), scOn(env) ? postKb(env, 'mine') : null, w.message_thread_id);
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
           await env.ORDERS.delete('mine'); return json(req, { ok: true });
         }
@@ -1006,6 +1082,8 @@ async function handle(req, env) {
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
         const res2 = r.result || {}, f2 = res2.video || res2.document;
+        if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }
+        await onDelivered(env, o);
         if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}` }, await dest(env, o))); } catch (e) {} }
         return json(req, { ok: true });
       }
