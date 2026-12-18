@@ -206,7 +206,7 @@ async function placeOrder(env, o) {
 }
 
 // ---- Is your Station rendering right now? It checks in every minute while auto-render runs.
-async function stationOn(env) { const s = await getJ(env, 'station'); return !!(s && !s.off && Date.now() - s.at < 3 * 60000); }
+async function stationOn(env) { const s = await getJ(env, 'station:seen'); return !!(s && !s.off && Date.now() - s.at < 3 * 60000); }
 const AWAY = '🌙 <b>The bot is away right now.</b> Your order is saved and keeps its place in the queue; your video will be made as soon as it is back.';
 async function awayNote(env) { return (await stationOn(env)) ? '' : '\n\n' + AWAY; }
 async function queueOrder(env, o) {
@@ -898,7 +898,7 @@ async function handle(req, env) {
       if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine') });
-      if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
+      if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
       if (path === '/api/cancel') {
