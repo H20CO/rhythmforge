@@ -224,6 +224,9 @@ const I18N = [
   ['🔥 Streak: {1}/{2} {3} · {4} more day{s} for <b>+{5} bonus credits</b>', '🔥 Racha: {1}/{2} {3} · faltan {4} día(s) para <b>+{5} créditos extra</b>', '🔥 Серия: {1}/{2} {3} · ещё дней: {4} — и <b>+{5} бонусных кредитов</b>', '🔥 Sequência: {1}/{2} {3} · faltam {4} dia(s) para <b>+{5} créditos bônus</b>'],
   ['🔥 {1} days in a row: <b>+{2} bonus credits</b>! You have <b>{3}</b> now. A new streak starts tomorrow.', '🔥 ¡{1} días seguidos: <b>+{2} créditos extra</b>! Ahora tienes <b>{3}</b>. Mañana empieza una racha nueva.', '🔥 {1} дней подряд: <b>+{2} бонусных кредитов</b>! Теперь у вас <b>{3}</b>. Завтра начнётся новая серия.', '🔥 {1} dias seguidos: <b>+{2} créditos bônus</b>! Agora você tem <b>{3}</b>. Uma nova sequência começa amanhã.'],
   ['📤 Send to a friend', '📤 Enviar a un amigo', '📤 Отправить другу', '📤 Enviar para um amigo'],
+  ['🧪 Tester: free', '🧪 Tester: gratis', '🧪 Тестер: бесплатно', '🧪 Testador: grátis'],
+  ["🧪 You're now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!", '🧪 Ahora eres tester de RhythmGen: tus videos son gratis (llevan una pequeña marca abajo). ¡Gracias por ayudar!', '🧪 Теперь вы тестер RhythmGen: ваши видео бесплатны (с небольшой подписью внизу). Спасибо за помощь!', '🧪 Agora você é testador do RhythmGen: seus vídeos são grátis (com uma pequena marca embaixo). Obrigado pela ajuda!'],
+  ['Your tester access ended. Thanks for testing!', 'Tu acceso de tester terminó. ¡Gracias por probar!', 'Ваш доступ тестера закончился. Спасибо за тестирование!', 'Seu acesso de testador terminou. Obrigado por testar!'],
   ['^Cancelled.$', 'Cancelado.', 'Отменено.', 'Cancelado.'],
   ['⬇️ <b>Your video in full HD quality</b>', '⬇️ <b>Tu video en calidad HD completa</b>', '⬇️ <b>Ваше видео в полном HD-качестве</b>', '⬇️ <b>Seu vídeo em qualidade HD completa</b>'],
   ['The video above was compressed to fit Telegram. Here is the sharp version to watch or save:', 'El video de arriba se comprimió para caber en Telegram. Aquí está la versión nítida para ver o guardar:', 'Видео выше сжато, чтобы поместиться в Telegram. Вот чёткая версия — смотрите или сохраняйте:', 'O vídeo acima foi comprimido para caber no Telegram. Aqui está a versão nítida para assistir ou salvar:'],
@@ -441,7 +444,7 @@ const freeLens = env => [FREE_SECS, 30, 45, 60, 90, 120, 180, 240, 300].filter(x
 const prio = env => Math.max(0, Math.round(Number(env.PRIORITY_STARS) || 0));
 const customOn = env => String(env.CUSTOM ?? '1') !== '0';
 const customMax = env => Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50));
-const totalFor = (env, d) => d.custom ? (d.quote || 0) : d.free ? 0 : priceFor(env, d.seconds) + (d.priority ? prio(env) : 0);
+const totalFor = (env, d) => d.custom ? (d.quote || 0) : (d.free || d.tester) ? 0 : priceFor(env, d.seconds) + (d.priority ? prio(env) : 0);
 const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
 // invite extras: the friend's free video is longer (or they get credits when there is no free trial), and inviters get
@@ -467,7 +470,7 @@ const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
 const needsMark = (env, o) => !!o && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
-const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : (o.free && !o.trialUse) ? 'end' : 'full' });   // credits: end card only
+const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
 const queueSort = (a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
@@ -615,7 +618,7 @@ async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
-  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
   for (let k = 0; k < idx.length; k += 10) {
     const part = idx.slice(k, k + 10);
@@ -789,7 +792,7 @@ async function showUser(env, chat, extra, uid) {
     `🎁 Credits now: <b>${u.credits || 0}</b>`,
     `Earned: daily ${st.daily || 0} · invites ${st.invite || 0} · showcase ${st.feat || 0} · from you ${st.gift || 0} · spent ${st.spent || 0}${st.since ? ` <i>(counted since ${fmtD(st.since)})</i>` : ' <i>(nothing counted yet)</i>'}`,
     `⭐ Stars paid: <b>${Math.max(st.stars || 0, os.stars)}</b> · videos: ${Math.max(st.vids || 0, os.n)} (${Math.max(st.paidVids || 0, os.paid)} paid, ${Math.max(st.trialVids || 0, os.trial)} free trial, ${Math.max(st.creditVids || 0, os.credits)} with credits)`,
-    `🎁 Free trial: ${u.trialUsed ? 'used ' + fmtD(u.trialUsed) : 'not used'}`,
+    `🎁 Free trial: ${u.trialUsed ? 'used ' + fmtD(u.trialUsed) : 'not used'}${u.tester ? ' · 🧪 tester since ' + fmtD(u.tester) : ''}`,
     `↪️ Invited by: ${u.invitedBy ? (inv ? uName(inv) : '') + ' <code>' + u.invitedBy + '</code>' + (u.refPending ? ' (their reward is still waiting)' : ' (paid out)') : 'nobody'}`,
     `👥 Invited ${iv.n}: ${iv.paidOut} paid out, ${iv.waiting} waiting · ${iv.stars} bought with Stars, ${iv.trialOnly} only free trial, ${iv.nothing} no video yet`
   ];
@@ -832,6 +835,32 @@ async function payInvites(env, chat, extra, go) {
   }
   return say(env, chat, `✅ Paid ${n} invite reward${n === 1 ? '' : 's'}.`, extra);
 }
+// /testinvite: a pretend new user joins with YOUR link (the real join code runs, so you get the real message), then a button
+// pretends they got their first video (the real reward code runs). Afterwards the pretend user and the test credits are removed.
+async function testInvite(env, chat, extra) {
+  const bn = await botName(env), me = await getJ(env, 'user:' + env.OWNER_ID), checks = [
+    [creditsOn(env), 'Credits are on', 'Credits are OFF (variable CREDITS = 0), so invites give nothing'],
+    [crInvite(env) > 0, `Invite reward: ${crInvite(env)} credits`, 'Invite reward is 0 (variable CREDIT_INVITE)'],
+    [!!bn, 'The bot knows its @username', 'The bot can\'t get its @username yet'],
+    [!!me, 'You have a customer record (needed to receive invite credits)', 'You have no customer record yet: send /start once']
+  ];
+  const ok = checks.every(c => c[0]), link = bn ? `https://t.me/${bn}?start=r${env.OWNER_ID}` : '';
+  await say(env, chat, `🧪 <b>Invite test</b>\n${checks.map(c => (c[0] ? '✅ ' + c[1] : '❌ ' + c[2])).join('\n')}${link ? `\n\nYour link: ${link}` : ''}`, extra);
+  if (!ok) return;
+  const fake = { id: 9000000000000 + Math.floor(Math.random() * 1e6), first_name: 'Test friend', language_code: 'en' };
+  await env.ORDERS.put('tinv:snap', JSON.stringify(me), { expirationTtl: 3600 });
+  await onStart(env, fake, 'r' + env.OWNER_ID);   // the real "joined with your link" code: its message should arrive now
+  return say(env, chat, `👆 If the "joined with your link" message arrived, joining works.\n\nNow pretend they got their first video (the real reward code runs; the test credits are taken back after):`, Object.assign({ reply_markup: { inline_keyboard: [[{ text: '▶ Simulate their first video', callback_data: 'tinv:' + fake.id }]] } }, extra || {}));
+}
+async function testInviteVideo(env, chat, extra, fid) {
+  const f = await getJ(env, 'user:' + fid);
+  if (!f) return say(env, chat, 'That test already finished. Send /testinvite again.', extra);
+  await onDelivered(env, { id: 'test', user: { id: fid, first_name: 'Test friend' }, chat: fid, trialUse: true, counted: true, status: 'done' });
+  const snap = await env.ORDERS.get('tinv:snap');
+  if (snap) { await env.ORDERS.put('user:' + env.OWNER_ID, snap); await env.ORDERS.delete('tinv:snap'); }   // your credits and invite count go back to what they were
+  await env.ORDERS.delete('user:' + fid);
+  return say(env, chat, '👆 If the "+credits for inviting them" message arrived, rewards work too. ✅ The pretend user and the test credits were removed.\n\nIf both work here but real friends give nothing, they probably opened the bot before (only a first-ever start counts) or didn\'t start it through your link.', extra);
+}
 const ADMIN = `<b>Your commands</b> (only you can use these)
 
 <b>Orders</b>
@@ -849,6 +878,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
 /payinvites: pay invite credits that the old rule held back
+/testinvite: check that invites work (a pretend friend joins with your link)
+/tester USER_ID: free automatic edits for them (with the small tag at the bottom) · /tester USER_ID off · /testers: the list
 
 <b>Rendering</b>
 /station: private link to run RhythmForge Station in a browser (Telegram can stay closed)
@@ -1113,6 +1144,7 @@ async function onUpdate(env, u) {
       await say(env, q.message.chat.id, '✅ Language: English');
       return onUpdate(env, { message: { message_id: 0, chat: { id: q.message.chat.id, type: 'private' }, from: q.from, text: '/start' } });
     }
+    if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
     if (q.data === 'langs') return say(env, q.message.chat.id, '🌐 Choose your language:', { reply_markup: langKb() });
     if (q.data === 'agree:o' || q.data === 'agree:c') {
@@ -1258,6 +1290,16 @@ async function onUpdate(env, u) {
   if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
   if (t === '/order') return startOrder(env, chat, from);
   if (creditsOn(env) && (t === '/daily' || t === '/credits' || t === '/invite')) return t === '/daily' ? claimDaily(env, chat, from) : t === '/invite' ? showInvite(env, chat, from) : showCredits(env, chat, from);
+  if (t === '/testinvite' && isOwner(env, from.id)) return testInvite(env, chat);
+  if ((t === '/testers' || t === '/tester' || t.startsWith('/tester ')) && isOwner(env, from.id)) {   // testers: free automatic edits, with the bottom tag
+    if (t === '/testers' || t === '/tester') { const L = (await allUsers(env)).filter(u => u.tester); return say(env, chat, L.length ? '🧪 <b>Testers</b>\n' + L.map(u => `• ${uName(u)} <code>${u.id}</code>`).join('\n') + '\n\n/tester ID off removes one.' : '🧪 No testers yet. /tester USER_ID makes someone a tester (free edits, with the small tag at the bottom).'); }
+    const [, id, onoff] = t.split(/\s+/), uid = (id || '').replace(/\D/g, '');
+    const u = uid && await getJ(env, 'user:' + uid);
+    if (!u) return say(env, chat, uid ? `No customer with id ${uid} yet (they need to start the bot first).` : 'Use /tester USER_ID (ids are in /top or the order topic name). /tester USER_ID off removes it.');
+    const on = !/^(off|0|no|remove)$/i.test(onoff || ''); if (on) u.tester = Date.now(); else delete u.tester; await putJ(env, 'user:' + u.id, u);
+    await say(env, u.id, on ? '🧪 You\'re now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!' : 'Your tester access ended. Thanks for testing!');
+    return say(env, chat, `🧪 ${uName(u)} is ${on ? 'now a tester: free automatic edits, with the bottom tag' : 'no longer a tester'}.`);
+  }
   if ((t === '/top' || t === '/payinvites' || t === '/user' || t.startsWith('/user ')) && isOwner(env, from.id)) {
     if (t === '/top') return showTop(env, chat);
     if (t === '/payinvites') return payInvites(env, chat, null, false);
@@ -1405,9 +1447,9 @@ async function askLength(env, d) {
   const L = LENGTHS.filter(x => x <= max && (!dur || x < dur - 3)), opts = L.map(x => ({ sec: x, label: fmt(x) }));
   if (dur && dur <= max && !L.includes(dur)) opts.push({ sec: dur, label: 'Whole song (' + (dur < 60 ? dur + ' s' : Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0')) + ')' });
   if (!opts.length) opts.push({ sec: Math.min(max, dur || max), label: fmt(Math.min(max, dur || max)) });
-  const rows = []; for (let i = 0; i < opts.length; i += 2) rows.push(opts.slice(i, i + 2).map(o => ({ text: o.label + (per30(env) ? ' · ' + priceFor(env, o.sec) + '⭐' : ''), callback_data: 'l:' + o.sec })));
+  const showP = per30(env) && !d.tester; const rows = []; for (let i = 0; i < opts.length; i += 2) rows.push(opts.slice(i, i + 2).map(o => ({ text: o.label + (showP ? ' · ' + priceFor(env, o.sec) + '⭐' : ''), callback_data: 'l:' + o.sec })));
   let note = '';
-  if (creditsOn(env) && per30(env)) {
+  if (creditsOn(env) && per30(env) && !d.tester) {
     const u = await getJ(env, 'user:' + d.user.id), c = (u && u.credits) || 0;
     const fr = freeLens(env).filter(x => x <= c && (!dur || x <= dur + 3)), fmt2 = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
     const frow = fr.map(x => ({ text: `🎁 ${fmt2(x)} free · ${x} credits`, callback_data: 'l:f' + x })), fRows = [];
@@ -1417,10 +1459,11 @@ async function askLength(env, d) {
     const nx = freeLens(env).find(x => x > c);
     note = fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
-  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
+  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${d.tester ? '\n🧪 Tester: free' : per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
 }
 
 async function askSpeed(env, d) {
+  if (d.tester) { d.priority = false; return checkout(env, d); }   // testers: free, normal place in the queue
   d.step = 'speed'; await putJ(env, 'draft:' + d.chat, d, 86400);
   const ahead = (await listOrders(env)).filter(o => o.status === 'queued' || o.status === 'rendering').length, base = priceFor(env, d.seconds);
   return say(env, d.chat, `Length: <b>${d.seconds} s</b> ✔️ ${ahead ? `There ${ahead === 1 ? 'is 1 order' : 'are ' + ahead + ' orders'} in the queue right now.` : 'The queue is empty right now.'}\nWant to skip the line?`, { reply_markup: { inline_keyboard: [[{ text: `Standard${base ? ' · ' + base + '⭐' : ''}`, callback_data: 'k:0' }], [{ text: `⚡ Skip the line · ${base + prio(env)}⭐`, callback_data: 'k:1' }]] } });
@@ -1466,8 +1509,8 @@ async function startOrder(env, chat, from, custom) {
   if (custom && !customOn(env)) return;
   const u = await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
-  const trial = !custom && trialOn(env) && !u.trialUsed;
-  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial }, 86400);
+  const tester = !custom && !!u.tester, trial = !custom && !tester && trialOn(env) && !u.trialUsed;
+  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial, tester }, 86400);
   return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
 }
 

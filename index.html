@@ -8833,15 +8833,32 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
    * Diagonal grid of the watermark text over the whole frame. It is hard to clean off: the rows drift in opposite
    * directions, swap between filled and outlined on every beat and pulse with it, so no pixel stays the same.
    */
-  function drawBrand(g, W, H, t, T, text, endOnly) {   // small tag in the corner (unless endOnly) + a short end card in the last 2 s
-    var u = Math.min(W, H) / 720, fs = Math.round(22 * u), pad = 12 * u;
-    g.save(); g.font = '700 ' + fs + 'px Inter, "Segoe UI", Arial, sans-serif'; g.textBaseline = 'middle';
+  function drawBrand(g, W, H, t, T, text, endOnly, tAbs) {   // "made with @bot": soft see-through text at the bottom that breathes with the beat (unless end card only) + a short end card in the last 2 s
+    var u = Math.min(W, H) / 720, tagOnly = !!(window.RF && RF.tgBrandTagOnly);
+    g.save(); g.textBaseline = 'middle'; g.textAlign = 'center';
     if (!endOnly) {
-      var tw = g.measureText(text).width, bw = tw + pad * 2, bh = fs + pad * 1.2, x = W - bw - 18 * u, y = H - bh - 18 * u;
-      g.globalAlpha = 0.78; g.fillStyle = 'rgba(0,0,0,0.55)'; if (g.roundRect) { g.beginPath(); g.roundRect(x, y, bw, bh, bh / 2); g.fill(); } else g.fillRect(x, y, bw, bh);
-      g.globalAlpha = 0.95; g.fillStyle = '#fff'; g.fillText(text, x + pad, y + bh / 2);
+      // the beat: a quick lift on each beat (bigger in loud parts), easing back
+      var A = state.audio && state.audio.an, B = A && A.beats, pulse = 0;
+      if (B && B.length && tAbs !== undefined) {
+        var lo = 0, hi = B.length - 1; while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (B[mid] <= tAbs) lo = mid; else hi = mid - 1; }
+        var age = tAbs - B[lo], en = state.audio.st && state.audio.st.beatEnergy ? Math.min(1, state.audio.st.beatEnergy[lo] || 0.5) : 0.5;
+        if (age >= 0) pulse = Math.exp(-age / 0.14) * (0.45 + 0.55 * en);
+      }
+      var bar = state.plan && state.plan.settings && state.plan.settings.fx.beatbar && state.plan.settings.fx.beatbar.on;
+      var y = H * (bar ? 0.865 : 0.935), k = 1 + 0.07 * pulse, small = Math.round(15 * u * k), big = Math.round(23 * u * k);
+      var parts = String(text).match(/^(.*?)(@\S+)$/) || [0, '', text], a = parts[1].trim(), b = parts[2];
+      g.font = '500 ' + small + 'px Inter, "Segoe UI", Arial, sans-serif'; var wa = a ? g.measureText(a + ' ').width : 0;
+      g.font = '800 ' + big + 'px Inter, "Segoe UI", Arial, sans-serif'; var wb = g.measureText(b).width, x0 = W / 2 - (wa + wb) / 2;
+      g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 10 * u; g.shadowOffsetY = 1.5 * u;   // readable on bright and dark shots, no box
+      g.textAlign = 'left';
+      if (a) { g.globalAlpha = 0.5 + 0.15 * pulse; g.font = '500 ' + small + 'px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#ffffff'; g.fillText(a + ' ', x0, y + 1 * u); }
+      g.globalAlpha = 0.62 + 0.25 * pulse; g.font = '800 ' + big + 'px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#ffffff'; g.fillText(b, x0 + wa, y);
+      g.shadowColor = 'transparent';
+      g.globalAlpha = 0.35 + 0.4 * pulse; g.fillStyle = '#ffffff';   // a thin line under it that stretches with the beat
+      var lw = (wa + wb) * (0.25 + 0.35 * pulse); g.fillRect(W / 2 - lw / 2, y + big * 0.72, lw, Math.max(1, 2 * u));
+      g.textAlign = 'center';
     }
-    var e = Math.max(0, Math.min(1, (t - (T - 2)) / 0.4));   // end card fades in over the last 2 s
+    var e = tagOnly ? 0 : Math.max(0, Math.min(1, (t - (T - 2)) / 0.4));   // end card fades in over the last 2 s
     if (e > 0) {
       g.globalAlpha = 0.72 * e; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
       g.globalAlpha = e; g.textAlign = 'center'; g.fillStyle = '#fff';
@@ -9015,7 +9032,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         Object.keys(xp).forEach(function (k) { if (!need[k]) dropEntry(k, xp); });
         ensureStory(st); ensureText(st); ensureBar(st); renderer.draw(st, plan, lookup);
         var frameSrc = view;
-        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly); frameSrc = wmCv; }
+        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly, f / fps); frameSrc = wmCv; }
         var vf = new VideoFrame(frameSrc, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
         enc.encode(vf, { keyFrame: (f - f0) % gop === 0 }); vf.close();
         if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); }
@@ -10828,6 +10845,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       await A.loadAudio(song); await A.addFiles(files);
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
+    window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -10859,6 +10877,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
+    window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     if (!o.mine) await api('/api/mark?order=' + o.id + '&status=rendering');
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
@@ -11140,7 +11159,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   async function wipeOrder() {
     try { if (window.RF.app.setLutText) window.RF.app.setLutText(null); } catch (e) {}
-    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false;
+    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false; window.RF.tgBrandTagOnly = false;
     try {
       var clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var S = window.RF.app.state; if (S.audio) { try { S.audio.buffer = null; } catch (e) {} }
