@@ -396,6 +396,8 @@ A video with the caption "song" is used as the song.
 
 <b>Showcase channels</b>
 Set SHOWCASE_SFW / SHOWCASE_NSFW (+ _LINK) in Cloudflare. Customers are offered sharing after delivery; you get 🟢 public / 🔞 18+ / ❌ buttons. Your My edits come back with the same buttons. Post /id in a channel (bot as admin) to get its ID.
+/pinlink: post + pin the 18+ link in your public channel (again = replace). /pinlink your text: use your own words.
+Post a video you already have: send it to me with the caption "post" (anything after it becomes the caption), or reply /post to a video. In an order topic, /post only works if that customer agreed to sharing.
 
 <b>Orders group</b>
 /here: (send it in a group with Topics on, bot as admin) one topic per order from now on
@@ -475,9 +477,10 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
   const chat = q.message.chat.id, mid = q.message.message_id, done = t => TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[{ text: t, callback_data: 'noop' }]] } });
   if (where === 'n') return done('❌ Not posted');
   const target = where === 's' ? env.SHOWCASE_SFW : env.SHOWCASE_NSFW; if (!target) return;
-  const o = id === 'mine' ? null : await getJ(env, 'order:' + id), bn = await botName(env);
+  const pc = /^p[a-z0-9]+$/.test(id) ? await getJ(env, 'post:' + id) : null;
+  const o = id === 'mine' || pc ? null : await getJ(env, 'order:' + id), bn = await botName(env);
   const by = !o ? '' : o.share === 'name' ? (o.user && o.user.username ? '@' + o.user.username : esc((o.user && o.user.first_name) || 'a fan')) : 'an anonymous fan';
-  const caption = `🎬 ${by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
+  const caption = `🎬 ${pc && pc.caption ? esc(pc.caption) : by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
   const r = await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] } });
   if (!r.ok) return TG(env, 'sendMessage', { chat_id: chat, message_thread_id: q.message.message_thread_id, text: 'Could not post it: ' + (r.description || '') + ' (is the bot an admin of that channel, allowed to post?)' });
   await done(where === 's' ? '✅ Posted to public' : '✅ Posted to 18+');
@@ -487,6 +490,27 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
       await say(env, o.chat, `🌟 Your edit was featured in our showcase! +${rw} credits (you have <b>${u.credits}</b>).${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: scButtons(env) } }); }
     else if (!o.featured) { o.featured = Date.now(); await saveOrder(env, o); await say(env, o.chat, '🌟 Your edit was featured in our showcase!', { reply_markup: { inline_keyboard: scButtons(env) } }); }
   }
+}
+// ---- /pinlink: a pinned post in the public channel pointing to the 18+ one (sending it again replaces the old one)
+async function pinLink(env, chat, extra) {
+  if (!env.SHOWCASE_SFW || !env.SHOWCASE_NSFW_LINK) return say(env, chat, 'Set SHOWCASE_SFW (your public channel) and SHOWCASE_NSFW_LINK (the 18+ invite link) in Cloudflare first.');
+  const bn = await botName(env), old = await getJ(env, 'pinlink');
+  const text = extra || '🔞 <b>Want the uncensored edits?</b>\nThe full versions live in our 18+ showcase. Tap below to join.\n\n🎬 Want your own? Make one with @' + bn;
+  const r = await TG(env, 'sendMessage', { chat_id: env.SHOWCASE_SFW, text, parse_mode: 'HTML', disable_notification: true, reply_markup: { inline_keyboard: [[{ text: '🔞 Join the 18+ showcase', url: env.SHOWCASE_NSFW_LINK }], [{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] } });
+  if (!r.ok) return say(env, chat, 'Could not post: ' + esc(r.description || '') + ' (is the bot an admin of the public channel, allowed to post?)');
+  const pin = await TG(env, 'pinChatMessage', { chat_id: env.SHOWCASE_SFW, message_id: r.result.message_id, disable_notification: true });
+  if (old && old.id && old.chat === String(env.SHOWCASE_SFW)) { try { await TG(env, 'unpinChatMessage', { chat_id: env.SHOWCASE_SFW, message_id: old.id }); await TG(env, 'deleteMessage', { chat_id: env.SHOWCASE_SFW, message_id: old.id }); } catch (e) {} }
+  await putJ(env, 'pinlink', { id: r.result.message_id, chat: String(env.SHOWCASE_SFW) });
+  return say(env, chat, pin.ok ? '📌 Posted and pinned in your public channel (silently).' + (old ? ' The old one was removed.' : '') : '📌 Posted, but I could not pin it: ' + esc(pin.description || '') + ' (give the bot the "Edit messages of others"/pin right in the channel).');
+}
+// ---- post an already-made video: you send it with the caption "post …", or reply /post to it
+async function offerPost(env, m, where, caption) {
+  if (!scOn(env)) { await TG(env, 'sendMessage', Object.assign({ text: 'Set SHOWCASE_SFW and/or SHOWCASE_NSFW in Cloudflare first.' }, where)); return true; }
+  const v = m.video || m.animation || (m.document && /^video\//.test(m.document.mime_type || '') ? m.document : null); if (!v) return false;
+  const key = 'p' + Math.random().toString(36).slice(2, 9);
+  await putJ(env, 'post:' + key, { caption: caption || '' }, 7 * 86400);
+  await TG(env, m.document && !m.video ? 'sendDocument' : 'sendVideo', Object.assign({ [m.document && !m.video ? 'document' : 'video']: v.file_id, caption: (caption ? caption + '\n\n' : '') + 'Post this to a showcase?', reply_markup: postKb(env, key) }, where));
+  return true;
 }
 async function askPrice(env, o, where) {
   await env.ORDERS.put('ask:price', JSON.stringify({ id: o.id, where }), { expirationTtl: 1800 });
@@ -640,6 +664,18 @@ async function onUpdate(env, u) {
     if (toid && /^\/(price|deny|block|done)\b/.test(cmd)) return ownerCmd(env, cmd, t.split(/\s+/).slice(1), await getJ(env, 'order:' + toid), { chat_id: chat, message_thread_id: tid });
     if (cmd === '/unblock') return ownerCmd(env, cmd, t.split(/\s+/).slice(1), null, { chat_id: chat, message_thread_id: tid });
     if (cmd === '/help' || cmd === '/admin') return say(env, chat, ADMIN, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/pinlink') return pinLink(env, chat, t.slice(8).trim());
+    if (cmd === '/post' && m.reply_to_message) {
+      const wh = m.message_thread_id ? { chat_id: chat, message_thread_id: m.message_thread_id } : { chat_id: chat };
+      const oid2 = m.message_thread_id ? await env.ORDERS.get(`topic:${chat}:${m.message_thread_id}`) : null, oo = oid2 && await getJ(env, 'order:' + oid2);
+      if (oo) {
+        if (!(oo.share === 'name' || oo.share === 'anon')) return TG(env, 'sendMessage', Object.assign({ text: `🙅 #${oo.id}: this customer hasn't agreed to sharing, so it can't be posted.` }, wh));
+        const v = m.reply_to_message.video || m.reply_to_message.document; if (!v) return TG(env, 'sendMessage', Object.assign({ text: 'Reply /post to the video.' }, wh));
+        return TG(env, m.reply_to_message.video ? 'sendVideo' : 'sendDocument', Object.assign({ [m.reply_to_message.video ? 'video' : 'document']: v.file_id, caption: `#${oo.id} (${oo.share === 'anon' ? 'anonymous' : 'with their name'}). Post it?`, reply_markup: postKb(env, oo.id) }, wh));
+      }
+      if (!(await offerPost(env, m.reply_to_message, wh, t.replace(/^\/post\S*\s*/, '')))) return TG(env, 'sendMessage', Object.assign({ text: 'Reply /post to a video.' }, wh));
+      return;
+    }
     const myT = await env.ORDERS.get('myedits:' + chat), here = m.message_thread_id ? { chat_id: chat, message_thread_id: m.message_thread_id } : { chat_id: chat };
     if (cmd === '/myedits') {
       if (!m.chat.is_forum) return say(env, chat, 'Turn on Topics for this group first.');
@@ -729,7 +765,11 @@ async function onUpdate(env, u) {
 
   const d = await getJ(env, 'draft:' + chat);
   if (!d) {   // not in the middle of an order: pass it to you, in the topic of their latest order
-    if (isOwner(env, from.id)) { if (t === '/mine') return mineStatus(env, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+    if (isOwner(env, from.id)) {
+      if (t === '/pinlink' || t.startsWith('/pinlink ')) return pinLink(env, chat, t.slice(8).trim());
+      const capP = (m.caption || '').trim(); if (/^\/?post\b/i.test(capP) && await offerPost(env, m, { chat_id: chat }, capP.replace(/^\/?post\b\s*/i, ''))) return;
+      if (/^\/post\b/.test(t) && m.reply_to_message) { if (!(await offerPost(env, m.reply_to_message, { chat_id: chat }, t.replace(/^\/post\b\s*/, '')))) await say(env, chat, 'Reply /post to a video.'); return; }
+      if (t === '/mine') return mineStatus(env, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
     if (!env._hub || t.startsWith('/')) return;
     const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
     if (!o) return say(env, chat, 'Send /order to make a video, or /help for everything I can do.');
@@ -996,7 +1036,7 @@ async function handle(req, env) {
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
-      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
+      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
       return text(req, (a.ok && b.ok && c.ok) ? '✅ Done. Open your bot in Telegram: the menu button opens RhythmForge.' : 'Something failed: ' + JSON.stringify({ webhook: a, menu: b, commands: c }));
