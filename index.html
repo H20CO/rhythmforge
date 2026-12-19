@@ -531,6 +531,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <label class="row"><span>Speed</span><input type="range" data-k="scrollAuto.speed" min="0.05" max="1.5" step="0.01"><output></output></label>
       <label class="row"><span>Lanes</span><select data-k="scrollAuto.lanes" data-num><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select><span>Surge</span><input type="range" data-k="scrollAuto.surge" min="0" max="1" step="0.05"></label>
       <div class="checks"><label><input type="checkbox" data-k="scrollAuto.alt"> Lanes go opposite ways</label></div>
+      <label class="row" title="Turn automatic scroll parts into rapid cuts instead: every other one, or all of them (with Where = build-ups, that's rapid cuts into every drop)."><span>Rapid cuts instead</span><select data-k="scrollAuto.rapidSwap"><option value="">Never</option><option value="true">Every other part</option><option value="all">Every part</option></select></label>
+      <label class="row" title="Shots per beat in those rapid parts. 12 = the fastest the frame rate allows (2 frames a shot)."><span>Rapid speed</span><input type="range" data-k="scrollAuto.rapidRate" min="2" max="12" step="1"><output data-unit=" / beat"></output></label>
+      <div class="checks"><label title="Starts at one shot per beat and speeds up to full speed at the drop."><input type="checkbox" data-k="scrollAuto.rapidAccel"> Speed up into the drop</label><label title="A small zoom kick and flicker on every rapid cut."><input type="checkbox" data-k="scrollAuto.rapidPunch"> Punch on each cut</label></div>
     </div>
     <div class="group">
       <h3>Layout</h3>
@@ -1505,7 +1508,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       holds: [],
       // Rapid cuts: between t0 and t1 the shots change `rate` times per beat (accel: speeds up from 1 per beat to rate). [{t0, t1, rate, accel}]
       rapid: [],
-      scrollAuto: { on: false, where: 'beforeDrops', minBars: 4, maxBars: 8, dir: 'left', speed: 0.3, lanes: 2, alt: true, surge: 0.3, slam: true },
+      scrollAuto: { on: false, where: 'beforeDrops', minBars: 4, maxBars: 8, dir: 'left', speed: 0.3, lanes: 2, alt: true, surge: 0.3, slam: true, rapidSwap: '', rapidRate: 12, rapidAccel: true, rapidPunch: true },
       strips: [], stripFade: 4, stripAI: true,   // breakdown parts {t0, t1, mode: build|drums|nodrums|vocals|muffle} (sound only)
       intro: { clipId: '', range: null, snap: 'beat', sound: true, soundLevel: 1, music: 1, alsoLater: false },   // a video at the very start, cut on a beat
       scroll: [],                // scroll parts: {t0, t1, dir: left|right|up|down, speed (screens per second), lanes, alt, gap, surge}
@@ -1635,7 +1638,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 
   /** Scroll parts to use: the ones you marked, plus automatic ones on quiet stretches (not overlapping yours). */
   function scrollParts(S, st, an) { return scrollPartsAll(S, st, an).filter(function (r) { return !r.toRapid; }); }
-  function autoRapidParts(S, st, an) { return scrollPartsAll(S, st, an).filter(function (r) { return r.toRapid; }).map(function (r) { return { t0: r.t0, t1: r.t1, rate: (S.scrollAuto && S.scrollAuto.rapidRate) || 4, accel: true, auto: true }; }); }
+  function autoRapidParts(S, st, an) { var A = S.scrollAuto || {}; return scrollPartsAll(S, st, an).filter(function (r) { return r.toRapid; }).map(function (r) { return { t0: r.t0, t1: r.t1, rate: A.rapidRate || 4, accel: A.rapidAccel !== false, punch: !!A.rapidPunch, auto: true }; }); }
   function scrollPartsAll(S, st, an) {
     var na = 0, out = (S.scroll || []).filter(function (r) { return r && r.t1 - r.t0 > 0.5; }).map(function (r) { return r; }), A = S.scrollAuto;
     if (A && A.on && st && st.sections && an && an.bpm) {
@@ -1646,7 +1649,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         if (!ok || sc.t1 - sc.t0 < minL) return;
         var a = endsOnDrop ? Math.max(sc.t0, sc.t1 - maxL) : sc.t0, b = endsOnDrop ? sc.t1 : Math.min(sc.t1, sc.t0 + maxL);
         if (out.some(function (r) { return r.t0 < b && r.t1 > a; })) return;
-        out.push({ t0: a, t1: b, dir: A.dir || 'left', speed: A.speed || 0.3, lanes: A.lanes || 2, alt: A.alt !== false, surge: A.surge || 0, gap: 0.012, slam: !!A.slam && endsOnDrop, auto: true, toRapid: !!A.rapidSwap && (na++ % 2 === 1) });
+        out.push({ t0: a, t1: b, dir: A.dir || 'left', speed: A.speed || 0.3, lanes: A.lanes || 2, alt: A.alt !== false, surge: A.surge || 0, gap: 0.012, slam: !!A.slam && endsOnDrop, auto: true, toRapid: A.rapidSwap === 'all' || (!!A.rapidSwap && (na++ % 2 === 1)) });
       });
       out.sort(function (x, y) { return x.t0 - y.t0; });
     }
@@ -10928,7 +10931,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     T.fx.follow = 0;                                                              // never move the frame with the clip's own movement
     T.timing.rampSlow = 0.25; T.timing.velFast = 4; T.timing.velKick = 1;        // slow 25% / fast 400%, kick = the whole beat
     T.fx.riser = Object.assign({ beats: 8 }, T.fx.riser || {}, { on: true, amt: 2, curve: 2.8 });   // riser before every drop: 200% boost, curve 2.8
-    if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: true, rapidRate: 4 });   // scroll parts; every 2nd one is rapid cuts
+    if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: T.scrollAuto && T.scrollAuto.rapidSwap === 'all' ? 'all' : true, rapidRate: 12, rapidAccel: true, rapidPunch: true });   // scroll parts; every 2nd one is rapid cuts
     }
     T.fx.follow = 0;
     var a = o.adv || {};
