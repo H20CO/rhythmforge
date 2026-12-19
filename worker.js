@@ -433,13 +433,22 @@ async function takeMine(env, m, where) {
   else { if (b.clips.length >= 100) { await TG(env, 'sendMessage', Object.assign({ text: '100 files is the most for one edit.' }, where)); return true; } b.clips.push({ file_id: x.f.file_id, kind: x.kind, name }); }
   await putJ(env, 'mine', b, 7 * 86400);
   try { await TG(env, 'setMessageReaction', { chat_id: m.chat.id, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
-  if (fresh) said = (said ? said + '\n\n' : '') + `🎬 <b>New edit started.</b> Keep sending the song and your photos/videos (up to 20 MB each). When you're ready, open RhythmForge → ✈ Orders → <b>🎬 My edit</b> → Open in editor. The finished edit comes back here.\n/mine shows what's in it, /newedit starts over.`;
+  if (x.role === 'song') said += b.clips.length ? '' : `\n\n<b>Step 2:</b> send your photos and videos (up to 20 MB each). Each one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, send /done.`;
+  else if (fresh) said = `🎬 <b>New edit started.</b> Don't forget the song 🎵: send it too. Each file gets a 👍 when it's saved; when all have one, send /done.`;
   if (said) await TG(env, 'sendMessage', Object.assign({ text: said, parse_mode: 'HTML' }, where));
   return true;
 }
+async function mineDone(env, where) {   // /done: check it's complete and say what's next
+  const b = await getJ(env, 'mine');
+  if (!b || (!b.song && !b.clips.length)) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '🎬 Nothing here yet. <b>Step 1:</b> send the song 🎵' }, where));
+  if (!b.song) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎵 Almost: you sent ${b.clips.length} file${b.clips.length === 1 ? '' : 's'}, but no song yet. Send the song, then /done again.` }, where));
+  if (!b.clips.length) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '📸 Got the song, now send your photos/videos, then /done again.' }, where));
+  const ph = b.clips.filter(c => c.kind === 'photo').length;
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
+}
 async function mineStatus(env, where) {
   const b = await getJ(env, 'mine');
-  if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Send a song and some photos/videos here to start one.' }, where));
+  if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Step 1: send the song 🎵 here to start one.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length, vd = b.clips.length - ph;
   return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎬 <b>My edit</b>\n🎵 ${b.song ? esc(b.song.name) : '<i>no song yet</i>'}\n🖼 ${ph} photo${ph === 1 ? '' : 's'} · 🎞 ${vd} video${vd === 1 ? '' : 's'}\n\nOpen RhythmForge → ✈ Orders → 🎬 My edit.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
 }
@@ -595,7 +604,7 @@ async function onUpdate(env, u) {
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
-    if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Send a new song and files to start another edit.' }); }
+    if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
     if (q.data === 'agree:o' || q.data === 'agree:c') {
@@ -681,10 +690,11 @@ async function onUpdate(env, u) {
       if (!m.chat.is_forum) return say(env, chat, 'Turn on Topics for this group first.');
       let tid = Number(myT) || 0;
       if (!tid) { const r = await TG(env, 'createForumTopic', { chat_id: chat, name: '🎬 My edits' }); if (!r.ok) return say(env, chat, 'Could not make the topic: ' + esc(r.description || '') + ' (I need to be an admin with Manage topics).'); tid = r.result.message_thread_id; await env.ORDERS.put('myedits:' + chat, String(tid)); }
-      return say(env, chat, '🎬 <b>My edits</b>: send a song and your photos/videos here. Then open RhythmForge → ✈ Orders → 🎬 My edit → Open in editor. The finished edit comes back to this topic.\n/mine shows what\'s in it, /newedit starts over.', { message_thread_id: tid });
+      return say(env, chat, '🎬 <b>My edits</b>\n<b>Step 1:</b> send the song 🎵\n<b>Step 2:</b> send your photos/videos; each gets a 👍 when saved\n<b>Step 3:</b> when all have a 👍, send /done\nThe finished edit comes back to this topic. /mine shows what\'s in it, /newedit starts over.', { message_thread_id: tid });
     }
     if (myT && String(m.message_thread_id) === myT) {
       if (cmd === '/mine') return mineStatus(env, here);
+      if (cmd === '/done') return mineDone(env, here);
       if (cmd === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { message_thread_id: m.message_thread_id }); }
       if (!t.startsWith('/')) await takeMine(env, m, here);
       return;
@@ -735,7 +745,7 @@ async function onUpdate(env, u) {
     const all = await listOrders(env), queue = all.filter(o => o.status === 'queued').sort(queueSort), waiting = mine.some(o => o.status === 'queued'), away = waiting && !(await stationOn(env));
     return say(env, chat, mine.length ? mine.map(o => `#${o.id}: ${o.status === 'done' ? '✅ delivered' : o.status === 'rendering' ? '🎬 rendering now' : o.status === 'failed' ? '⚠️ problem, it is being checked' : o.status === 'review' ? '🔎 RhythmGen is reviewing your media' : o.status === 'replace' ? `🔁 waiting for ${o.need} replacement${o.need === 1 ? '' : 's'} from you` : o.status === 'check' ? '🎬 finished, final check' : o.status === 'quote' ? (o.quote ? `💰 price ${o.quote}⭐, pay with the button I sent` : '💬 RhythmGen is looking at it and will send you a price') : o.status === 'custom' ? '🛠 being made by hand' : `⏳ #${queue.findIndex(x => x.id === o.id) + 1} in the queue`} (${esc(o.song.name)})`).join('\n') + (away ? '\n\n' + AWAY : '') : 'No orders yet. Send /order.');
   }
-  if (isOwner(env, from.id) && /^\/(price|deny|block|unblock|done|blocked)\b/.test(t)) {
+  if (isOwner(env, from.id) && /^\/(price|deny|block|unblock|done|blocked)\b/.test(t) && t !== '/done') {   // bare /done = your own edit is ready
     const a = t.split(/\s+/), cmd = a[0];
     if (cmd === '/blocked') { const r = await env.ORDERS.list({ prefix: 'block:' }), L = []; for (const k of r.keys) { const v = JSON.parse(await env.ORDERS.get(k.name) || '{}'); L.push(`${k.name.slice(6)} · ${esc(v.name || '')}`); } return say(env, chat, L.length ? '🚫 Blocked:\n' + L.join('\n') + '\n\n/unblock ID to undo.' : 'Nobody is blocked.'); }
     if (cmd === '/unblock') return ownerCmd(env, cmd, a.slice(1), null, { chat_id: chat });
@@ -769,7 +779,8 @@ async function onUpdate(env, u) {
       if (t === '/pinlink' || t.startsWith('/pinlink ')) return pinLink(env, chat, t.slice(8).trim());
       const capP = (m.caption || '').trim(); if (/^\/?post\b/i.test(capP) && await offerPost(env, m, { chat_id: chat }, capP.replace(/^\/?post\b\s*/i, ''))) return;
       if (/^\/post\b/.test(t) && m.reply_to_message) { if (!(await offerPost(env, m.reply_to_message, { chat_id: chat }, t.replace(/^\/post\b\s*/, '')))) await say(env, chat, 'Reply /post to a video.'); return; }
-      if (t === '/mine') return mineStatus(env, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+      if (t === '/mine') return mineStatus(env, { chat_id: chat });
+      if (t === '/done') return mineDone(env, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
     if (!env._hub || t.startsWith('/')) return;
     const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
     if (!o) return say(env, chat, 'Send /order to make a video, or /help for everything I can do.');
@@ -810,7 +821,7 @@ async function onUpdate(env, u) {
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
     d.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
     d.step = 'clips'; d.clips = []; await putJ(env, 'draft:' + chat, d, 86400);
-    return say(env, chat, `Got the song 🎵\n\nNow send up to <b>${limitFor(env, d)}</b> photos or videos for the edit (you can select several at once). Tap <b>Done</b> when you've sent them all.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    return say(env, chat, `✅ Got the song 🎵\n\n<b>Step 2:</b> send up to <b>${limitFor(env, d)}</b> photos or videos (you can select several at once).\nEach one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
   }
   if (d.step === 'clips') {
     if (t === '/done') return askPreset(env, d);
@@ -825,9 +836,8 @@ async function onUpdate(env, u) {
     d.clips.push({ file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') });
     await putJ(env, 'draft:' + chat, d, 86400);
     if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return askPreset(env, d); }
-    const firstOfAlbum = !m.media_group_id || !(await env.ORDERS.get('mg:' + m.media_group_id));
-    if (m.media_group_id) await env.ORDERS.put('mg:' + m.media_group_id, '1', { expirationTtl: 120 });
-    if (firstOfAlbum) return say(env, chat, `Got ${m.media_group_id ? 'them' : 'it'} 👍 Send more or tap Done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    try { await TG(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
+    if (d.clips.length === 1) return say(env, chat, `Saving your files… each one gets a 👍.\nSend more if you like (${limitFor(env, d)} max). When <b>every</b> file has a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     return;
   }
 }
@@ -897,7 +907,7 @@ async function startOrder(env, chat, from, custom) {
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const trial = !custom && trialOn(env) && !u.trialUsed;
   await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial }, 86400);
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialSecs(env)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '🎵 Send me the song as an audio file (MP3 is best, max 20 MB). /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialSecs(env)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
 }
 
 async function sendFile(env, chat, blob, name, caption, markup, thread) {
