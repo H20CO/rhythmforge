@@ -44,7 +44,297 @@ async function react(env, chat, mid) {
   if (Date.now() < REACT_PAUSE) return false;
   try { const r = await TG(env, 'setMessageReaction', { chat_id: chat, message_id: mid, reaction: [{ type: 'emoji', emoji: '👍' }] }); if (r.error_code === 429) { REACT_PAUSE = Date.now() + Math.max(30, (r.parameters && r.parameters.retry_after) || 60) * 1000; return false; } return !!r.ok; } catch (e) { return false; }
 }
+// ---- languages: customers see the bot in English, Spanish, Russian or Portuguese (from their Telegram language, or picked with /language).
+// Anything else gets English. Only messages to customers' private chats are translated; your own messages, the orders group and channels stay in English.
+// Each entry: [English, Español, Русский, Português]. {1} {2}… are the parts that change (numbers, names); {s} is an optional plural "s".
+const LANGS = { en: '🇬🇧 English', es: '🇪🇸 Español', ru: '🇷🇺 Русский', pt: '🇧🇷 Português' };
+const LANG_IX = { es: 1, ru: 2, pt: 3 };
+const autoLang = code => { const c = String(code || '').toLowerCase().slice(0, 2); return LANG_IX[c] ? c : 'en'; };
+const I18N = [
+  // welcome, banner, language
+  ['🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>', '🎁 <b>¿ERES NUEVO? ¡TU PRIMER VIDEO ES GRATIS!</b>', '🎁 <b>ВПЕРВЫЕ ЗДЕСЬ? ПЕРВОЕ ВИДЕО — БЕСПЛАТНО!</b>', '🎁 <b>NOVO POR AQUI? SEU PRIMEIRO VÍDEO É GRÁTIS!</b>'],
+  ['{1} seconds, up to {2} photos or videos, no payment.', '{1} segundos, hasta {2} fotos o videos, sin pagar nada.', '{1} секунд, до {2} фото или видео, без оплаты.', '{1} segundos, até {2} fotos ou vídeos, sem pagar nada.'],
+  ['👇 Tap the button to start', '👇 Toca el botón para empezar', '👇 Нажмите кнопку, чтобы начать', '👇 Toque no botão para começar'],
+  ['🎁 Make my FREE video', '🎁 Hacer mi video GRATIS', '🎁 Сделать БЕСПЛАТНОЕ видео', '🎁 Fazer meu vídeo GRÁTIS'],
+  ['🎬 Make my video', '🎬 Hacer mi video', '🎬 Сделать видео', '🎬 Fazer meu vídeo'],
+  ['✨ Custom edit (made by hand)', '✨ Edición personalizada (hecha a mano)', '✨ Индивидуальный монтаж (вручную)', '✨ Edição personalizada (feita à mão)'],
+  ['👋 Hi! I make music videos cut to the beat of your song.', '👋 ¡Hola! Hago videos musicales cortados al ritmo de tu canción.', '👋 Привет! Я делаю музыкальные видео, смонтированные в ритм вашей песни.', '👋 Oi! Eu faço videoclipes cortados no ritmo da sua música.'],
+  ['🟢 <b>Online</b>: new videos usually arrive within minutes.', '🟢 <b>En línea</b>: los videos nuevos suelen llegar en minutos.', '🟢 <b>Онлайн</b>: новые видео обычно приходят за несколько минут.', '🟢 <b>Online</b>: os vídeos novos costumam chegar em minutos.'],
+  ['🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.', '🌙 <b>El bot no está disponible ahora.</b> Igual puedes pedir: tu video se hace en cuanto vuelva.', '🌙 <b>Бот сейчас недоступен.</b> Заказать всё равно можно: видео сделают, как только он вернётся.', '🌙 <b>O bot está ausente agora.</b> Você ainda pode pedir: seu vídeo é feito assim que ele voltar.'],
+  ['🌙 <b>The bot is away right now.</b> Your order is saved and keeps its place in the queue; your video will be made as soon as it is back.', '🌙 <b>El bot no está disponible ahora.</b> Tu pedido está guardado y conserva su lugar en la fila; tu video se hará en cuanto vuelva.', '🌙 <b>Бот сейчас недоступен.</b> Ваш заказ сохранён и остаётся в очереди; видео сделают, как только бот вернётся.', '🌙 <b>O bot está ausente agora.</b> Seu pedido está salvo e mantém o lugar na fila; seu vídeo será feito assim que ele voltar.'],
+  ['🎁 <b>Remember: your first video is free.</b>', '🎁 <b>Recuerda: tu primer video es gratis.</b>', '🎁 <b>Напоминаем: первое видео бесплатно.</b>', '🎁 <b>Lembre-se: seu primeiro vídeo é grátis.</b>'],
+  ['🎁 Your credits: <b>{1}</b> · /daily to claim today\'s · /invite to earn more · /credits to check', '🎁 Tus créditos: <b>{1}</b> · /daily para reclamar el de hoy · /invite para ganar más · /credits para ver', '🎁 Ваши кредиты: <b>{1}</b> · /daily — забрать сегодняшний · /invite — заработать больше · /credits — проверить', '🎁 Seus créditos: <b>{1}</b> · /daily para pegar o de hoje · /invite para ganhar mais · /credits para conferir'],
+  ['Type /help any time to see all commands.', 'Escribe /help cuando quieras para ver todos los comandos.', 'Напишите /help, чтобы увидеть все команды.', 'Digite /help a qualquer momento para ver todos os comandos.'],
+  ['🌐 Language', '🌐 Idioma', '🌐 Язык', '🌐 Idioma'],
+  ['🌐 Choose your language:', '🌐 Elige tu idioma:', '🌐 Выберите язык:', '🌐 Escolha seu idioma:'],
+  ['✅ Language: English', '✅ Idioma: Español', '✅ Язык: русский', '✅ Idioma: Português'],
+  ['📺 Showcase', '📺 Galería', '📺 Витрина', '📺 Vitrine'],
+  ['🔞 18+ showcase', '🔞 Galería +18', '🔞 Витрина 18+', '🔞 Vitrine +18'],
+  // how it works
+  ['<b>How it works</b>', '<b>Cómo funciona</b>', '<b>Как это работает</b>', '<b>Como funciona</b>'],
+  ['1️⃣ Send your song: an MP3 (or a video; I use its sound)', '1️⃣ Envía tu canción: un MP3 (o un video; uso su audio)', '1️⃣ Отправьте песню: MP3 (или видео — я возьму его звук)', '1️⃣ Envie sua música: um MP3 (ou um vídeo; eu uso o som dele)'],
+  ['2️⃣ Send up to {1} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>', '2️⃣ Envía hasta {1} fotos o videos para la edición (como fotos/videos, máx. 20 MB cada uno) y toca <b>Listo</b>', '2️⃣ Отправьте до {1} фото или видео для монтажа (как фото/видео, до 20 МБ каждое), затем нажмите <b>Готово</b>', '2️⃣ Envie até {1} fotos ou vídeos para a edição (como fotos/vídeos, máx. 20 MB cada) e toque em <b>Pronto</b>'],
+  ['3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to {1} s)', '3️⃣ Elige un estilo, el formato (vertical, horizontal o cuadrado) y la duración (hasta {1} s)', '3️⃣ Выберите стиль, формат (вертикальный, горизонтальный или квадрат) и длительность (до {1} с)', '3️⃣ Escolha um estilo, o formato (vertical, horizontal ou quadrado) e a duração (até {1} s)'],
+  ['4️⃣ Pay {1}⭐ for every 30 s and you get a place in the queue', '4️⃣ Paga {1}⭐ por cada 30 s y obtienes un lugar en la fila', '4️⃣ Оплатите {1}⭐ за каждые 30 с — и вы в очереди', '4️⃣ Pague {1}⭐ a cada 30 s e você ganha um lugar na fila'],
+  ['4️⃣ Confirm and you get a place in the queue', '4️⃣ Confirma y obtienes un lugar en la fila', '4️⃣ Подтвердите — и вы в очереди', '4️⃣ Confirme e você ganha um lugar na fila'],
+  ['5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it', '5️⃣ Tu video sincronizado al ritmo llega aquí mismo, siempre con el drop de tu canción', '5️⃣ Готовое видео в ритм приходит прямо сюда — всегда с дропом вашей песни', '5️⃣ Seu vídeo sincronizado com a batida chega aqui mesmo, sempre com o drop da sua música'],
+  ['🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From {1} credits you can get a free {2} s video, or keep saving for a longer one. Claim {3} every day with /daily and get {4} for every friend who joins with your link and buys a video (/invite).', '🎁 <b>Videos gratis:</b> 1 crédito = 1 segundo de video gratis. Desde {1} créditos puedes obtener un video gratis de {2} s, o seguir ahorrando para uno más largo. Reclama {3} cada día con /daily y gana {4} por cada amigo que entre con tu enlace y compre un video (/invite).', '🎁 <b>Бесплатные видео:</b> 1 кредит = 1 секунда бесплатного видео. С {1} кредитов можно получить бесплатное видео на {2} с или копить на более длинное. Забирайте {3} каждый день через /daily и получайте {4} за каждого друга, который придёт по вашей ссылке и купит видео (/invite).', '🎁 <b>Vídeos grátis:</b> 1 crédito = 1 segundo de vídeo grátis. A partir de {1} créditos você ganha um vídeo grátis de {2} s, ou continua juntando para um mais longo. Pegue {3} todo dia com /daily e ganhe {4} por cada amigo que entrar pelo seu link e comprar um vídeo (/invite).'],
+  ['✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.', '✨ <b>¿Quieres algo especial?</b> Elige Edición personalizada: envía tu canción, tus archivos y notas; RhythmGen la hace a mano y te dice el precio.', '✨ <b>Хотите что-то особенное?</b> Выберите индивидуальный монтаж: отправьте песню, медиа и пожелания — RhythmGen сделает его вручную и назовёт цену.', '✨ <b>Quer algo especial?</b> Escolha Edição personalizada: envie sua música, mídias e observações; o RhythmGen faz à mão e te diz o preço.'],
+  // terms
+  ['📋 <b>Before your first video</b>', '📋 <b>Antes de tu primer video</b>', '📋 <b>Перед первым видео</b>', '📋 <b>Antes do seu primeiro vídeo</b>'],
+  ['By continuing you confirm that:', 'Al continuar confirmas que:', 'Продолжая, вы подтверждаете, что:', 'Ao continuar, você confirma que:'],
+  ['When you order you confirm that:', 'Al hacer un pedido confirmas que:', 'Делая заказ, вы подтверждаете, что:', 'Ao fazer um pedido, você confirma que:'],
+  ['• You only send photos, videos and music you own or have permission to use', '• Solo envías fotos, videos y música que son tuyos o que tienes permiso de usar', '• Вы отправляете только свои фото, видео и музыку или те, на которые у вас есть разрешение', '• Você só envia fotos, vídeos e músicas que são seus ou que tem permissão para usar'],
+  ['• Every person shown in your media is <b>18 or older</b> and agreed to be in it', '• Toda persona que aparece en tus archivos tiene <b>18 años o más</b> y aceptó aparecer', '• Всем людям в ваших материалах <b>18 лет или больше</b>, и они согласились в них участвовать', '• Toda pessoa que aparece nas suas mídias tem <b>18 anos ou mais</b> e concordou em aparecer'],
+  ['• Nothing you send is illegal or shows someone without their consent', '• Nada de lo que envías es ilegal ni muestra a alguien sin su consentimiento', '• Ничего из отправленного не нарушает закон и не показывает никого без согласия', '• Nada do que você envia é ilegal ou mostra alguém sem consentimento'],
+  ['RhythmGen can decline any order. Breaking these rules gets you blocked.', 'RhythmGen puede rechazar cualquier pedido. Romper estas reglas causa un bloqueo.', 'RhythmGen может отклонить любой заказ. За нарушение правил — блокировка.', 'O RhythmGen pode recusar qualquer pedido. Quebrar estas regras resulta em bloqueio.'],
+  ['✅ I agree', '✅ Acepto', '✅ Согласен(на)', '✅ Concordo'],
+  ['✅ Agreed', '✅ Aceptado', '✅ Принято', '✅ Aceito'],
+  // starting an order
+  ['✨ <b>Custom edit</b>', '✨ <b>Edición personalizada</b>', '✨ <b>Индивидуальный монтаж</b>', '✨ <b>Edição personalizada</b>'],
+  ['🎁 <b>Your first video is free!</b> {1} s with up to {2} photos or videos.', '🎁 <b>¡Tu primer video es gratis!</b> {1} s con hasta {2} fotos o videos.', '🎁 <b>Первое видео бесплатно!</b> {1} с, до {2} фото или видео.', '🎁 <b>Seu primeiro vídeo é grátis!</b> {1} s com até {2} fotos ou vídeos.'],
+  ['<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.', '<b>Paso 1:</b> 🎵 envíame la canción como archivo de audio (MP3 es lo mejor, máx. 20 MB). Las fotos y videos van después. /cancel para salir.', '<b>Шаг 1:</b> 🎵 отправьте песню аудиофайлом (лучше MP3, до 20 МБ). Фото и видео — следующим шагом. /cancel — отмена.', '<b>Passo 1:</b> 🎵 me envie a música como arquivo de áudio (MP3 é o melhor, máx. 20 MB). Fotos e vídeos vêm depois. /cancel para sair.'],
+  ['💡 <b>Don\'t have the file?</b>', '💡 <b>¿No tienes el archivo?</b>', '💡 <b>Нет файла?</b>', '💡 <b>Não tem o arquivo?</b>'],
+  ['• Forward the song from any Telegram chat or channel where you have it', '• Reenvía la canción desde cualquier chat o canal de Telegram donde la tengas', '• Перешлите песню из любого чата или канала Telegram, где она есть', '• Encaminhe a música de qualquer chat ou canal do Telegram onde você a tenha'],
+  ['• Or send a video with the sound you want: I use its audio', '• O envía un video con el sonido que quieres: uso su audio', '• Или отправьте видео с нужным звуком — я возьму его аудио', '• Ou envie um vídeo com o som que você quer: eu uso o áudio dele'],
+  ['• Or tap 📎 → File to pick it from your phone', '• O toca 📎 → Archivo para elegirla desde tu teléfono', '• Или нажмите 📎 → Файл, чтобы выбрать её в телефоне', '• Ou toque em 📎 → Arquivo para escolher no seu celular'],
+  ['Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.', 'Envía la canción como archivo de audio (MP3, M4A, WAV…) o un video con el sonido. /cancel para salir.', 'Отправьте песню аудиофайлом (MP3, M4A, WAV…) или видео со звуком. /cancel — отмена.', 'Envie a música como arquivo de áudio (MP3, M4A, WAV…) ou um vídeo com o som. /cancel para sair.'],
+  ['That file is over 20 MB, which bots cannot download. Please send a smaller MP3.', 'Ese archivo pesa más de 20 MB y los bots no pueden descargarlo. Envía un MP3 más pequeño.', 'Файл больше 20 МБ — боты не могут его скачать. Отправьте MP3 поменьше.', 'Esse arquivo tem mais de 20 MB e bots não conseguem baixá-lo. Envie um MP3 menor.'],
+  ['✅ Got the song 🎵', '✅ Recibí la canción 🎵', '✅ Песня получена 🎵', '✅ Recebi a música 🎵'],
+  ['<b>Step 2:</b> send up to <b>{1}</b> photos or videos (you can select several at once).', '<b>Paso 2:</b> envía hasta <b>{1}</b> fotos o videos (puedes elegir varios a la vez).', '<b>Шаг 2:</b> отправьте до <b>{1}</b> фото или видео (можно выбрать сразу несколько).', '<b>Passo 2:</b> envie até <b>{1}</b> fotos ou vídeos (dá para escolher vários de uma vez).'],
+  ['Each one gets a 👍 when it\'s saved. When <b>all</b> of them have a 👍, tap <b>Done</b> or send /done.', 'Cada uno recibe un 👍 cuando se guarda. Cuando <b>todos</b> tengan su 👍, toca <b>Listo</b> o envía /done.', 'Каждый файл получает 👍, когда сохранён. Когда 👍 будет у <b>всех</b>, нажмите <b>Готово</b> или отправьте /done.', 'Cada um recebe um 👍 quando é salvo. Quando <b>todos</b> tiverem 👍, toque em <b>Pronto</b> ou envie /done.'],
+  ['Send photos or videos, then tap Done (or send /done).', 'Envía fotos o videos y luego toca Listo (o envía /done).', 'Отправьте фото или видео, затем нажмите «Готово» (или /done).', 'Envie fotos ou vídeos e depois toque em Pronto (ou envie /done).'],
+  ['⚠️ One file is over 20 MB and was skipped (bots can only download up to 20 MB). Send it as a regular video so Telegram compresses it.', '⚠️ Un archivo pesa más de 20 MB y se omitió (los bots solo descargan hasta 20 MB). Envíalo como video normal para que Telegram lo comprima.', '⚠️ Один файл больше 20 МБ и пропущен (боты скачивают только до 20 МБ). Отправьте его как обычное видео, чтобы Telegram его сжал.', '⚠️ Um arquivo tem mais de 20 MB e foi ignorado (bots só baixam até 20 MB). Envie como vídeo normal para o Telegram comprimir.'],
+  ['⚠️ That file is over 20 MB. Send it as a regular video so Telegram compresses it.', '⚠️ Ese archivo pesa más de 20 MB. Envíalo como video normal para que Telegram lo comprima.', '⚠️ Файл больше 20 МБ. Отправьте его как обычное видео, чтобы Telegram его сжал.', '⚠️ Esse arquivo tem mais de 20 MB. Envie como vídeo normal para o Telegram comprimir.'],
+  ['That\'s {1}, the maximum.', 'Ya son {1}, el máximo.', 'Это {1} — максимум.', 'São {1}, o máximo.'],
+  ['✅ {1} saved so far. Send more, or tap Done.', '✅ {1} guardados hasta ahora. Envía más o toca Listo.', '✅ Сохранено: {1}. Отправьте ещё или нажмите «Готово».', '✅ {1} salvos até agora. Envie mais ou toque em Pronto.'],
+  ['Saving your files… each one gets a 👍.', 'Guardando tus archivos… cada uno recibe un 👍.', 'Сохраняю файлы… каждый получает 👍.', 'Salvando seus arquivos… cada um recebe um 👍.'],
+  ['Send more if you like ({1} max). When <b>every</b> file has a 👍, tap <b>Done</b> or send /done.', 'Envía más si quieres ({1} máx.). Cuando <b>cada</b> archivo tenga su 👍, toca <b>Listo</b> o envía /done.', 'Можно отправить ещё (до {1}). Когда у <b>каждого</b> файла будет 👍, нажмите <b>Готово</b> или /done.', 'Envie mais se quiser ({1} no máx.). Quando <b>todos</b> os arquivos tiverem 👍, toque em <b>Pronto</b> ou envie /done.'],
+  ['✅ Done', '✅ Listo', '✅ Готово', '✅ Pronto'],
+  ['Send at least one photo or video first.', 'Primero envía al menos una foto o un video.', 'Сначала отправьте хотя бы одно фото или видео.', 'Envie pelo menos uma foto ou vídeo primeiro.'],
+  ['{1} file{s} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…', '{1} archivo(s) ✔️ Ahora describe en un mensaje la edición que quieres: estilo, ambiente, duración, formato (vertical/horizontal), algo especial, enlaces de ejemplo…', 'Файлов: {1} ✔️ Теперь опишите монтаж одним сообщением: стиль, настроение, длительность, формат (вертикальный/горизонтальный), особые пожелания, ссылки на примеры…', '{1} arquivo(s) ✔️ Agora descreva em uma mensagem a edição que você quer: estilo, clima, duração, formato (vertical/horizontal), algo especial, links de exemplo…'],
+  ['Please write what you want as a text message.', 'Escribe lo que quieres como mensaje de texto.', 'Напишите, что вы хотите, текстовым сообщением.', 'Escreva o que você quer em uma mensagem de texto.'],
+  ['✅ Custom edit request <b>#{1}</b> sent! RhythmGen will look at it and send you a price here. /status shows where it is.', '✅ ¡Solicitud de edición personalizada <b>#{1}</b> enviada! RhythmGen la revisará y te mandará un precio aquí. /status muestra cómo va.', '✅ Заявка на индивидуальный монтаж <b>#{1}</b> отправлена! RhythmGen посмотрит её и пришлёт цену сюда. /status — где заказ сейчас.', '✅ Pedido de edição personalizada <b>#{1}</b> enviado! O RhythmGen vai analisar e te mandar o preço aqui. /status mostra o andamento.'],
+  // style, format, look, advanced
+  ['{1} clip{s} ✔️ Now pick a style:', '{1} clip(s) ✔️ Ahora elige un estilo:', 'Клипов: {1} ✔️ Теперь выберите стиль:', '{1} clipe(s) ✔️ Agora escolha um estilo:'],
+  ['🎲 <b>Surprise me</b>: I pick one for you', '🎲 <b>Sorpréndeme</b>: yo elijo uno por ti', '🎲 <b>Удиви меня</b>: я выберу сам', '🎲 <b>Me surpreenda</b>: eu escolho um para você'],
+  ['🎲 Surprise me', '🎲 Sorpréndeme', '🎲 Удиви меня', '🎲 Me surpreenda'],
+  ['Style: <b>{1}</b> ✔️ ({2})', 'Estilo: <b>{1}</b> ✔️ ({2})', 'Стиль: <b>{1}</b> ✔️ ({2})', 'Estilo: <b>{1}</b> ✔️ ({2})'],
+  ['Which format?', '¿Qué formato?', 'Какой формат?', 'Qual formato?'],
+  ['Vertical 9:16', 'Vertical 9:16', 'Вертикальный 9:16', 'Vertical 9:16'],
+  ['Horizontal 16:9', 'Horizontal 16:9', 'Горизонтальный 16:9', 'Horizontal 16:9'],
+  ['Square 1:1', 'Cuadrado 1:1', 'Квадрат 1:1', 'Quadrado 1:1'],
+  ['Format: <b>{1}</b> ✔️ Want a colour look? (optional)', 'Formato: <b>{1}</b> ✔️ ¿Quieres un look de color? (opcional)', 'Формат: <b>{1}</b> ✔️ Добавить цветовой стиль? (по желанию)', 'Formato: <b>{1}</b> ✔️ Quer um visual de cor? (opcional)'],
+  ['🙂 Natural (no look)', '🙂 Natural (sin look)', '🙂 Естественный (без стиля)', '🙂 Natural (sem visual)'],
+  ['Look: <b>{1}</b> ✔️', 'Look: <b>{1}</b> ✔️', 'Цвет: <b>{1}</b> ✔️', 'Visual: <b>{1}</b> ✔️'],
+  ['All set! Continue, or fine-tune the edit?', '¡Todo listo! ¿Continuar o ajustar la edición?', 'Всё готово! Продолжить или настроить монтаж?', 'Tudo pronto! Continuar ou ajustar a edição?'],
+  ['▶ Continue', '▶ Continuar', '▶ Продолжить', '▶ Continuar'],
+  ['⚙️ Advanced options', '⚙️ Opciones avanzadas', '⚙️ Дополнительные настройки', '⚙️ Opções avançadas'],
+  ['⚙️ Pick what you like, then tap Done. (● = selected)', '⚙️ Elige lo que te guste y toca Listo. (● = elegido)', '⚙️ Выберите, что нравится, и нажмите «Готово». (● = выбрано)', '⚙️ Escolha o que quiser e toque em Pronto. (● = selecionado)'],
+  ['✨ Effects', '✨ Efectos', '✨ Эффекты', '✨ Efeitos'],
+  ['✂️ Cutting pace', '✂️ Ritmo de cortes', '✂️ Темп склеек', '✂️ Ritmo dos cortes'],
+  ['🏎 Speed ramps', '🏎 Rampas de velocidad', '🏎 Изменения скорости', '🏎 Rampas de velocidade'],
+  ['Subtle', 'Suaves', 'Мягкие', 'Sutis'], ['Normal', 'Normal', 'Обычно', 'Normal'], ['Extreme', 'Extremos', 'Максимум', 'Extremos'],
+  ['Calmer', 'Más calmado', 'Спокойнее', 'Mais calmo'], ['Faster', 'Más rápido', 'Быстрее', 'Mais rápido'],
+  ['Off', 'No', 'Выкл.', 'Não'], ['Some', 'Algunas', 'Немного', 'Algumas'], ['Lots', 'Muchas', 'Много', 'Muitas'],
+  ['a custom style', 'un estilo personalizado', 'авторский стиль', 'um estilo personalizado'],
+  // style descriptions
+  ['cuts on every hit, mirrored side panels, neon glow and glitch, building up through the song', 'cortes en cada golpe, paneles laterales en espejo, brillo neón y glitch, subiendo durante toda la canción', 'склейка на каждый удар, зеркальные боковые панели, неон и глитч, нарастание по всей песне', 'cortes em cada batida forte, painéis laterais espelhados, brilho neon e glitch, crescendo ao longo da música'],
+  ['PMV Hype plus a pulsing spiral, pink flashes and strobe on drops (⚠️ flashing light)', 'PMV Hype más una espiral que late, destellos rosas y estrobo en los drops (⚠️ luces intermitentes)', 'PMV Hype плюс пульсирующая спираль, розовые вспышки и стробоскоп на дропах (⚠️ мигающий свет)', 'PMV Hype mais uma espiral pulsante, flashes rosa e estrobo nos drops (⚠️ luz piscante)'],
+  ['fast cuts in the loud parts, split screens and punchy hits', 'cortes rápidos en las partes fuertes, pantallas divididas y golpes con fuerza', 'быстрые склейки в громких частях, разделённый экран и мощные удары', 'cortes rápidos nas partes fortes, telas divididas e batidas marcantes'],
+  ['long shots, slow push-ins and soft dissolves, calm and movie-like', 'tomas largas, acercamientos lentos y fundidos suaves, tranquilo y de película', 'длинные планы, медленные наезды и мягкие переходы — спокойно и кинематографично', 'tomadas longas, aproximações lentas e fusões suaves, calmo e com cara de filme'],
+  ['a cut on every beat, grids and speed ramps everywhere, the fastest style', 'un corte en cada beat, cuadrículas y rampas de velocidad por todos lados, el estilo más rápido', 'склейка на каждый бит, сетки и изменения скорости повсюду — самый быстрый стиль', 'um corte a cada batida, grades e rampas de velocidade por toda parte, o estilo mais rápido'],
+  ['starts calm and full screen, then panels, pace and effects grow with the music', 'empieza tranquilo y a pantalla completa, luego los paneles, el ritmo y los efectos crecen con la música', 'начинается спокойно на весь экран, затем панели, темп и эффекты растут вместе с музыкой', 'começa calmo e em tela cheia, depois painéis, ritmo e efeitos crescem com a música'],
+  ['grids where every clip moves on the same beats, colour-matched, with a riser into each drop', 'cuadrículas donde cada clip se mueve en los mismos beats, con colores igualados y una subida antes de cada drop', 'сетки, где все клипы двигаются на одни биты, с подобранными цветами и нарастанием перед каждым дропом', 'grades onde todos os clipes se movem nas mesmas batidas, com cores combinadas e uma subida antes de cada drop'],
+  ['calm and colour-led: clips with similar colours grouped together, dreamy glow, long shots', 'tranquilo y guiado por el color: clips de colores parecidos juntos, brillo soñador, tomas largas', 'спокойно и по цвету: клипы похожих цветов вместе, мечтательное свечение, длинные планы', 'calmo e guiado pela cor: clipes de cores parecidas juntos, brilho sonhador, tomadas longas'],
+  ['a big build into every drop: sliding strips, a grid that fills panel by panel, then a slam', 'una gran subida en cada drop: franjas que se deslizan, una cuadrícula que se llena panel por panel y luego un golpe', 'мощное нарастание к каждому дропу: скользящие полосы, сетка заполняется по панелям, затем удар', 'uma grande subida em cada drop: faixas deslizando, uma grade que enche painel por painel e depois uma pancada'],
+  ['smooth transitions on every cut: whips, light leaks, flashes on drops, reveals in calm parts', 'transiciones suaves en cada corte: barridos, fugas de luz, destellos en los drops, revelados en las partes calmadas', 'плавные переходы на каждой склейке: свайпы, засветки, вспышки на дропах, проявления в спокойных частях', 'transições suaves em cada corte: chicotes, vazamentos de luz, flashes nos drops, revelações nas partes calmas'],
+  ['split screens where the side panels match the main one in colours and setting', 'pantallas divididas donde los paneles laterales combinan con el principal en colores y ambiente', 'разделённый экран, где боковые панели совпадают с главной по цветам и обстановке', 'telas divididas onde os painéis laterais combinam com o principal em cores e cenário'],
+  ['a beat meter with stroke rounds (slow, normal, fast), rest rounds and an edge before each drop', 'un medidor de ritmo con rondas (lenta, normal, rápida), rondas de descanso y un edge antes de cada drop', 'шкала ритма с раундами (медленно, обычно, быстро), паузами и эджем перед каждым дропом', 'um medidor de ritmo com rodadas (lenta, normal, rápida), pausas e um edge antes de cada drop'],
+  ['clean cuts on the beat, no effects, full screen', 'cortes limpios al ritmo, sin efectos, pantalla completa', 'чистые склейки в бит, без эффектов, на весь экран', 'cortes limpos na batida, sem efeitos, tela cheia'],
+  ['teal shadows and hot pink highlights, rich and punchy: club and night vibes', 'sombras turquesa y brillos rosa intenso, rico y potente: vibra de club y de noche', 'бирюзовые тени и ярко-розовые блики, сочно и контрастно: атмосфера клуба и ночи', 'sombras azul-petróleo e realces rosa-choque, rico e marcante: clima de balada e noite'],
+  ['warm sunset glow, soft contrast, skin looks great', 'brillo cálido de atardecer, contraste suave, la piel se ve genial', 'тёплое свечение заката, мягкий контраст, кожа выглядит отлично', 'brilho quente de pôr do sol, contraste suave, a pele fica ótima'],
+  ['cool blue and crisp, a little desaturated: moody and clean', 'azul frío y nítido, un poco desaturado: con ambiente y limpio', 'холодный синий и чёткость, слегка приглушённые цвета: атмосферно и чисто', 'azul frio e nítido, um pouco dessaturado: com clima e limpo'],
+  ['soft pastel pinks and lilacs with faded blacks: dreamy and light', 'rosas y lilas pastel suaves con negros lavados: soñador y ligero', 'мягкие пастельные розовые и сиреневые тона с выцветшим чёрным: воздушно и мечтательно', 'rosas e lilases pastel suaves com pretos desbotados: sonhador e leve'],
+  ['faded old-film colours with a gentle green-gold tint', 'colores desgastados de película antigua con un suave tinte verde dorado', 'выцветшие цвета старой плёнки с мягким зелёно-золотым оттенком', 'cores desbotadas de filme antigo com um leve tom verde-dourado'],
+  // length, speed, payment
+  ['Format: <b>{1}</b> ✔️ How long should the video be?', 'Formato: <b>{1}</b> ✔️ ¿Cuánto debe durar el video?', 'Формат: <b>{1}</b> ✔️ Какой длины будет видео?', 'Formato: <b>{1}</b> ✔️ Quanto tempo o vídeo deve ter?'],
+  ['({1}⭐ for every 30 s)', '({1}⭐ por cada 30 s)', '({1}⭐ за каждые 30 с)', '({1}⭐ a cada 30 s)'],
+  ['The best part of your song, with the drop in the middle, is used.', 'Se usa la mejor parte de tu canción, con el drop en medio.', 'Берётся лучшая часть песни с дропом посередине.', 'É usada a melhor parte da sua música, com o drop no meio.'],
+  ['🎁 You have {1} credits: pick a free length above, or pay and keep saving ({2} credits = {3} free).', '🎁 Tienes {1} créditos: elige arriba una duración gratis, o paga y sigue ahorrando ({2} créditos = {3} gratis).', '🎁 У вас {1} кредитов: выберите бесплатную длину выше или оплатите и копите дальше ({2} кредитов = {3} бесплатно).', '🎁 Você tem {1} créditos: escolha acima uma duração grátis, ou pague e continue juntando ({2} créditos = {3} grátis).'],
+  ['🎁 You have {1} credits: pick a free length above, or pay and keep saving.', '🎁 Tienes {1} créditos: elige arriba una duración gratis, o paga y sigue ahorrando.', '🎁 У вас {1} кредитов: выберите бесплатную длину выше или оплатите и копите дальше.', '🎁 Você tem {1} créditos: escolha acima uma duração grátis, ou pague e continue juntando.'],
+  ['🎁 You have {1} credit{s}; at {2} you can get a {3} s video for free (/daily, /invite).', '🎁 Tienes {1} crédito(s); con {2} puedes obtener un video de {3} s gratis (/daily, /invite).', '🎁 У вас {1} кредит(ов); с {2} можно получить видео на {3} с бесплатно (/daily, /invite).', '🎁 Você tem {1} crédito(s); com {2} você ganha um vídeo de {3} s grátis (/daily, /invite).'],
+  ['🎁 {1} free · {2} credits', '🎁 {1} gratis · {2} créditos', '🎁 {1} бесплатно · {2} кредитов', '🎁 {1} grátis · {2} créditos'],
+  ['🎁 {1} s · free trial', '🎁 {1} s · prueba gratis', '🎁 {1} с · бесплатная проба', '🎁 {1} s · teste grátis'],
+  ['Whole song ({1})', 'Canción completa ({1})', 'Вся песня ({1})', 'Música inteira ({1})'],
+  ['Length: <b>{1} s</b> ✔️', 'Duración: <b>{1} s</b> ✔️', 'Длина: <b>{1} с</b> ✔️', 'Duração: <b>{1} s</b> ✔️'],
+  ['There is 1 order in the queue right now.', 'Ahora hay 1 pedido en la fila.', 'Сейчас в очереди 1 заказ.', 'Agora há 1 pedido na fila.'],
+  ['There are {1} orders in the queue right now.', 'Ahora hay {1} pedidos en la fila.', 'Сейчас в очереди заказов: {1}.', 'Agora há {1} pedidos na fila.'],
+  ['The queue is empty right now.', 'La fila está vacía ahora mismo.', 'Очередь сейчас пуста.', 'A fila está vazia agora.'],
+  ['Want to skip the line?', '¿Quieres saltarte la fila?', 'Хотите пройти без очереди?', 'Quer furar a fila?'],
+  ['^Standard{1}$', 'Normal{1}', 'Обычный{1}', 'Normal{1}'],
+  ['⚡ Skip the line · {1}⭐', '⚡ Saltar la fila · {1}⭐', '⚡ Без очереди · {1}⭐', '⚡ Furar a fila · {1}⭐'],
+  ['Music video, {1} s', 'Video musical, {1} s', 'Музыкальное видео, {1} с', 'Videoclipe, {1} s'],
+  [', skip the line', ', sin fila', ', без очереди', ', furando a fila'],
+  ['^Music video$', 'Video musical', 'Музыкальное видео', 'Videoclipe'],
+  [': "{1}" with {2} clips', ': "{1}" con {2} clips', ': «{1}», клипов: {2}', ': "{1}" com {2} clipes'],
+  ['Your free trial was already used. Pick a length below.', 'Ya usaste tu prueba gratis. Elige una duración abajo.', 'Бесплатная проба уже использована. Выберите длину ниже.', 'Seu teste grátis já foi usado. Escolha uma duração abaixo.'],
+  ['Your free trial was already used. Send /order to start a new video.', 'Ya usaste tu prueba gratis. Envía /order para empezar un video nuevo.', 'Бесплатная проба уже использована. Отправьте /order, чтобы начать новое видео.', 'Seu teste grátis já foi usado. Envie /order para começar um vídeo novo.'],
+  ['You need {1} credits for a free {2} s video.', 'Necesitas {1} créditos para un video gratis de {2} s.', 'Для бесплатного видео на {2} с нужно {1} кредитов.', 'Você precisa de {1} créditos para um vídeo grátis de {2} s.'],
+  ['You don\'t have {1} credits anymore. Send /order to start again.', 'Ya no tienes {1} créditos. Envía /order para empezar de nuevo.', 'У вас уже нет {1} кредитов. Отправьте /order, чтобы начать заново.', 'Você não tem mais {1} créditos. Envie /order para começar de novo.'],
+  ['This order expired. Send /order to start again.', 'Este pedido caducó. Envía /order para empezar de nuevo.', 'Срок заказа истёк. Отправьте /order, чтобы начать заново.', 'Este pedido expirou. Envie /order para começar de novo.'],
+  ['That order expired. Send /order to start again.', 'Ese pedido caducó. Envía /order para empezar de nuevo.', 'Срок заказа истёк. Отправьте /order, чтобы начать заново.', 'Esse pedido expirou. Envie /order para começar de novo.'],
+  ['Sorry, you can\'t place orders here.', 'Lo siento, no puedes hacer pedidos aquí.', 'Извините, здесь вы не можете делать заказы.', 'Desculpe, você não pode fazer pedidos aqui.'],
+  // order placed, status
+  ['✅ Order <b>#{1}</b> received! RhythmGen is reviewing your media; then it goes into the queue. /status shows where it is.', '✅ ¡Pedido <b>#{1}</b> recibido! RhythmGen está revisando tus archivos; luego entra en la fila. /status muestra cómo va.', '✅ Заказ <b>#{1}</b> получен! RhythmGen проверяет ваши материалы, затем заказ встанет в очередь. /status — где он сейчас.', '✅ Pedido <b>#{1}</b> recebido! O RhythmGen está revisando suas mídias; depois ele entra na fila. /status mostra o andamento.'],
+  ['✅ Order <b>#{1}</b> is in the queue (place {2}). Style: {3}, {4}. Your video will arrive here. /status shows where it is.', '✅ El pedido <b>#{1}</b> está en la fila (lugar {2}). Estilo: {3}, {4}. Tu video llegará aquí. /status muestra cómo va.', '✅ Заказ <b>#{1}</b> в очереди (место {2}). Стиль: {3}, {4}. Видео придёт сюда. /status — где он сейчас.', '✅ O pedido <b>#{1}</b> está na fila (posição {2}). Estilo: {3}, {4}. Seu vídeo vai chegar aqui. /status mostra o andamento.'],
+  [', ⚡ skipping the line', ', ⚡ saltando la fila', ', ⚡ без очереди', ', ⚡ furando a fila'],
+  ['Your order #{1} was cancelled and your {2}⭐ were refunded.', 'Tu pedido #{1} se canceló y se te devolvieron tus {2}⭐.', 'Ваш заказ #{1} отменён, {2}⭐ возвращены.', 'Seu pedido #{1} foi cancelado e seus {2}⭐ foram devolvidos.'],
+  ['Your order #{1} was cancelled.', 'Tu pedido #{1} se canceló.', 'Ваш заказ #{1} отменён.', 'Seu pedido #{1} foi cancelado.'],
+  ['❌ Sorry, RhythmGen can\'t take order #{1}.', '❌ Lo siento, RhythmGen no puede aceptar el pedido #{1}.', '❌ Извините, RhythmGen не может взять заказ #{1}.', '❌ Desculpe, o RhythmGen não pode aceitar o pedido #{1}.'],
+  [' Your {1}⭐ were refunded.', ' Se te devolvieron tus {1}⭐.', ' {1}⭐ возвращены.', ' Seus {1}⭐ foram devolvidos.'],
+  ['No orders yet. Send /order.', 'Aún no hay pedidos. Envía /order.', 'Заказов пока нет. Отправьте /order.', 'Ainda não há pedidos. Envie /order.'],
+  ['✅ delivered', '✅ entregado', '✅ доставлен', '✅ entregue'],
+  ['🎬 rendering now', '🎬 haciéndose ahora', '🎬 сейчас монтируется', '🎬 sendo feito agora'],
+  ['⚠️ problem, it is being checked', '⚠️ hubo un problema, se está revisando', '⚠️ проблема, её проверяют', '⚠️ houve um problema, está sendo verificado'],
+  ['🔎 RhythmGen is reviewing your media', '🔎 RhythmGen está revisando tus archivos', '🔎 RhythmGen проверяет ваши материалы', '🔎 O RhythmGen está revisando suas mídias'],
+  ['🔁 waiting for {1} replacement{s} from you', '🔁 esperando {1} reemplazo(s) de tu parte', '🔁 ждём от вас замену: {1}', '🔁 aguardando {1} substituição(ões) sua(s)'],
+  ['🎬 finished, final check', '🎬 terminado, revisión final', '🎬 готово, финальная проверка', '🎬 pronto, revisão final'],
+  ['💰 price {1}⭐, pay with the button I sent', '💰 precio {1}⭐, paga con el botón que te envié', '💰 цена {1}⭐, оплатите кнопкой, которую я прислал', '💰 preço {1}⭐, pague com o botão que eu enviei'],
+  ['💬 RhythmGen is looking at it and will send you a price', '💬 RhythmGen lo está revisando y te enviará un precio', '💬 RhythmGen смотрит заказ и пришлёт цену', '💬 O RhythmGen está analisando e vai te mandar um preço'],
+  ['🛠 being made by hand', '🛠 haciéndose a mano', '🛠 делается вручную', '🛠 sendo feito à mão'],
+  ['⏳ #{1} in the queue', '⏳ #{1} en la fila', '⏳ #{1} в очереди', '⏳ #{1} na fila'],
+  ['^Cancelled.$', 'Cancelado.', 'Отменено.', 'Cancelado.'],
+  // replacements, delivery
+  ['🔁 <b>{1}</b> of your photos/videos for order #{2} need replacing (shown below). Please send {3} new one{s}.', '🔁 Hay que reemplazar <b>{1}</b> de tus fotos/videos del pedido #{2} (abajo). Envía {3} nuevo(s), por favor.', '🔁 Нужно заменить <b>{1}</b> фото/видео в заказе #{2} (см. ниже). Пожалуйста, отправьте новые: {3}.', '🔁 <b>{1}</b> das suas fotos/vídeos do pedido #{2} precisam ser trocadas (abaixo). Envie {3} nova(s), por favor.'],
+  ['❌ please replace this one', '❌ reemplaza este, por favor', '❌ пожалуйста, замените этот файл', '❌ troque este, por favor'],
+  ['Please send {1} photo{s}/video{s} to replace the declined ones.', 'Envía {1} foto(s)/video(s) para reemplazar los rechazados.', 'Отправьте фото/видео для замены отклонённых: {1}.', 'Envie {1} foto(s)/vídeo(s) para trocar os recusados.'],
+  ['Got it 👍 {1} more to go.', 'Recibido 👍 Faltan {1}.', 'Получено 👍 Осталось: {1}.', 'Recebido 👍 Faltam {1}.'],
+  ['Thanks! RhythmGen will review the new ones.', '¡Gracias! RhythmGen revisará los nuevos.', 'Спасибо! RhythmGen проверит новые файлы.', 'Obrigado! O RhythmGen vai revisar os novos.'],
+  ['🎬 Your video is ready! (order #{1})', '🎬 ¡Tu video está listo! (pedido #{1})', '🎬 Ваше видео готово! (заказ #{1})', '🎬 Seu vídeo está pronto! (pedido #{1})'],
+  ['🎬 Your video (#{1}) is getting a final polish, it\'ll be here soon.', '🎬 Tu video (#{1}) está recibiendo un último retoque, llegará pronto.', '🎬 Ваше видео (#{1}) проходит финальную доработку и скоро будет здесь.', '🎬 Seu vídeo (#{1}) está recebendo um último retoque, logo chega aqui.'],
+  ['🎬 Making your video now (#{1})…', '🎬 Haciendo tu video ahora (#{1})…', '🎬 Делаю ваше видео (#{1})…', '🎬 Fazendo seu vídeo agora (#{1})…'],
+  ['⚠️ Something went wrong with #{1}. It has been reported and will be sorted out.', '⚠️ Algo salió mal con el #{1}. Ya se reportó y se va a resolver.', '⚠️ С заказом #{1} что-то пошло не так. Мы уже знаем и всё исправим.', '⚠️ Algo deu errado com o #{1}. Já foi reportado e será resolvido.'],
+  // custom edits
+  ['🎁 Good news: your custom edit #{1} is on the house! It\'s being made now and will arrive here.', '🎁 ¡Buenas noticias: tu edición personalizada #{1} va por cuenta de la casa! Ya se está haciendo y llegará aquí.', '🎁 Хорошие новости: индивидуальный монтаж #{1} — бесплатно! Его уже делают, он придёт сюда.', '🎁 Boa notícia: sua edição personalizada #{1} é por conta da casa! Já está sendo feita e vai chegar aqui.'],
+  ['💰 The price for your custom edit #{1}: <b>{2}⭐</b>. Pay below and they start working on it.', '💰 El precio de tu edición personalizada #{1}: <b>{2}⭐</b>. Paga abajo y se empieza a trabajar en ella.', '💰 Цена индивидуального монтажа #{1}: <b>{2}⭐</b>. Оплатите ниже, и работа начнётся.', '💰 O preço da sua edição personalizada #{1}: <b>{2}⭐</b>. Pague abaixo e o trabalho começa.'],
+  ['^Custom music video$', 'Video musical personalizado', 'Индивидуальное музыкальное видео', 'Videoclipe personalizado'],
+  ['Custom edit: ', 'Edición personalizada: ', 'Индивидуальный монтаж: ', 'Edição personalizada: '],
+  ['Custom edit #{1}', 'Edición personalizada #{1}', 'Индивидуальный монтаж #{1}', 'Edição personalizada #{1}'],
+  ['This price is no longer valid. Ask for a new one by writing in this chat.', 'Este precio ya no es válido. Pide uno nuevo escribiendo en este chat.', 'Эта цена больше не действует. Напишите в этот чат, чтобы получить новую.', 'Este preço não vale mais. Peça um novo escrevendo neste chat.'],
+  ['✅ Paid, thank you! Your custom edit #{1} is being made by hand. It will arrive here.', '✅ ¡Pagado, gracias! Tu edición personalizada #{1} se está haciendo a mano. Llegará aquí.', '✅ Оплачено, спасибо! Индивидуальный монтаж #{1} делается вручную и придёт сюда.', '✅ Pago, obrigado! Sua edição personalizada #{1} está sendo feita à mão. Vai chegar aqui.'],
+  ['Payment received, but I could not find the order. Write in this chat with this code: {1}', 'Pago recibido, pero no encontré el pedido. Escribe en este chat con este código: {1}', 'Оплата получена, но заказ не найден. Напишите в этот чат с этим кодом: {1}', 'Pagamento recebido, mas não encontrei o pedido. Escreva neste chat com este código: {1}'],
+  // credits
+  ['🎁 Claim daily credit', '🎁 Reclamar crédito diario', '🎁 Забрать кредит дня', '🎁 Pegar crédito diário'],
+  ['👥 Invite friends for more', '👥 Invita amigos para más', '👥 Пригласите друзей — получите больше', '👥 Convide amigos para ganhar mais'],
+  ['👥 Invite friends', '👥 Invitar amigos', '👥 Пригласить друзей', '👥 Convidar amigos'],
+  ['📤 Share', '📤 Compartir', '📤 Поделиться', '📤 Compartilhar'],
+  ['🎁 You have <b>{1}</b> credit{s} (1 credit = 1 second of a free video, from {2} s up: pick it when you choose the length).', '🎁 Tienes <b>{1}</b> crédito(s) (1 crédito = 1 segundo de video gratis, desde {2} s: elígelo al escoger la duración).', '🎁 У вас <b>{1}</b> кредит(ов) (1 кредит = 1 секунда бесплатного видео, от {2} с: выберите при выборе длины).', '🎁 Você tem <b>{1}</b> crédito(s) (1 crédito = 1 segundo de vídeo grátis, a partir de {2} s: escolha ao definir a duração).'],
+  ['👥 Friends invited: {1}', '👥 Amigos invitados: {1}', '👥 Приглашено друзей: {1}', '👥 Amigos convidados: {1}'],
+  ['⏳ You already claimed today\'s credit. Next one in {1} h {2} min. You have <b>{3}</b>.', '⏳ Ya reclamaste el crédito de hoy. El siguiente en {1} h {2} min. Tienes <b>{3}</b>.', '⏳ Сегодняшний кредит уже получен. Следующий через {1} ч {2} мин. У вас <b>{3}</b>.', '⏳ Você já pegou o crédito de hoje. O próximo em {1} h {2} min. Você tem <b>{3}</b>.'],
+  ['🎁 +{1} credit! You have <b>{2}</b> now ({3} = a free {4} s video). Come back tomorrow for another.', '🎁 ¡+{1} crédito! Ahora tienes <b>{2}</b> ({3} = un video gratis de {4} s). Vuelve mañana por otro.', '🎁 +{1} кредит! Теперь у вас <b>{2}</b> ({3} = бесплатное видео на {4} с). Возвращайтесь завтра за новым.', '🎁 +{1} crédito! Agora você tem <b>{2}</b> ({3} = um vídeo grátis de {4} s). Volte amanhã para pegar outro.'],
+  ['🎁 +{1} credit! You have <b>{2}</b> now. Come back tomorrow for another.', '🎁 ¡+{1} crédito! Ahora tienes <b>{2}</b>. Vuelve mañana por otro.', '🎁 +{1} кредит! Теперь у вас <b>{2}</b>. Возвращайтесь завтра за новым.', '🎁 +{1} crédito! Agora você tem <b>{2}</b>. Volte amanhã para pegar outro.'],
+  ['🎉 You can now use your credits for a free <b>{1}</b> video (/order), or keep saving for a longer one: {2} credits = {3}.', '🎉 Ya puedes usar tus créditos para un video gratis de <b>{1}</b> (/order), o seguir ahorrando para uno más largo: {2} créditos = {3}.', '🎉 Теперь кредитов хватает на бесплатное видео <b>{1}</b> (/order), или копите на более длинное: {2} кредитов = {3}.', '🎉 Agora você pode usar seus créditos num vídeo grátis de <b>{1}</b> (/order), ou continuar juntando para um mais longo: {2} créditos = {3}.'],
+  ['🎉 You can now use your credits for a free <b>{1}</b> video (/order).', '🎉 Ya puedes usar tus créditos para un video gratis de <b>{1}</b> (/order).', '🎉 Теперь кредитов хватает на бесплатное видео <b>{1}</b> (/order).', '🎉 Agora você pode usar seus créditos num vídeo grátis de <b>{1}</b> (/order).'],
+  ['Invite links are not ready yet, try again in a minute.', 'Los enlaces de invitación aún no están listos, intenta en un minuto.', 'Ссылки-приглашения ещё не готовы, попробуйте через минуту.', 'Os links de convite ainda não estão prontos, tente de novo em um minuto.'],
+  ['👥 Share your link. For every new person who starts the bot with it and buys their first video, you get <b>{1} credits</b>.', '👥 Comparte tu enlace. Por cada persona nueva que inicie el bot con él y compre su primer video, recibes <b>{1} créditos</b>.', '👥 Поделитесь ссылкой. За каждого нового человека, который запустит бота по ней и купит первое видео, вы получите <b>{1} кредитов</b>.', '👥 Compartilhe seu link. Para cada pessoa nova que iniciar o bot por ele e comprar o primeiro vídeo, você ganha <b>{1} créditos</b>.'],
+  ['Invited so far: {1} · your credits: {2}', 'Invitados hasta ahora: {1} · tus créditos: {2}', 'Приглашено: {1} · ваши кредиты: {2}', 'Convidados até agora: {1} · seus créditos: {2}'],
+  ['🎉 {1} bought their first video: +{2} credits for inviting them! You have <b>{3}</b> now (/credits).', '🎉 {1} compró su primer video: ¡+{2} créditos por invitarle! Ahora tienes <b>{3}</b> (/credits).', '🎉 {1} купил(а) первое видео: +{2} кредитов за приглашение! Теперь у вас <b>{3}</b> (/credits).', '🎉 {1} comprou o primeiro vídeo: +{2} créditos pelo convite! Agora você tem <b>{3}</b> (/credits).'],
+  ['👋 {1} joined with your link! You get <b>{2} credits</b> as soon as they buy their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>{2} créditos</b> en cuanto compre su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>{2} кредитов</b>, когда он(а) купит первое видео.', '👋 {1} entrou pelo seu link! Você ganha <b>{2} créditos</b> assim que comprar o primeiro vídeo.'],
+  ['🎁 RhythmGen gave you {1} credit{s}! You have <b>{2}</b> now.', '🎁 ¡RhythmGen te dio {1} crédito(s)! Ahora tienes <b>{2}</b>.', '🎁 RhythmGen подарил вам кредиты: {1}! Теперь у вас <b>{2}</b>.', '🎁 O RhythmGen te deu {1} crédito(s)! Agora você tem <b>{2}</b>.'],
+  // sharing
+  ['🎉 Like it? Want it featured in our showcase channel?', '🎉 ¿Te gustó? ¿Quieres que aparezca en nuestro canal de galería?', '🎉 Нравится? Хотите, чтобы видео попало в наш канал-витрину?', '🎉 Gostou? Quer que ele apareça no nosso canal de vitrine?'],
+  [' Featured edits get <b>{1} free credits</b>.', ' Las ediciones destacadas reciben <b>{1} créditos gratis</b>.', ' За попадание в витрину — <b>{1} бесплатных кредитов</b>.', ' Edições em destaque ganham <b>{1} créditos grátis</b>.'],
+  ['✅ Yes, show {1}', '✅ Sí, mostrar {1}', '✅ Да, указать {1}', '✅ Sim, mostrar {1}'],
+  ['my name', 'mi nombre', 'моё имя', 'meu nome'],
+  ['🕶 Yes, anonymously', '🕶 Sí, de forma anónima', '🕶 Да, анонимно', '🕶 Sim, anonimamente'],
+  ['No thanks', 'No, gracias', 'Нет, спасибо', 'Não, obrigado'],
+  ['🕶 Shared anonymously ✔️', '🕶 Compartido de forma anónima ✔️', '🕶 Отправлено анонимно ✔️', '🕶 Compartilhado anonimamente ✔️'],
+  ['✅ Shared with your name ✔️', '✅ Compartido con tu nombre ✔️', '✅ Отправлено с вашим именем ✔️', '✅ Compartilhado com seu nome ✔️'],
+  ['🌟 Your edit was featured in our showcase! +{1} credits (you have <b>{2}</b>).', '🌟 ¡Tu edición apareció en nuestra galería! +{1} créditos (tienes <b>{2}</b>).', '🌟 Ваше видео попало в витрину! +{1} кредитов (у вас <b>{2}</b>).', '🌟 Sua edição entrou na nossa vitrine! +{1} créditos (você tem <b>{2}</b>).'],
+  ['🌟 Your edit was featured in our showcase!', '🌟 ¡Tu edición apareció en nuestra galería!', '🌟 Ваше видео попало в витрину!', '🌟 Sua edição entrou na nossa vitrine!'],
+  // help
+  ['<b>Commands</b>', '<b>Comandos</b>', '<b>Команды</b>', '<b>Comandos</b>'],
+  ['/order: make a music video (song → photos/videos → style → format → length)', '/order: hacer un video musical (canción → fotos/videos → estilo → formato → duración)', '/order: сделать музыкальное видео (песня → фото/видео → стиль → формат → длина)', '/order: fazer um videoclipe (música → fotos/vídeos → estilo → formato → duração)'],
+  ['/custom: ask for a custom edit made by hand; you send notes and get a price', '/custom: pedir una edición personalizada hecha a mano; envías notas y recibes un precio', '/custom: заказать индивидуальный монтаж вручную; вы пишете пожелания и получаете цену', '/custom: pedir uma edição personalizada feita à mão; você manda observações e recebe um preço'],
+  ['/status: where your orders are', '/status: cómo van tus pedidos', '/status: где ваши заказы', '/status: andamento dos seus pedidos'],
+  ['/cancel: stop the order you are making right now', '/cancel: detener el pedido que estás haciendo', '/cancel: остановить текущий заказ', '/cancel: parar o pedido que você está fazendo'],
+  ['/daily: claim your free credit (once a day)', '/daily: reclamar tu crédito gratis (una vez al día)', '/daily: забрать бесплатный кредит (раз в день)', '/daily: pegar seu crédito grátis (uma vez por dia)'],
+  ['/invite: your invite link; +{1} credits for every new friend who buys a video', '/invite: tu enlace de invitación; +{1} créditos por cada amigo nuevo que compre un video', '/invite: ваша ссылка-приглашение; +{1} кредитов за каждого нового друга, купившего видео', '/invite: seu link de convite; +{1} créditos por cada amigo novo que comprar um vídeo'],
+  ['/credits: how many credits you have (1 credit = 1 s of a free video, from {1} s)', '/credits: cuántos créditos tienes (1 crédito = 1 s de video gratis, desde {1} s)', '/credits: сколько у вас кредитов (1 кредит = 1 с бесплатного видео, от {1} с)', '/credits: quantos créditos você tem (1 crédito = 1 s de vídeo grátis, a partir de {1} s)'],
+  ['/rules: what you can and can\'t send', '/rules: qué puedes y qué no puedes enviar', '/rules: что можно и нельзя отправлять', '/rules: o que você pode e não pode enviar'],
+  ['/language: change the language', '/language: cambiar el idioma', '/language: сменить язык', '/language: mudar o idioma'],
+  ['/help: this list', '/help: esta lista', '/help: этот список', '/help: esta lista'],
+  ['Anything else you write here goes to RhythmGen support.', 'Cualquier otra cosa que escribas aquí le llega al soporte de RhythmGen.', 'Всё остальное, что вы напишете здесь, попадёт в поддержку RhythmGen.', 'Qualquer outra coisa que você escrever aqui vai para o suporte do RhythmGen.'],
+  ['Send /order to make a video, or /help for everything I can do.', 'Envía /order para hacer un video, o /help para ver todo lo que puedo hacer.', 'Отправьте /order, чтобы сделать видео, или /help — всё, что я умею.', 'Envie /order para fazer um vídeo, ou /help para ver tudo o que eu faço.'],
+  // storage break
+  ['😴 The bot is taking a short break and will be back in about <b>{1}</b>. Anything you send during the break can\'t be saved, so please send it again then.', '😴 El bot está tomando un descanso corto y vuelve en unas <b>{1}</b>. Lo que envíes durante el descanso no se puede guardar, así que vuelve a enviarlo después.', '😴 Бот ненадолго на перерыве и вернётся примерно через <b>{1}</b>. Отправленное во время перерыва не сохранится, пришлите его потом ещё раз.', '😴 O bot está fazendo uma pausa curta e volta em cerca de <b>{1}</b>. O que você enviar durante a pausa não pode ser salvo, então envie de novo depois.'],
+  ['The bot is taking a short break. Please try again in about {1}.', 'El bot está tomando un descanso corto. Intenta de nuevo en unas {1}.', 'Бот ненадолго на перерыве. Попробуйте примерно через {1}.', 'O bot está fazendo uma pausa curta. Tente de novo em cerca de {1}.'],
+  ['😴 The bot is taking a short break, so your {1}⭐ were refunded. Please order again in about <b>{2}</b>.', '😴 El bot está tomando un descanso corto, así que se te devolvieron tus {1}⭐. Vuelve a pedir en unas <b>{2}</b>.', '😴 Бот ненадолго на перерыве, поэтому {1}⭐ возвращены. Закажите снова примерно через <b>{2}</b>.', '😴 O bot está fazendo uma pausa curta, então seus {1}⭐ foram devolvidos. Peça de novo em cerca de <b>{2}</b>.']
+];
+// compile: longest English first, so a whole sentence wins over a phrase inside it
+const I18N_RX = I18N.map(e => {
+  let src = e[0], anchored = false; if (src[0] === '^' && src.endsWith('$')) { anchored = true; src = src.slice(1, -1); }
+  const parts = src.split(/(\{\d\}|\{s\})/); let rx = '';
+  parts.forEach((p, i) => { if (p === '{s}') rx += 's?'; else if (/^\{\d\}$/.test(p)) rx += i === parts.length - 2 && parts[parts.length - 1] === '' ? '([^\\n]*)' : '([^\\n]*?)'; else rx += p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+  const short = !anchored && /^[A-Za-z]+$/.test(src);   // single words (button labels like "Normal") only match a whole button
+  const order = parts.filter(p => /^\{\d\}$/.test(p)).map(p => Number(p[1]));
+  return { len: src.length, re: new RegExp(anchored || short ? '^' + rx + '$' : rx, 'g'), exact: anchored || short, short, out: e.slice(1), order };
+}).sort((a, b) => b.len - a.len);
+function trText(s, lang, isButton) {
+  const ix = LANG_IX[lang]; if (!ix || !s || typeof s !== 'string') return s;
+  let pre = ''; if (isButton && s.startsWith('● ')) { pre = '● '; s = s.slice(2); }
+  for (const e of I18N_RX) {
+    if (e.short && !isButton) continue;
+    e.re.lastIndex = 0;
+    s = s.replace(e.re, (...m) => e.out[ix - 1].replace(/\{(\d)\}/g, (_, n) => { const k = e.order.indexOf(Number(n)); return k < 0 ? '' : m[1 + k]; }));
+  }
+  return pre + s;
+}
+const LANGC = new Map();   // user id → language, so a message doesn't need a storage read each time
+async function langOf(env, id) {
+  if (!(Number(id) > 0) || isOwner(env, id)) return 'en';
+  const c = LANGC.get(String(id)); if (c && Date.now() - c.at < 600000) return c.l;
+  let l = 'en'; try { const u = await getJ(env, 'user:' + id); l = (u && (u.lang || autoLang(u.lc))) || 'en'; } catch (e) {}
+  LANGC.set(String(id), { l, at: Date.now() }); return l;
+}
+async function noteLang(env, from) {   // remember the customer's Telegram language (unless they picked one with /language)
+  if (!from || isOwner(env, from.id)) return;
+  const auto = autoLang(from.language_code), c = LANGC.get(String(from.id));
+  if (c && (c.picked || c.l === auto)) return;
+  const u = await getJ(env, 'user:' + from.id);
+  if (!u) { LANGC.set(String(from.id), { l: auto, at: Date.now() }); return; }
+  if (u.lang) { LANGC.set(String(from.id), { l: u.lang, at: Date.now(), picked: true }); return; }
+  if (u.lc !== from.language_code && from.language_code) { u.lc = from.language_code; await putJ(env, 'user:' + u.id, u); }
+  LANGC.set(String(from.id), { l: auto, at: Date.now() });
+}
+const TR_METHODS = new Set(['sendMessage', 'sendPhoto', 'sendVideo', 'sendDocument', 'sendAnimation', 'editMessageText', 'editMessageCaption', 'editMessageReplyMarkup', 'sendInvoice', 'copyMessage', 'sendMediaGroup']);
+async function localize(env, method, body) {
+  if (!body || !TR_METHODS.has(method) || !(Number(body.chat_id) > 0)) return body;
+  const lang = await langOf(env, body.chat_id); if (lang === 'en') return body;
+  const b = Object.assign({}, body);
+  for (const k of ['text', 'caption', 'title', 'description']) if (typeof b[k] === 'string') b[k] = trText(b[k], lang);
+  if (Array.isArray(b.prices)) b.prices = b.prices.map(p => Object.assign({}, p, { label: trText(trText(p.label, lang, true), lang) }));
+  if (Array.isArray(b.media)) b.media = b.media.map(x => x && x.caption ? Object.assign({}, x, { caption: trText(x.caption, lang) }) : x);
+  if (b.reply_markup && b.reply_markup.inline_keyboard) b.reply_markup = { inline_keyboard: b.reply_markup.inline_keyboard.map(r => r.map(btn => Object.assign({}, btn, { text: trText(trText(btn.text, lang, true), lang) }))) };
+  return b;
+}
+function langKb() { const k = Object.keys(LANGS); return { inline_keyboard: [k.slice(0, 2), k.slice(2)].map(r => r.map(l => ({ text: LANGS[l], callback_data: 'lang:' + l }))) }; }
+const CMD_TR = {   // the command menu (/ button) in each language
+  es: ['Pedir un video musical', 'Edición personalizada, hecha a mano', 'Reclamar tu crédito diario gratis', 'Invita amigos, gana créditos', 'Mis créditos', 'Mis pedidos', 'Cancelar', 'Qué puedes enviar', 'Todos los comandos', 'Cambiar idioma'],
+  ru: ['Заказать музыкальное видео', 'Индивидуальный монтаж вручную', 'Забрать бесплатный кредит дня', 'Пригласить друзей, получить кредиты', 'Мои кредиты', 'Мои заказы', 'Отмена', 'Что можно отправлять', 'Все команды', 'Сменить язык'],
+  pt: ['Pedir um videoclipe', 'Edição personalizada, feita à mão', 'Pegar seu crédito diário grátis', 'Convide amigos, ganhe créditos', 'Meus créditos', 'Meus pedidos', 'Cancelar', 'O que você pode enviar', 'Todos os comandos', 'Mudar idioma']
+};
+const CMD_KEYS = ['order', 'custom', 'daily', 'invite', 'credits', 'status', 'cancel', 'rules', 'help', 'language'];
+const CMD_EN = ['Order a music video', 'Custom edit, made by hand', 'Claim your free daily credit', 'Invite friends, get credits', 'My credits', 'My orders', 'Cancel', 'What you can send', 'All commands', 'Change language'];
+const DESC_TR = {   // what people see before pressing Start, per language: [free line, main text, short line with free, short line]
+  es: ['🎁 ¡TU PRIMER VIDEO ES GRATIS!\n{1} s · hasta {2} fotos o videos · sin pagar nada\n\n', '🎬 Envía una canción y tus fotos o videos: los corto en un video musical sincronizado al ritmo.\n\n👇 Toca INICIAR para hacer el tuyo', '🎁 Primer video GRATIS · videos musicales al ritmo de tu canción', 'Videos musicales al ritmo de tu canción'],
+  ru: ['🎁 ПЕРВОЕ ВИДЕО — БЕСПЛАТНО!\n{1} с · до {2} фото или видео · без оплаты\n\n', '🎬 Отправьте песню и свои фото или видео — я смонтирую из них музыкальное видео в ритм.\n\n👇 Нажмите ЗАПУСТИТЬ, чтобы сделать своё', '🎁 Первое видео БЕСПЛАТНО · музыкальные видео в ритм вашей песни', 'Музыкальные видео в ритм вашей песни'],
+  pt: ['🎁 SEU PRIMEIRO VÍDEO É GRÁTIS!\n{1} s · até {2} fotos ou vídeos · sem pagar nada\n\n', '🎬 Envie uma música e suas fotos ou vídeos: eu corto tudo num videoclipe sincronizado com a batida.\n\n👇 Toque em INICIAR para fazer o seu', '🎁 Primeiro vídeo GRÁTIS · videoclipes no ritmo da sua música', 'Videoclipes no ritmo da sua música']
+};
+
 const TG = async (env, method, body) => {
+  body = await localize(env, method, body);   // customers get their language
   for (let k = 0; ; k++) {
     const r = await (await fetch(`https://api.telegram.org/bot${tok(env)}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
     const wait = r.error_code === 429 ? ((r.parameters && r.parameters.retry_after) || 1) : 0;   // Telegram's rate limit: wait and try once more
@@ -311,7 +601,7 @@ async function ownerCmd(env, cmd, args, o, where) {
 // ---- credits: daily claim, invites, balance ----
 async function userRec(env, from) {
   let u = await getJ(env, 'user:' + from.id);
-  if (!u) u = { id: from.id, credits: 0, joined: Date.now(), invites: 0, isNew: true };
+  if (!u) u = { id: from.id, credits: 0, joined: Date.now(), invites: 0, isNew: true, lc: from.language_code || '' };
   u.name = from.first_name || u.name || ''; u.username = from.username || u.username || '';
   return u;
 }
@@ -375,7 +665,7 @@ function helpText(env) {
   if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
   L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
   if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend who buys a video`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
-  L.push('/rules: what you can and can\'t send', '/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to RhythmGen support.');
+  L.push('/rules: what you can and can\'t send', '/language: change the language', '/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to RhythmGen support.');
   return L.join('\n');
 }
 const ADMIN = `<b>Your commands</b> (only you can use these)
@@ -605,6 +895,7 @@ async function onUpdate(env, u) {
     if ((cp.text || '').trim().split('@')[0] === '/id') { await say(env, env.OWNER_ID, `🆔 <b>${esc(cp.chat.title || 'Channel')}</b>: <code>${cp.chat.id}</code>\nPaste it into SHOWCASE_SFW or SHOWCASE_NSFW in Cloudflare.`); try { await TG(env, 'deleteMessage', { chat_id: cp.chat.id, message_id: cp.message_id }); } catch (e) {} }
     return;
   }
+  { const fr = (u.message && u.message.chat && u.message.chat.type === 'private' && u.message.from) || (u.callback_query && u.callback_query.from) || (u.pre_checkout_query && u.pre_checkout_query.from); if (fr) await noteLang(env, fr); }
   if (u.pre_checkout_query) { // Stars payment: confirm the order still exists and the amount is right
     const pq = u.pre_checkout_query, blocked = await env.ORDERS.get('block:' + pq.from.id);
     if (pq.invoice_payload.startsWith('c:')) {
@@ -637,6 +928,13 @@ async function onUpdate(env, u) {
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
+    if (q.data.startsWith('lang:') && LANGS[q.data.slice(5)]) {   // picked a language: save it and show the welcome again in it
+      const l = q.data.slice(5), uu = await userRec(env, q.from); uu.lang = l; await saveUser(env, uu); LANGC.set(String(q.from.id), { l, at: Date.now(), picked: true });
+      try { await TG(env, 'deleteMessage', { chat_id: q.message.chat.id, message_id: q.message.message_id }); } catch (e) {}
+      await say(env, q.message.chat.id, '✅ Language: English');
+      return onUpdate(env, { message: { message_id: 0, chat: { id: q.message.chat.id, type: 'private' }, from: q.from, text: '/start' } });
+    }
+    if (q.data === 'langs') return say(env, q.message.chat.id, '🌐 Choose your language:', { reply_markup: langKb() });
     if (q.data === 'agree:o' || q.data === 'agree:c') {
       const u = await userRec(env, q.from); u.agreed = Date.now(); await saveUser(env, u);
       try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Agreed', callback_data: 'noop' }]] } }); } catch (e) {}
@@ -761,11 +1059,12 @@ async function onUpdate(env, u) {
     if (freeNow) {
       const cap = `🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>\n\n${trialSecs(env)} seconds, up to ${trialClips(env)} photos or videos, no payment.\n\n👇 Tap the button to start`;
       const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]] } };
-      const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env), caption: cap, parse_mode: 'HTML' }, kb));
+      const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env, await langOf(env, from.id)), caption: cap, parse_mode: 'HTML' }, kb));
       if (!r || !r.ok) await say(env, chat, cap, kb);
     }
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
+  if (t === '/language' || t === '/idioma' || t === '/lang') return say(env, chat, '🌐 Choose your language:', { reply_markup: langKb() });
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
   if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
@@ -941,16 +1240,23 @@ async function checkout(env, d) {
 }
 
 // the free-video banner: free.jpg next to the Mini App on GitHub Pages, or PROMO_IMAGE to use another picture
-const promoImg = env => env.PROMO_IMAGE || String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/, '') + 'free.jpg';
+const promoImg = (env, lang) => env.PROMO_IMAGE || String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/, '') + (lang && lang !== 'en' ? 'free-' + lang + '.jpg' : 'free.jpg');
 // the text people see on the empty chat screen before they press Start ("What can this bot do?") and on the bot's profile; updated by itself when the trial or its length changes
-async function syncDesc(env) {
-  const free = trialOn(env);
-  const desc = (free ? `🎁 YOUR FIRST VIDEO IS FREE!\n${trialSecs(env)} s · up to ${trialClips(env)} photos or videos · no payment\n\n` : '') + '🎬 Send a song and your photos or videos: I cut them into a music video synced to the beat.\n\n👇 Press START to make yours';
-  const short = free ? `🎁 First video FREE · music videos cut to the beat of your song` : 'Music videos cut to the beat of your song';
-  const key = await sha(desc + '|' + short);
+async function syncDesc(env) {   // per language too: Telegram shows each person the version for their app language (others get English)
+  const free = trialOn(env), ts = trialSecs(env), tc = trialClips(env);
+  const sets = { en: [(free ? `🎁 YOUR FIRST VIDEO IS FREE!\n${ts} s · up to ${tc} photos or videos · no payment\n\n` : '') + '🎬 Send a song and your photos or videos: I cut them into a music video synced to the beat.\n\n👇 Press START to make yours', free ? '🎁 First video FREE · music videos cut to the beat of your song' : 'Music videos cut to the beat of your song'] };
+  for (const l of Object.keys(DESC_TR)) { const d = DESC_TR[l]; sets[l] = [(free ? d[0].replace('{1}', ts).replace('{2}', tc) : '') + d[1], free ? d[2] : d[3]]; }
+  const keep = k => !((k === 'custom' && !customOn(env)) || (['daily', 'invite', 'credits'].includes(k) && !creditsOn(env)));
+  const cmds = l => CMD_KEYS.map((k, i) => ({ command: k, description: (l === 'en' ? CMD_EN : CMD_TR[l])[i] })).filter(c => keep(c.command));
+  const key = await sha(JSON.stringify([sets, cmds('en'), cmds('es')]) + '|v2');
   if (await env.ORDERS.get('meta:desc') === key) return;
-  const a = await TG(env, 'setMyDescription', { description: desc.slice(0, 512) }), b = await TG(env, 'setMyShortDescription', { short_description: short.slice(0, 120) });
-  if (a && a.ok && b && b.ok) await env.ORDERS.put('meta:desc', key);
+  let ok = true;
+  for (const l of Object.keys(sets)) {
+    const lc = l === 'en' ? {} : { language_code: l };
+    const a = await TG(env, 'setMyDescription', Object.assign({ description: sets[l][0].slice(0, 512) }, lc)), b = await TG(env, 'setMyShortDescription', Object.assign({ short_description: sets[l][1].slice(0, 120) }, lc)), c = await TG(env, 'setMyCommands', Object.assign({ commands: cmds(l) }, lc));
+    ok = ok && !!(a && a.ok && b && b.ok && c && c.ok);
+  }
+  if (ok) await env.ORDERS.put('meta:desc', key);
 }
 
 const TERMS = `📋 <b>Before your first video</b>
@@ -971,6 +1277,7 @@ async function startOrder(env, chat, from, custom) {
 }
 
 async function sendFile(env, chat, blob, name, caption, markup, thread) {
+  if (Number(chat) > 0 && (caption || markup)) { const l0 = await localize(env, 'sendVideo', { chat_id: chat, caption, reply_markup: markup }); caption = l0.caption; markup = l0.reply_markup; }
   const send = async asVideo => {
     const fd = new FormData();
     fd.append('chat_id', String(chat)); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
@@ -1106,7 +1413,7 @@ async function handle(req, env) {
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       await env.ORDERS.delete('meta:desc'); await syncDesc(env);
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
-      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
+      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }, { command: 'language', description: 'Change language' }] });
       try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
