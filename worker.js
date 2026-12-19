@@ -1119,6 +1119,14 @@ async function handle(req, env) {
         return json(req, { ok: true, count: Object.keys(st).length });
       }
       if (path === '/api/styles/del') { const st = await myStyles(env); delete st[url.searchParams.get('name') || '']; await putJ(env, 'styles', st); return json(req, { ok: true }); }
+      if (path === '/api/sections' && req.method === 'POST') {   // hand-set calm/medium/hard sections for one order (or your edit); [] = automatic again
+        let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad sections.', 400); }
+        L = (Array.isArray(L) ? L : []).filter(x => x && isFinite(x.t) && ['quiet', 'mid', 'high'].includes(x.level)).slice(0, 300).map(x => ({ t: Math.max(0, Math.round(x.t * 1000) / 1000), level: x.level }));
+        const id = url.searchParams.get('order');
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); if (L.length) b.sections = L; else delete b.sections; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
+        if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+      }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
       if (path === '/api/cancel') {

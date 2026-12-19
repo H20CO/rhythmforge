@@ -274,6 +274,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 .stMineForm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #22222b; }
 .stMineForm .stEncRow { align-items: center; } .stMineForm .stEncRow > span { min-width: 54px; } .stMineForm select { flex: 1; background: #0f0f15; color: #e8e8ee; border: 1px solid #333; border-radius: 8px; padding: 6px; }
 .tgIn { width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px; border-radius: 10px; border: 1px solid #333; background: #0f0f15; color: #e8e8ee; font-size: 15px; }
+.tgSec { position: fixed; inset: 0; z-index: 70; background: #0b0b10; color: #e8e8ee; overflow: auto; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; display: flex; flex-direction: column; gap: 10px; }
+.secWave { width: 100%; height: 140px; background: #15151c; border-radius: 12px; touch-action: none; cursor: pointer; }
+.secCtl { display: flex; gap: 8px; flex-wrap: wrap; } .secCtl button { flex: 1; }
+.secKeys { display: flex; gap: 8px; } .secKey { flex: 1; padding: 14px 6px !important; font-size: 16px !important; font-weight: 700; background: #15151c !important; border: 2px solid; border-radius: 12px; }
 
 </style>
 </head>
@@ -10448,7 +10452,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     requestAnimationFrame(loop);
     if (typeof VideoEncoder === 'undefined') $('#exportNote').textContent = 'This browser cannot export video (no WebCodecs). Preview works; use current Chrome or Edge to render.';
   }
-  RF.app = { loadAudio: loadAudio, metaStore: function () { return meta; }, setLutText: function (txt, name) { if (!txt) { renderer.setLut(null); state.lutName = ''; state.lutText = ''; return; } renderer.setLut(media.parseCube(txt)); state.lutName = name || 'LUT'; state.lutText = txt; }, findMovement: findMovement, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
+  RF.app = { loadAudio: loadAudio, metaStore: function () { return meta; }, setLutText: function (txt, name) { if (!txt) { renderer.setLut(null); state.lutName = ''; state.lutText = ''; return; } renderer.setLut(media.parseCube(txt)); state.lutName = name || 'LUT'; state.lutText = txt; }, findMovement: findMovement, setSections: function (L) { state.aopts.sections = L && L.length ? L : []; state.aopts.manualOn = !!(L && L.length); applyAudioOpts(); }, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
     frame: function (t) { return previewFrame(t, false); } }; // exposed for DevTools and tests
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
@@ -10529,6 +10533,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var br = el('div', 'btnrow');
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
+    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections }); }; br.appendChild(sbm); }
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
     if (!mineBusy && b.redoJob && b.song && b.clips.length) {
@@ -10567,14 +10572,15 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return f;
   }
   function redoMine(b, newTake) {
-    var rj = b.redoJob, job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
+    var rj = b.redoJob, job = { sections: b.sections, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
     mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your redo is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
   }
   function startMine(b) {
+    var __secs = b.sections;
     var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
-    var job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
+    var job = { sections: __secs, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
     mineOpts.open = false; saveMineOpts(); mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10654,6 +10660,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var song = await fetchFile(o.song.file_id, 'song', 0), files = [];
     for (var i = 0; i < o.clips.length; i++) { setMsg('#' + o.id + ': downloading clip ' + (i + 1) + ' / ' + o.clips.length + '…'); files.push(await fetchFile(o.clips[i].file_id, o.clips[i].kind, i)); }
     setMsg('#' + o.id + ': reading the song…'); await A.loadAudio(song);
+    await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
+    if (A.setSections) A.setSections(o.sections && o.sections.length ? o.sections : []);   // your hand-set sections, if any
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
     await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 300000, 'the clips');
     if (!S.clips.some(function (c) { return c.analyzed; })) throw new Error('None of the clips could be opened.');
@@ -10776,6 +10784,84 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     row.appendChild(ok); row.appendChild(no); box.appendChild(row); box.appendChild(msg);
     sh.appendChild(box); document.body.appendChild(sh); setTimeout(function () { nm.focus(); }, 50);
   }
+  // ---- 🎚 Sections check: the song's waveform with its calm / medium / hard parts; redo them by ear with 1 2 3 ----
+  var LV = { quiet: ['Calm', '#3d7bff'], mid: ['Medium', '#f2c230'], high: ['Hard', '#ff4d5e'] };
+  async function openSections(o) {
+    var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
+    head.appendChild(el('b', '', '🎚 Sections · ' + (o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
+    head.appendChild(el('span', 'stSpace')); var xb = el('button', 'small', 'Close'); head.appendChild(xb); ov.appendChild(head);
+    var info = el('div', 'muted', ''), cv = document.createElement('canvas'), ctl = el('div', 'secCtl'), keys = el('div', 'secKeys'), foot = el('div', 'secCtl');
+    cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
+    (station || document.body).appendChild(ov);
+    var audio = null, url = null, list = null, undo = [], raf = 0, done = false, peaks = null;
+    function close(resume) { done = true; cancelAnimationFrame(raf); if (audio) { audio.pause(); } if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); if (resume !== false) auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
+    xb.onclick = function () { close(); };
+    // wait until nothing is rendering, then hold the queue
+    auto.paused = true;
+    if (auto.cur) { info.textContent = '⏳ Finishing the current render first (' + (auto.cur.mine ? 'My edit' : '#' + auto.cur.id) + ')…'; while (auto.cur && !done) await sleep(1000); if (done) return; }
+    info.textContent = 'Loading the song…';
+    try {
+      var file = await fetchFile(o.song.file_id, 'song', 0); await A.loadAudio(file);
+      await until(function () { return S.audio && S.audio.st && S.audio.buffer; }, 120000, 'the song');
+      if (o.sections && o.sections.length) A.setSections(o.sections);
+      url = URL.createObjectURL(file); audio = new Audio(url); audio.preload = 'auto';
+    } catch (e) { info.textContent = '⚠️ ' + e.message; return; }
+    var dur = S.audio.buffer.duration;
+    list = o.sections && o.sections.length ? o.sections.map(function (x) { return { t: x.t, level: x.level }; }) : null;   // null = automatic
+    function current() { return S.audio.st.sections.map(function (x) { return { t: x.t0, level: x.level }; }); }
+    function apply() { A.setSections(list || []); draw(); }
+    function makePeaks(W) {   // loudness (RMS) per column, scaled so quiet and loud parts look different even on loud masters
+      var ch = S.audio.buffer.getChannelData(0), n = ch.length, step = Math.max(1, Math.floor(n / W)), out = new Float32Array(W), mx = 0;
+      for (var i = 0; i < W; i++) { var sum = 0, c = 0, a = i * step, e = Math.min(n, a + step); for (var j = a; j < e; j += 16) { sum += ch[j] * ch[j]; c++; } out[i] = Math.sqrt(sum / Math.max(1, c)); if (out[i] > mx) mx = out[i]; }
+      for (i = 0; i < W; i++) out[i] = Math.pow(out[i] / (mx || 1), 1.6); return out;
+    }
+    function draw() {
+      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = makePeaks(W); }
+      if (!peaks) peaks = makePeaks(W);
+      var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      S.audio.st.sections.forEach(function (x) { var a = x.t0 / dur * W, b = x.t1 / dur * W; g.fillStyle = LV[x.level][1]; g.globalAlpha = 0.28; g.fillRect(a, 0, b - a, H); g.globalAlpha = 1; g.fillRect(a, H - 6, b - a, 6); });
+      g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, (H - 6) / 2 - h / 2, 1, h); }
+      g.fillStyle = '#fff'; (S.audio.st.drops || []).forEach(function (d) { var x = d / dur * W; g.fillRect(x - 1, 0, 2, 14); });
+      var px = (audio ? audio.currentTime : 0) / dur * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
+      var c = { quiet: 0, mid: 0, high: 0 }; S.audio.st.sections.forEach(function (x) { c[x.level] += x.t1 - x.t0; });
+      info.innerHTML = (list ? '✋ <b>Your sections</b>' : '🤖 <b>Automatic sections</b>') + ' · ' + fmtT(audio ? audio.currentTime : 0) + ' / ' + fmtT(dur) + '<br><span style="color:' + LV.quiet[1] + '">■ Calm ' + Math.round(c.quiet) + ' s</span> · <span style="color:' + LV.mid[1] + '">■ Medium ' + Math.round(c.mid) + ' s</span> · <span style="color:' + LV.high[1] + '">■ Hard ' + Math.round(c.high) + ' s</span> · ▮ drops ' + (S.audio.st.drops || []).length;
+    }
+    function tick() { if (done) return; draw(); raf = requestAnimationFrame(tick); }
+    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width; audio.currentTime = Math.max(0, Math.min(dur - 0.05, x * dur)); draw(); }
+    var dragging = false;
+    cv.addEventListener('pointerdown', function (e) { dragging = true; cv.setPointerCapture(e.pointerId); seekTo(e); });
+    cv.addEventListener('pointermove', function (e) { if (dragging) seekTo(e); });
+    cv.addEventListener('pointerup', function () { dragging = false; });
+    function mark(level) {
+      var t = audio.currentTime; undo.push(list ? list.slice() : null);
+      if (!list) list = current();
+      list = list.filter(function (x) { return Math.abs(x.t - t) > 0.75 && !(t < 0.75 && x.t < 0.75); });
+      list.push({ t: t < 0.75 ? 0 : t, level: level }); list.sort(function (a, b) { return a.t - b.t; });
+      if (list[0].t > 0) list[0].t = 0;
+      apply();
+    }
+    function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    btn(ctl, '⏪ 5 s', '', function () { audio.currentTime = Math.max(0, audio.currentTime - 5); });
+    btn(ctl, '5 s ⏩', '', function () { audio.currentTime = Math.min(dur - 0.05, audio.currentTime + 5); });
+    btn(ctl, '⏮', '', function () { audio.currentTime = 0; });
+    ['quiet', 'mid', 'high'].forEach(function (lv, i) { var b = btn(keys, (i + 1) + ' · ' + LV[lv][0], 'secKey', function () { mark(lv); }); b.style.borderColor = LV[lv][1]; b.style.color = LV[lv][1]; });
+    btn(foot, '🧹 Clear', '', function () { undo.push(list ? list.slice() : null); list = [{ t: 0, level: 'mid' }]; apply(); });
+    btn(foot, '↩ Undo', '', function () { if (!undo.length) return; list = undo.pop(); apply(); });
+    btn(foot, '🤖 Automatic', '', function () { undo.push(list ? list.slice() : null); list = null; apply(); });
+    var sv = btn(foot, '✅ Save', 'primary', function () {
+      sv.disabled = true; sv.textContent = 'Saving…';
+      api('/api/sections?order=' + encodeURIComponent(o.id), { method: 'POST', body: JSON.stringify(list || []) })
+        .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); })
+        .then(function () { if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+        .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
+    });
+    ov.appendChild(el('div', 'muted', 'Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
+    function onKey(e) { var k = e.key, c = e.code; if (k === '1' || c === 'Numpad1') mark('quiet'); else if (k === '2' || c === 'Numpad2') mark('mid'); else if (k === '3' || c === 'Numpad3') mark('high'); else if (e.key === ' ') { e.preventDefault(); pb.click(); } else if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    audio.onended = function () { pb.textContent = '▶ Play'; };
+    tick();
+  }
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   /**
    * Which part of the song to use: L seconds with the strongest drop in the middle, starting on a bar.
@@ -10842,6 +10928,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     haptic();
     while (auto.on) {
       try {
+        while (auto.paused && auto.on) await sleep(1000);
         if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
         var q = await (await api('/api/queue')).json(), L = q.orders || [];
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
@@ -10954,6 +11041,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var t = el('div', 'stTxt'); t.appendChild(el('div', '', (o.priority ? '⚡ ' : '') + (o.custom ? '✨ ' : '') + whoOf(o)));
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '')));
       r.appendChild(t);
+      if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);
