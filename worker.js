@@ -37,11 +37,17 @@
 // Binding (Worker → Settings → Bindings): KV namespace bound as ORDERS
 
 const tok = env => String(env.BOT_TOKEN || '').trim().replace(/^bot/i, '');   // copied tokens often carry a space or line break
+const NO_WAIT = new Set(['setMessageReaction', 'deleteMessage', 'editForumTopic', 'closeForumTopic', 'reopenForumTopic', 'answerCallbackQuery', 'editMessageReplyMarkup']);
+let REACT_PAUSE = 0;   // Telegram limits reactions: when it says "slow down", skip them for a minute
+async function react(env, chat, mid) {
+  if (Date.now() < REACT_PAUSE) return false;
+  try { const r = await TG(env, 'setMessageReaction', { chat_id: chat, message_id: mid, reaction: [{ type: 'emoji', emoji: '👍' }] }); if (r.error_code === 429) { REACT_PAUSE = Date.now() + Math.max(30, (r.parameters && r.parameters.retry_after) || 60) * 1000; return false; } return !!r.ok; } catch (e) { return false; }
+}
 const TG = async (env, method, body) => {
   for (let k = 0; ; k++) {
     const r = await (await fetch(`https://api.telegram.org/bot${tok(env)}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
     const wait = r.error_code === 429 ? ((r.parameters && r.parameters.retry_after) || 1) : 0;   // Telegram's rate limit: wait and try once more
-    if (!wait || k > 0 || wait > 15) return r;
+    if (!wait || k > 0 || wait > 15 || NO_WAIT.has(method)) return r;   // never hold up the queue for cosmetic calls
     await new Promise(res => setTimeout(res, wait * 1000));
   }
 };
@@ -101,6 +107,9 @@ function advKb(d) {
   rows.push([{ text: '✅ Done', callback_data: 'av:go' }]);
   return { inline_keyboard: rows };
 }
+async function myStyles(env) { return (await getJ(env, 'styles')) || {}; }
+async function allPresets(env) { const mine = Object.keys(await myStyles(env)); return presets(env).concat(mine.filter(n => !presets(env).includes(n))); }
+async function descOf(env, n) { if (DESC[n]) return DESC[n]; const m = (await myStyles(env))[n]; return m ? (m.d || 'a custom style') : ''; }
 const presets = env => { const L = String(env.PRESETS || '').split(',').map(x => x.trim()).filter(x => ALL_PRESETS.includes(x)); return L.length ? L : ALL_PRESETS; };
 const trialOn = env => per30(env) > 0 && String(env.FREE_TRIAL ?? '1') !== '0';
 const trialSecs = env => Math.max(5, Math.min(maxSecs(env), Number(env.TRIAL_SECONDS) || 30));
@@ -387,6 +396,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /station: private link to run RhythmForge Station in a browser (Telegram can stay closed)
 /station_off: switch that link off
 /storage: which storage the bot uses (D1 or KV)
+/styles: your own styles (made with ⭐ Save as bot style in the app), with delete buttons
 Station buttons: ▶ Start / ■ Stop, 🖥 PC 1080p (50 files) / 📱 Phone 720p (15 files), ✕ remove an order, 🧹 Clear all
 
 <b>Your own edits</b>
@@ -430,9 +440,15 @@ async function takeMine(env, m, where) {
   const name = x.f.file_name || x.f.title || (x.role === 'song' ? (x.video ? 'song.mp4' : 'song.mp3') : (x.kind === 'photo' ? 'photo.jpg' : 'clip.mp4'));
   let said = '';
   if (x.role === 'song') { const had = !!b.song; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
-  else { if (b.clips.length >= 100) { await TG(env, 'sendMessage', Object.assign({ text: '100 files is the most for one edit.' }, where)); return true; } b.clips.push({ file_id: x.f.file_id, kind: x.kind, name }); }
+  else {
+    const uid = x.f.file_unique_id;
+    if (b.clips.some(c => (uid && c.uid === uid) || c.file_id === x.f.file_id)) { b.dupes = (b.dupes || 0) + 1; await putJ(env, 'mine', b, 7 * 86400); await react(env, m.chat.id, m.message_id); return true; }   // already have it
+    if (b.clips.length >= 100) { await TG(env, 'sendMessage', Object.assign({ text: '100 files is the most for one edit.' }, where)); return true; }
+    b.clips.push({ file_id: x.f.file_id, uid, kind: x.kind, name });
+  }
   await putJ(env, 'mine', b, 7 * 86400);
-  try { await TG(env, 'setMessageReaction', { chat_id: m.chat.id, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
+  const liked = await react(env, m.chat.id, m.message_id);
+  if (!liked && x.role !== 'song' && b.clips.length % 10 === 0) said = (said ? said + '\n' : '') + `✅ ${b.clips.length} files saved so far (Telegram limits 👍 reactions, so I'm counting instead).`;
   if (x.role === 'song') said += b.clips.length ? '' : `\n\n<b>Step 2:</b> send your photos and videos (up to 20 MB each). Each one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, send /done.`;
   else if (fresh) said = `🎬 <b>New edit started.</b> Don't forget the song 🎵: send it too. Each file gets a 👍 when it's saved; when all have one, send /done.`;
   if (said) await TG(env, 'sendMessage', Object.assign({ text: said, parse_mode: 'HTML' }, where));
@@ -444,7 +460,7 @@ async function mineDone(env, where) {   // /done: check it's complete and say wh
   if (!b.song) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎵 Almost: you sent ${b.clips.length} file${b.clips.length === 1 ? '' : 's'}, but no song yet. Send the song, then /done again.` }, where));
   if (!b.clips.length) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '📸 Got the song, now send your photos/videos, then /done again.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length;
-  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}${b.dupes ? `\n(${b.dupes} file${b.dupes === 1 ? ' was' : 's were'} sent twice and kept once)` : ''}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
 }
 async function mineStatus(env, where) {
   const b = await getJ(env, 'mine');
@@ -604,6 +620,11 @@ async function onUpdate(env, u) {
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
+    if (q.data.startsWith('stdel:') && isOwner(env, q.from.id)) {
+      const st = await myStyles(env), n = Object.keys(st)[Number(q.data.slice(6))]; if (!n) return;
+      delete st[n]; await putJ(env, 'styles', st);
+      return TG(env, 'sendMessage', { chat_id: q.message.chat.id, text: `🗑 Deleted the style "${n}".` });
+    }
     if (q.data === 'mine:redo' && isOwner(env, q.from.id)) {
       const last = await getJ(env, 'mine:last'), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
       if (!last) return TG(env, 'sendMessage', Object.assign({ text: 'Nothing to redo: the last edit is kept for 7 days.' }, wh));
@@ -624,7 +645,7 @@ async function onUpdate(env, u) {
     if (q.data === 'invite' && creditsOn(env)) return showInvite(env, q.message.chat.id, q.from);
     const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
     if (q.data === 'done') return askPreset(env, cd);
-    if (q.data.startsWith('p:')) { const L = presets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
+    if (q.data.startsWith('p:')) { const L = await allPresets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
     if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLook(env, cd); }
     if (q.data.startsWith('lk:') && cd.step === 'look') { const k = q.data.slice(3); cd.look = LOOKS[k] ? k : ''; return askAdv(env, cd); }
     if (q.data.startsWith('av:') && cd.step === 'adv') {
@@ -766,6 +787,11 @@ async function onUpdate(env, u) {
     const mg = env._store === 'D1' ? JSON.parse((await env.ORDERS.get('meta:migrated')) || 'null') : null;
     return say(env, chat, env._store === 'D1' ? `💾 Storage: <b>D1</b> ✅ (100,000 saves and 5 million reads a day on the free plan).${mg ? `\nMoved from KV on ${new Date(mg.at).toISOString().slice(0, 10)}: ${mg.items} items.` : ''}` : `💾 Storage: <b>KV</b> (1,000 saves a day on the free plan). Connect a D1 database for 100× more room: in wrangler.jsonc add a d1_databases entry with binding "DB".`);
   }
+  if (t === '/styles' && isOwner(env, from.id)) {
+    const st = await myStyles(env), ks = Object.keys(st);
+    if (!ks.length) return say(env, chat, '⭐ No styles of your own yet. In RhythmForge, set things up how you like, then ✈ Orders → ⭐ Save as bot style.');
+    return say(env, chat, '⭐ <b>Your styles</b> (customers see them in the style list):\n\n' + ks.map(n => `<b>${esc(n)}</b>: ${esc(st[n].d || '')}`).join('\n'), { reply_markup: { inline_keyboard: ks.map((n, i) => [{ text: '🗑 Delete ' + n, callback_data: 'stdel:' + i }]) } });
+  }
   if (t === '/station' && isOwner(env, from.id)) {
     const link = await newStationLink(env);
     return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
@@ -843,10 +869,12 @@ async function onUpdate(env, u) {
     if (!f) return say(env, chat, 'Send photos or videos, then tap Done (or send /done).', { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ One file is over 20 MB and was skipped (bots can only download up to 20 MB). Send it as a regular video so Telegram compresses it.');
     if (d.clips.length >= limitFor(env, d)) return;
-    d.clips.push({ file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') });
+    if (d.clips.some(c => (f.file_unique_id && c.uid === f.file_unique_id) || c.file_id === f.file_id)) { await react(env, chat, m.message_id); return; }   // the same file again: keep one
+    d.clips.push({ file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') });
     await putJ(env, 'draft:' + chat, d, 86400);
     if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return askPreset(env, d); }
-    try { await TG(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
+    const liked = await react(env, chat, m.message_id);
+    if (!liked && d.clips.length > 1 && d.clips.length % 5 === 0) return say(env, chat, `✅ ${d.clips.length} saved so far. Send more, or tap Done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     if (d.clips.length === 1) return say(env, chat, `Saving your files… each one gets a 👍.\nSend more if you like (${limitFor(env, d)} max). When <b>every</b> file has a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     return;
   }
@@ -856,16 +884,16 @@ async function askPreset(env, d) {
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
   if (d.custom) { d.step = 'notes'; await putJ(env, 'draft:' + d.chat, d, 86400); return say(env, d.chat, `${d.clips.length} file${d.clips.length === 1 ? '' : 's'} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…`); }
   d.step = 'preset'; await putJ(env, 'draft:' + d.chat, d, 86400);
-  const L = presets(env), rows = [];
-  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: n, callback_data: 'p:' + (i + j) })));
+  const L = await allPresets(env), rows = [], ST = await myStyles(env);
+  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: (ST[n] ? '⭐ ' : '') + n, callback_data: 'p:' + (i + j) })));
   rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
-  const list = L.map(n => `<b>${esc(n)}</b>: ${esc(DESC[n] || '')}`).join('\n');
+  const list = L.map(n => `<b>${ST[n] ? '⭐ ' : ''}${esc(n)}</b>: ${esc(DESC[n] || (ST[n] && ST[n].d) || 'a custom style')}`).join('\n');
   return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you`, { reply_markup: { inline_keyboard: rows } });
 }
 
 async function askShape(env, d) {
   d.step = 'shape'; await putJ(env, 'draft:' + d.chat, d, 86400);
-  return say(env, d.chat, `Style: <b>${esc(d.preset)}</b> ✔️ (${esc(DESC[d.preset] || '')})\nWhich format?`, { reply_markup: { inline_keyboard: [Object.keys(SHAPES).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] } });
+  return say(env, d.chat, `Style: <b>${esc(d.preset)}</b> ✔️ (${esc(await descOf(env, d.preset))})\nWhich format?`, { reply_markup: { inline_keyboard: [Object.keys(SHAPES).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] } });
 }
 
 async function askLength(env, d) {
@@ -1056,7 +1084,7 @@ async function handle(req, env) {
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
-      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
+      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
       return text(req, (a.ok && b.ok && c.ok) ? '✅ Done. Open your bot in Telegram: the menu button opens RhythmForge.' : 'Something failed: ' + JSON.stringify({ webhook: a, menu: b, commands: c }));
@@ -1081,6 +1109,16 @@ async function handle(req, env) {
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine') });
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
+      if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
+      if (path === '/api/styles/save' && req.method === 'POST') {
+        const name = (url.searchParams.get('name') || '').replace(/[<>]/g, '').trim().slice(0, 40), desc = (url.searchParams.get('desc') || '').replace(/[<>]/g, '').trim().slice(0, 140);
+        if (!name) return text(req, 'A name is needed.', 400);
+        if (presets(env).includes(name) || ALL_PRESETS.includes(name)) return text(req, 'That name is taken by a built-in style.', 400);
+        let settings; try { settings = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad settings.', 400); }
+        const st = await myStyles(env); st[name] = { s: settings, d: desc, at: Date.now() }; await putJ(env, 'styles', st);
+        return json(req, { ok: true, count: Object.keys(st).length });
+      }
+      if (path === '/api/styles/del') { const st = await myStyles(env); delete st[url.searchParams.get('name') || '']; await putJ(env, 'styles', st); return json(req, { ok: true }); }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
       if (path === '/api/cancel') {

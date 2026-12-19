@@ -273,6 +273,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 .stEncRow { display: flex; gap: 8px; } .stEncRow button { flex: 1; }
 .stMineForm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #22222b; }
 .stMineForm .stEncRow { align-items: center; } .stMineForm .stEncRow > span { min-width: 54px; } .stMineForm select { flex: 1; background: #0f0f15; color: #e8e8ee; border: 1px solid #333; border-radius: 8px; padding: 6px; }
+.tgIn { width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px; border-radius: 10px; border: 1px solid #333; background: #0f0f15; color: #e8e8ee; font-size: 15px; }
 
 </style>
 </head>
@@ -10496,6 +10497,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (!state.owner) { panel.appendChild(el('p', 'muted', 'Orders show here for the bot owner. You can still edit, and exports are sent to you in the chat.')); return; }
     var bar = el('div', 'btnrow'); var rf = el('button', 'small', 'Refresh'); rf.onclick = refresh; bar.appendChild(rf);
     var go = el('button', 'small ' + (auto.on ? '' : 'primary'), auto.on ? '■ Stop auto-render' : '▶ Auto-render queue'); go.onclick = function () { if (auto.on) stopAuto(); else startAuto(); render(); }; bar.appendChild(go);
+    var ss = el('button', 'small', '⭐ Save as bot style'); ss.onclick = saveStyleSheet; bar.appendChild(ss);
     var sv = el('button', 'small', '🖥 Station view'); sv.onclick = function () { panel.classList.add('hidden'); openStation(); }; bar.appendChild(sv);
     panel.appendChild(bar);
     if (auto.on) panel.appendChild(el('div', 'tgActive', auto.msg || 'Running…'));
@@ -10600,6 +10602,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function refresh() {
     return api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
       state.owner = me.owner; if (me.bot) state.bot = me.bot; if (!me.owner) { render(); return; }
+      loadStyles();
       return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { state.orders = d.orders || []; state.mine = d.mine || null; render(); });
     }).catch(function (e) { render(); panel.appendChild(el('p', 'err', e.message)); });
   }
@@ -10658,6 +10661,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var bad = S.clips.filter(function (c) { return c.failed; });
     if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened on this device (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
     S.settings.fx.lut = { on: false, amt: 1, name: '' }; if (A.setLutText) A.setLutText(null);
+    if (o.preset && !(window.RF.presets.builtin || {})[o.preset]) await loadStyles();
     var sel = document.getElementById('presetSel'); if (o.preset && sel) { sel.value = o.preset; sel.dispatchEvent(new Event('change')); }
     var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; S.settings.comp.fps = 30;
     if (o.seed) S.settings.seed = o.seed;
@@ -10696,12 +10700,16 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   // ---- House settings: on every automatic edit, on top of the chosen style ----
   var HOUSE_SCROLL = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Building Intensity', 'Drop Riser', 'Flow', 'Rapid Fire'];
   function applyHouse(T, o) {
+    var custom = !!(state.styles && state.styles[o.preset]);
+    if (!custom) {
     T.select.colorGroup = 0.7; T.select.screenMatch = 0.7;                       // group similar colours, match colours on screen
     T.fx.cine.beat = 0.4; T.fx.vignette = 0.2; T.fx.tilt = 0.2;                  // bars on the beat, vignette, 3D tilt
     T.fx.follow = 0;                                                              // never move the frame with the clip's own movement
     T.timing.rampSlow = 0.25; T.timing.velFast = 4; T.timing.velKick = 1;        // slow 25% / fast 400%, kick = the whole beat
     T.fx.riser = Object.assign({ beats: 8 }, T.fx.riser || {}, { on: true, amt: 2, curve: 2.8 });   // riser before every drop: 200% boost, curve 2.8
     if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: true, rapidRate: 4 });   // scroll parts; every 2nd one is rapid cuts
+    }
+    T.fx.follow = 0;
     var a = o.adv || {};
     if (a.fx === 'subtle') T.fx.intensity = (T.fx.intensity || 1) * 0.65; else if (a.fx === 'extreme') T.fx.intensity = (T.fx.intensity || 1) * 1.35;
     if (a.pace === 'calm') Object.assign(T.timing, { density: 'adaptive', quietBeats: 16, midBeats: 8, highBeats: 4, burst: 0.1 });
@@ -10730,6 +10738,44 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return (cubeCache[key] = out.join('\n'));
   }
   window.RF.tgLookCube = lookCube;
+  // ---- ⭐ your own styles: saved from the editor's current settings, used by the bot like the built-in ones ----
+  var KEEP_OUT = ['seed', 'comp', 'cast', 'manual', 'holds', 'rapid', 'strips', 'intro', 'scroll', 'barMarks', 'direct', 'story'];
+  function styleFromSettings() {
+    var c = JSON.parse(JSON.stringify(window.RF.app.state.settings));
+    KEEP_OUT.forEach(function (k) { delete c[k]; });
+    if (c.text) c.text.lines = ''; if (c.fx && c.fx.lut) c.fx.lut = { on: false, amt: 1, name: '' };
+    return c;
+  }
+  function registerStyles(st) {
+    state.styles = st || {};
+    var B = window.RF.presets.builtin, sel = document.getElementById('presetSel');
+    Object.keys(state.styles).forEach(function (n) {
+      B[n] = { settings: state.styles[n].s, about: state.styles[n].d || 'Your style' };
+      if (sel && ![].some.call(sel.options, function (op) { return op.value === n; })) { var op = document.createElement('option'); op.value = n; op.textContent = '⭐ ' + n; sel.appendChild(op); }
+    });
+  }
+  function loadStyles() { return api('/api/styles').then(function (r) { return r.json(); }).then(function (d) { registerStyles(d.styles); }).catch(function () {}); }
+  function saveStyleSheet() {
+    var sh = el('div', 'tgSheet'), box = el('div', 'tgBox');
+    box.appendChild(el('b', '', '⭐ Save as bot style'));
+    box.appendChild(el('div', 'muted', 'Saves all the current settings (effects, cuts, timing, colour, panels…) as a style customers can pick. Not saved: the song, clips, size, marked cuts and text lines.'));
+    var nm = document.createElement('input'); nm.placeholder = 'Name (e.g. Velvet Drop)'; nm.maxLength = 40; nm.className = 'tgIn';
+    var ds = document.createElement('input'); ds.placeholder = 'Short description customers see'; ds.maxLength = 140; ds.className = 'tgIn';
+    box.appendChild(nm); box.appendChild(ds);
+    var msg = el('div', 'muted', ''), row = el('div', 'btnrow');
+    var ok = el('button', 'primary', 'Save'), no = el('button', '', 'Cancel');
+    ok.onclick = function () {
+      var name = nm.value.trim(); if (!name) { msg.textContent = 'Give it a name.'; return; }
+      ok.disabled = true; msg.textContent = 'Saving…';
+      api('/api/styles/save?name=' + encodeURIComponent(name) + '&desc=' + encodeURIComponent(ds.value.trim()), { method: 'POST', body: JSON.stringify(styleFromSettings()) })
+        .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); return r.json(); })
+        .then(function () { return loadStyles(); }).then(function () { sh.remove(); note('⭐ Saved "' + name + '". Customers can pick it now; /styles in the bot lists or deletes your styles.'); haptic(); })
+        .catch(function (e) { ok.disabled = false; msg.textContent = e.message; });
+    };
+    no.onclick = function () { sh.remove(); };
+    row.appendChild(ok); row.appendChild(no); box.appendChild(row); box.appendChild(msg);
+    sh.appendChild(box); document.body.appendChild(sh); setTimeout(function () { nm.focus(); }, 50);
+  }
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   /**
    * Which part of the song to use: L seconds with the strongest drop in the middle, starting on a bar.
@@ -10969,6 +11015,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
     if (me.bot) state.bot = me.bot;
     if (!me.owner) return;
+    loadStyles();
     setTimeout(wipeOrder, 2500);
     var saved = null; try { saved = localStorage.getItem('rfStation'); } catch (e) {}
     var desktop = /tdesktop|macos|weba|webk|web|unigram/.test(TG.platform || '');
