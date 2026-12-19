@@ -15,6 +15,7 @@
 //   PRIORITY_STARS        extra Stars to skip the line (0 = no such option)
 //   FREE_TRIAL            1 (default) = once you charge (PRICE_STARS > 0), each new customer's first video is free; 0 = off
 //   TRIAL_SECONDS         length of the free trial video (default 30)
+//   PROMO_IMAGE           optional: link to the "first video is free" picture (default: free.jpg next to the Mini App)
 //   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
 //   LOOKS                 1 (default) = customers can pick a colour look (LUT); 0 = off
 //   ADVANCED              1 (default) = customers can open ⚙️ Advanced (effects / cutting pace / speed ramps); 0 = off
@@ -755,7 +756,15 @@ async function onUpdate(env, u) {
     const su = await onStart(env, from, t.split(' ')[1] || '');
     const extra = isOwner(env, from.id) ? '\n\n<b>You are the owner.</b> Menu button → RhythmForge → ✈ Orders → ▶ Auto-render queue. /orders lists the queue, /clearqueue removes unfinished orders, /station gives you a link to render from a computer without Telegram.' : '';
     const onl = await stationOn(env);
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${trialOn(env) && !su.trialUsed ? `\n\n🎁 <b>Your first video is free</b> (${trialSecs(env)} s, up to ${trialClips(env)} photos/videos). Tap Make my video to try it.` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)) } });
+    const freeNow = trialOn(env) && !su.trialUsed && !isOwner(env, from.id);
+    await syncDesc(env);
+    if (freeNow) {
+      const cap = `🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>\n\n${trialSecs(env)} seconds, up to ${trialClips(env)} photos or videos, no payment.\n\n👇 Tap the button to start`;
+      const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]] } };
+      const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env), caption: cap, parse_mode: 'HTML' }, kb));
+      if (!r || !r.ok) await say(env, chat, cap, kb);
+    }
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)) } });
   }
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
@@ -931,6 +940,19 @@ async function checkout(env, d) {
   return TG(env, 'sendInvoice', { chat_id: d.chat, title: 'Music video', description: `${d.priority ? '⚡ ' : ''}${d.seconds || ''} s, ${d.preset}, ${SHAPES[d.shape || 'v'][0]}: "${d.song.name}" with ${d.clips.length} clips`.slice(0, 255), payload: d.id, currency: 'XTR', prices: [{ label: `Music video, ${d.seconds} s${d.priority ? ', skip the line' : ''}`, amount: price }] });
 }
 
+// the free-video banner: free.jpg next to the Mini App on GitHub Pages, or PROMO_IMAGE to use another picture
+const promoImg = env => env.PROMO_IMAGE || String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/, '') + 'free.jpg';
+// the text people see on the empty chat screen before they press Start ("What can this bot do?") and on the bot's profile; updated by itself when the trial or its length changes
+async function syncDesc(env) {
+  const free = trialOn(env);
+  const desc = (free ? `🎁 YOUR FIRST VIDEO IS FREE!\n${trialSecs(env)} s · up to ${trialClips(env)} photos or videos · no payment\n\n` : '') + '🎬 Send a song and your photos or videos: I cut them into a music video synced to the beat.\n\n👇 Press START to make yours';
+  const short = free ? `🎁 First video FREE · music videos cut to the beat of your song` : 'Music videos cut to the beat of your song';
+  const key = await sha(desc + '|' + short);
+  if (await env.ORDERS.get('meta:desc') === key) return;
+  const a = await TG(env, 'setMyDescription', { description: desc.slice(0, 512) }), b = await TG(env, 'setMyShortDescription', { short_description: short.slice(0, 120) });
+  if (a && a.ok && b && b.ok) await env.ORDERS.put('meta:desc', key);
+}
+
 const TERMS = `📋 <b>Before your first video</b>
 
 By continuing you confirm that:
@@ -1082,6 +1104,7 @@ async function handle(req, env) {
       const sec = [...new Uint8Array(secret)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
       const app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(url.origin);
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
+      await env.ORDERS.delete('meta:desc'); await syncDesc(env);
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }] });
       try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
