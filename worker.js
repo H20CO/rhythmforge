@@ -16,6 +16,10 @@
 //   FREE_TRIAL            1 (default) = once you charge (PRICE_STARS > 0), each new customer's first video is free; 0 = off
 //   TRIAL_SECONDS         length of the free trial video (default 30)
 //   PROMO_IMAGE           optional: link to the "first video is free" picture (default: free.jpg next to the Mini App)
+//   INVITE_TRIAL_BONUS    extra free-trial seconds for someone who joins with a friend's link (default 15; 0 = off)
+//   INVITE_FRIEND_CREDITS credits for them instead when there is no free trial (default 5)
+//   INVITE_MILESTONES     bonus credits at invite counts, e.g. 3:8,10:25,25:60 (default); off = none
+//   STREAK_BONUS          bonus credits for claiming /daily 7 days in a row (default 3; 0 = no streaks); STREAK_DAYS changes the 7
 //   INVITE_PAID           1 = invite credits only after the friend pays for a video with Stars (default: their first video of any kind)
 //   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
 //   LOOKS                 1 (default) = customers can pick a colour look (LUT); 0 = off
@@ -210,6 +214,16 @@ const I18N = [
   ['👋 {1} joined with your link! You get <b>{2} credits</b> as soon as they get their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>{2} créditos</b> en cuanto reciba su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>{2} кредитов</b>, когда он(а) получит первое видео.', '👋 {1} entrou pelo seu link! Você ganha <b>{2} créditos</b> assim que receber o primeiro vídeo.'],
   ['🎉 {1} got their first video: +{2} credits for inviting them! You have <b>{3}</b> now (/credits).', '🎉 {1} recibió su primer video: ¡+{2} créditos por invitarle! Ahora tienes <b>{3}</b> (/credits).', '🎉 {1} получил(а) первое видео: +{2} кредитов за приглашение! Теперь у вас <b>{3}</b> (/credits).', '🎉 {1} recebeu o primeiro vídeo: +{2} créditos pelo convite! Agora você tem <b>{3}</b> (/credits).'],
   ['/invite: your invite link; +{1} credits for every new friend who gets a video', '/invite: tu enlace de invitación; +{1} créditos por cada amigo nuevo que reciba un video', '/invite: ваша ссылка-приглашение; +{1} кредитов за каждого нового друга, получившего видео', '/invite: seu link de convite; +{1} créditos por cada amigo novo que receber um vídeo'],
+  ["{1} seconds (+{2} s from your friend's link 🎁), up to {3} photos or videos, no payment.", '{1} segundos (+{2} s por el enlace de tu amigo 🎁), hasta {3} fotos o videos, sin pagar nada.', '{1} секунд (+{2} с за ссылку друга 🎁), до {3} фото или видео, без оплаты.', '{1} segundos (+{2} s pelo link do seu amigo 🎁), até {3} fotos ou vídeos, sem pagar nada.'],
+  ["🎁 You joined with a friend's link: <b>{1} credits</b> to start!", '🎁 Entraste con el enlace de un amigo: ¡<b>{1} créditos</b> para empezar!', '🎁 Вы пришли по ссылке друга: <b>{1} кредитов</b> для старта!', '🎁 Você entrou pelo link de um amigo: <b>{1} créditos</b> para começar!'],
+  ['👥 Invites: {1}/{2} {3} · {4} more for <b>+{5} bonus credits</b>', '👥 Invitaciones: {1}/{2} {3} · faltan {4} para <b>+{5} créditos extra</b>', '👥 Приглашения: {1}/{2} {3} · ещё {4} — и <b>+{5} бонусных кредитов</b>', '👥 Convites: {1}/{2} {3} · faltam {4} para <b>+{5} créditos bônus</b>'],
+  ['👥 Invites: {1} 🏆 all bonuses unlocked', '👥 Invitaciones: {1} 🏆 todos los bonos desbloqueados', '👥 Приглашения: {1} 🏆 все бонусы открыты', '👥 Convites: {1} 🏆 todos os bônus desbloqueados'],
+  ['🏆 {1} friends invited: <b>+{2} bonus credits</b>! You have <b>{3}</b> now.', '🏆 {1} amigos invitados: ¡<b>+{2} créditos extra</b>! Ahora tienes <b>{3}</b>.', '🏆 Приглашено друзей: {1}! <b>+{2} бонусных кредитов</b>. Теперь у вас <b>{3}</b>.', '🏆 {1} amigos convidados: <b>+{2} créditos bônus</b>! Agora você tem <b>{3}</b>.'],
+  ['🔗 Share it! Friends who start the bot with your link get a bonus, and you get credits:', '🔗 ¡Compártelo! Tus amigos que entren con tu enlace reciben un bono, y tú ganas créditos:', '🔗 Поделитесь! Друзья, которые запустят бота по вашей ссылке, получат бонус, а вы — кредиты:', '🔗 Compartilhe! Amigos que entrarem pelo seu link ganham um bônus, e você ganha créditos:'],
+  ['🔥 Streak: 0/{1} · claim {2} days in a row for <b>+{3} bonus credits</b>', '🔥 Racha: 0/{1} · reclama {2} días seguidos para <b>+{3} créditos extra</b>', '🔥 Серия: 0/{1} · забирайте {2} дней подряд — и <b>+{3} бонусных кредитов</b>', '🔥 Sequência: 0/{1} · pegue {2} dias seguidos para <b>+{3} créditos bônus</b>'],
+  ['🔥 Streak: {1}/{2} {3} · {4} more day{s} for <b>+{5} bonus credits</b>', '🔥 Racha: {1}/{2} {3} · faltan {4} día(s) para <b>+{5} créditos extra</b>', '🔥 Серия: {1}/{2} {3} · ещё дней: {4} — и <b>+{5} бонусных кредитов</b>', '🔥 Sequência: {1}/{2} {3} · faltam {4} dia(s) para <b>+{5} créditos bônus</b>'],
+  ['🔥 {1} days in a row: <b>+{2} bonus credits</b>! You have <b>{3}</b> now. A new streak starts tomorrow.', '🔥 ¡{1} días seguidos: <b>+{2} créditos extra</b>! Ahora tienes <b>{3}</b>. Mañana empieza una racha nueva.', '🔥 {1} дней подряд: <b>+{2} бонусных кредитов</b>! Теперь у вас <b>{3}</b>. Завтра начнётся новая серия.', '🔥 {1} dias seguidos: <b>+{2} créditos bônus</b>! Agora você tem <b>{3}</b>. Uma nova sequência começa amanhã.'],
+  ['📤 Send to a friend', '📤 Enviar a un amigo', '📤 Отправить другу', '📤 Enviar para um amigo'],
   ['^Cancelled.$', 'Cancelado.', 'Отменено.', 'Cancelado.'],
   ['⬇️ <b>Your video in full HD quality</b>', '⬇️ <b>Tu video en calidad HD completa</b>', '⬇️ <b>Ваше видео в полном HD-качестве</b>', '⬇️ <b>Seu vídeo em qualidade HD completa</b>'],
   ['The video above was compressed to fit Telegram. Here is the sharp version to watch or save:', 'El video de arriba se comprimió para caber en Telegram. Aquí está la versión nítida para ver o guardar:', 'Видео выше сжато, чтобы поместиться в Telegram. Вот чёткая версия — смотрите или сохраняйте:', 'O vídeo acima foi comprimido para caber no Telegram. Aqui está a versão nítida para assistir ou salvar:'],
@@ -430,6 +444,25 @@ const customMax = env => Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 5
 const totalFor = (env, d) => d.custom ? (d.quote || 0) : d.free ? 0 : priceFor(env, d.seconds) + (d.priority ? prio(env) : 0);
 const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
+// invite extras: the friend's free video is longer (or they get credits when there is no free trial), and inviters get
+// bonus credits at milestones. Defaults: +15 s trial (INVITE_TRIAL_BONUS), 5 credits if no trial (INVITE_FRIEND_CREDITS),
+// milestones 3 invites +8, 10 invites +25, 25 invites +60 (INVITE_MILESTONES = "3:8,10:25,25:60"; "off" to disable)
+const inviteTrialBonus = env => Math.max(0, Math.round(Number(env.INVITE_TRIAL_BONUS ?? 15)));
+const inviteFriendCredits = env => Math.max(0, Math.round(Number(env.INVITE_FRIEND_CREDITS ?? 5)));
+const trialFor = (env, u) => Math.min(maxSecs(env), trialSecs(env) + (u && u.invitedBy ? inviteTrialBonus(env) : 0));
+function miles(env) { const v = String(env.INVITE_MILESTONES ?? '3:8,10:25,25:60').trim(); if (!v || v === 'off' || v === '0') return []; return v.split(',').map(x => x.split(':').map(Number)).filter(x => x[0] > 0 && x[1] > 0).sort((a, b) => a[0] - b[0]); }
+function inviteProgress(env, u) {   // "👥 Invites: 2/3 ▰▰▱ · 1 more for +8 bonus credits"
+  const n = (u && u.invites) || 0, M = miles(env); if (!M.length || !creditsOn(env) || !crInvite(env)) return '';
+  const next = M.find(m => m[0] > n);
+  if (!next) return `👥 Invites: ${n} 🏆 all bonuses unlocked`;
+  const prev = (M.filter(m => m[0] <= n).pop() || [0])[0], span = next[0] - prev, done = n - prev, bar = '▰'.repeat(done) + '▱'.repeat(Math.max(0, span - done));
+  return `👥 Invites: ${n}/${next[0]} ${span <= 12 ? bar : ''} · ${next[0] - n} more for <b>+${next[1]} bonus credits</b>`;
+}
+function milestoneBonus(env, r) {   // after r.invites went up by one: a milestone reached? adds the bonus, returns the line to show
+  const m = miles(env).find(x => x[0] === (r.invites || 0)); if (!m) return '';
+  r.credits = (r.credits || 0) + m[1]; bump(r, 'mile', m[1]);
+  return `\n🏆 ${m[0]} friends invited: <b>+${m[1]} bonus credits</b>! You have <b>${r.credits}</b> now.`;
+}
 const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
@@ -629,6 +662,18 @@ async function hdList(env, k, id, add) { const L = (await getJ(env, k)) || [], i
 async function askHd(env, o) {
   return sayO(env, o, `📉 <b>#${o.id}</b>: ${o.seconds || ''} s had to be squeezed to ${(o.hdMbps || 0).toFixed(1)} Mbps to fit Telegram, so it looks softer. The Station also made a <b>full-quality copy</b> (${Math.round(o.hdMb)} MB).\n\nUpload it and send the customer an HD download link? The link shows nothing about you and is deleted after 7 days.`, { reply_markup: { inline_keyboard: [[{ text: '⬆️ Send HD link', callback_data: 'hd:y:' + o.id }, { text: '✖️ No', callback_data: 'hd:n:' + o.id }]] } });
 }
+const SHARE_TXT = { en: 'Get a music video cut to the beat of your song 🎬', es: 'Consigue un video musical cortado al ritmo de tu canción 🎬', ru: 'Музыкальное видео в ритм твоей песни 🎬', pt: 'Ganhe um videoclipe cortado no ritmo da sua música 🎬' };
+async function shareKb(env, o) {   // "📤 Send to a friend": Telegram's share screen with the customer's own invite link
+  if (!(creditsOn(env) && crInvite(env) && o.user && o.user.id && !isOwner(env, o.user.id))) return null;
+  const bn = await botName(env); if (!bn) return null;
+  const link = `https://t.me/${bn}?start=r${o.user.id}`, txt = SHARE_TXT[await langOf(env, o.user.id)] || SHARE_TXT.en;
+  return { inline_keyboard: [[{ text: '📤 Send to a friend', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(txt)}` }]] };
+}
+async function readyCap(env, o) {   // the delivery caption; with credits on, the customer's invite link rides along when they forward the video
+  let c = `🎬 Your video is ready! (order #${o.id})`;
+  if (creditsOn(env) && crInvite(env) && o.user && o.user.id && !isOwner(env, o.user.id)) { const bn = await botName(env); if (bn) c += `\n\n🔗 Share it! Friends who start the bot with your link get a bonus, and you get credits:\nt.me/${bn}?start=r${o.user.id}`; }
+  return c;
+}
 async function sendHdLink(env, o) {
   if (!o.hdLink || o.hdSent) return;
   await say(env, o.chat, `⬇️ <b>Your video in full HD quality</b>\nThe video above was compressed to fit Telegram. Here is the sharp version to watch or save:\n${o.hdLink}\n\nThe link works for 7 days.`);
@@ -646,8 +691,8 @@ async function onDelivered(env, o) {
     if (u && u.refPending && u.invitedBy && creditsOn(env) && crInvite(env) && inviteEarns(env, o)) {
       delete u.refPending; await putJ(env, 'user:' + u.id, u);
       const r = await getJ(env, 'user:' + u.invitedBy);
-      if (r && !(await env.ORDERS.get('block:' + r.id))) { const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; bump(r, 'invite', crInvite(env)); await putJ(env, 'user:' + r.id, r);
-        await say(env, r.id, `🎉 ${esc(u.name || 'Your friend')} ${invitePaid(env) ? 'bought' : 'got'} their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits}</b> now (/credits).${milestone(env, b0, r.credits)}`); }
+      if (r && !(await env.ORDERS.get('block:' + r.id))) { const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; bump(r, 'invite', crInvite(env)); const mb = milestoneBonus(env, r); await putJ(env, 'user:' + r.id, r);
+        await say(env, r.id, `🎉 ${esc(u.name || 'Your friend')} ${invitePaid(env) ? 'bought' : 'got'} their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits - (mb ? miles(env).find(x => x[0] === r.invites)[1] : 0)}</b> now (/credits).${mb}${milestone(env, b0, r.credits)}${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); }
     }
   }
   return askShare(env, o);
@@ -659,7 +704,8 @@ async function onStart(env, from, payload) {   // registers the user; a first st
     if (ref && ref !== String(from.id) && creditsOn(env) && crInvite(env) && !(await env.ORDERS.get('block:' + ref))) {
       const r = await getJ(env, 'user:' + ref);
       if (r) { u.invitedBy = Number(ref); u.refPending = true;
-        await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>${crInvite(env)} credits</b> as soon as they ${invitePaid(env) ? 'buy' : 'get'} their first video.`); }
+        if (!(trialOn(env) && inviteTrialBonus(env)) && inviteFriendCredits(env)) { u.credits = (u.credits || 0) + inviteFriendCredits(env); bump(u, 'welcome', inviteFriendCredits(env)); u.friendCredits = inviteFriendCredits(env); }   // no free trial to lengthen: a few credits instead
+        await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>${crInvite(env)} credits</b> as soon as they ${invitePaid(env) ? 'buy' : 'get'} their first video.${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); }
     }
   }
   await saveUser(env, u); return u;
@@ -674,19 +720,35 @@ function milestone(env, before, after) {
 function creditsKb(env) { return { inline_keyboard: [[{ text: `🎁 Claim daily credit`, callback_data: 'daily' }, { text: '👥 Invite friends', callback_data: 'invite' }]] }; }
 async function showCredits(env, chat, from) {
   const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
-  return say(env, chat, `🎁 You have <b>${u.credits || 0}</b> credit${u.credits === 1 ? '' : 's'} (1 credit = 1 second of a free video, from ${FREE_SECS} s up: pick it when you choose the length).\n👥 Friends invited: ${u.invites || 0}`, { reply_markup: creditsKb(env) });
+  return say(env, chat, `🎁 You have <b>${u.credits || 0}</b> credit${u.credits === 1 ? '' : 's'} (1 credit = 1 second of a free video, from ${FREE_SECS} s up: pick it when you choose the length).\n${inviteProgress(env, u) || '👥 Friends invited: ' + (u.invites || 0)}${streakLine(env, u) ? '\n' + streakLine(env, u) : ''}`, { reply_markup: creditsKb(env) });
+}
+// daily streak: claim on days in a row (within 48 h of the last claim); the 7th day in a row adds a small bonus, then it starts over.
+// Most a week can give: 7 daily credits + 3 bonus = 10 = one free 10 s video. STREAK_BONUS (default 3, 0 = off), STREAK_DAYS (default 7)
+const streakBonus = env => Math.max(0, Math.round(Number(env.STREAK_BONUS ?? 3)));
+const streakDays = env => Math.max(2, Math.round(Number(env.STREAK_DAYS ?? 7)));
+function streakLine(env, u) {
+  if (!streakBonus(env) || !crDaily(env)) return '';
+  const n = (u.lastDaily && Date.now() - u.lastDaily < 2 * DAY) ? (u.streak || 0) : 0, D = streakDays(env);
+  if (n >= D || n === 0) return `🔥 Streak: 0/${D} · claim ${D} days in a row for <b>+${streakBonus(env)} bonus credits</b>`;
+  return `🔥 Streak: ${n}/${D} ${'▰'.repeat(n)}${'▱'.repeat(D - n)} · ${D - n} more day${D - n === 1 ? '' : 's'} for <b>+${streakBonus(env)} bonus credits</b>`;
 }
 async function claimDaily(env, chat, from) {
   const u = await userRec(env, from), left = (u.lastDaily || 0) + DAY - Date.now();
   if (left > 0) return say(env, chat, `⏳ You already claimed today's credit. Next one in ${Math.floor(Math.ceil(left / 60000) / 60)} h ${Math.ceil(left / 60000) % 60} min. You have <b>${u.credits || 0}</b>.`);
-  const b0 = u.credits || 0; u.credits = b0 + crDaily(env); u.lastDaily = Date.now(); bump(u, 'daily', crDaily(env)); await saveUser(env, u);
-  return say(env, chat, `🎁 +${crDaily(env)} credit! You have <b>${u.credits}</b> now${u.credits < FREE_SECS ? ` (${FREE_SECS} = a free ${FREE_SECS} s video)` : ''}. Come back tomorrow for another.${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: [[{ text: '👥 Invite friends for more', callback_data: 'invite' }]] } });
+  const b0 = u.credits || 0, kept = u.lastDaily && Date.now() - u.lastDaily < 2 * DAY && (u.streak || 0) < streakDays(env);
+  u.streak = kept ? (u.streak || 0) + 1 : 1;
+  u.credits = b0 + crDaily(env); u.lastDaily = Date.now(); bump(u, 'daily', crDaily(env));
+  let sl = '';
+  if (streakBonus(env) && u.streak >= streakDays(env)) { u.credits += streakBonus(env); bump(u, 'streak', streakBonus(env)); sl = `\n🔥 ${streakDays(env)} days in a row: <b>+${streakBonus(env)} bonus credits</b>! You have <b>${u.credits}</b> now. A new streak starts tomorrow.`; }
+  else if (streakBonus(env)) sl = '\n' + streakLine(env, u);
+  await saveUser(env, u);
+  return say(env, chat, `🎁 +${crDaily(env)} credit! You have <b>${u.credits - (u.streak >= streakDays(env) ? streakBonus(env) : 0)}</b> now${u.credits < FREE_SECS ? ` (${FREE_SECS} = a free ${FREE_SECS} s video)` : ''}. Come back tomorrow for another.${sl}${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: [[{ text: '👥 Invite friends for more', callback_data: 'invite' }]] } });
 }
 async function showInvite(env, chat, from) {
   const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
   const bn = await botName(env); if (!bn) return say(env, chat, 'Invite links are not ready yet, try again in a minute.');
   const link = `https://t.me/${bn}?start=r${from.id}`;
-  return say(env, chat, `👥 Share your link. For every new person who starts the bot with it and ${invitePaid(env) ? 'buys' : 'gets'} their first video, you get <b>${crInvite(env)} credits</b>.\n\n${link}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
+  return say(env, chat, `👥 Share your link. For every new person who starts the bot with it and ${invitePaid(env) ? 'buys' : 'gets'} their first video, you get <b>${crInvite(env)} credits</b>.\n\n${link}${inviteProgress(env, u) ? '\n\n' + inviteProgress(env, u) : ''}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
 }
 // ---- /help (everyone) and /admin (you) ----
 function helpText(env) {
@@ -765,8 +827,8 @@ async function payInvites(env, chat, extra, go) {
     if (await env.ORDERS.get('block:' + x.inviter.id)) continue;
     const f = await getJ(env, 'user:' + x.friend.id), r = await getJ(env, 'user:' + x.inviter.id); if (!f || !r || !f.refPending) continue;
     delete f.refPending; await putJ(env, 'user:' + f.id, f);
-    const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; bump(r, 'invite', crInvite(env)); await putJ(env, 'user:' + r.id, r);
-    await say(env, r.id, `🎉 ${esc(f.name || 'Your friend')} got their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits}</b> now (/credits).${milestone(env, b0, r.credits)}`); n++;
+    const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; bump(r, 'invite', crInvite(env)); const mb = milestoneBonus(env, r); await putJ(env, 'user:' + r.id, r);
+    await say(env, r.id, `🎉 ${esc(f.name || 'Your friend')} got their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits - (mb ? miles(env).find(x => x[0] === r.invites)[1] : 0)}</b> now (/credits).${mb}${milestone(env, b0, r.credits)}${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); n++;
   }
   return say(env, chat, `✅ Paid ${n} invite reward${n === 1 ? '' : 's'}.`, extra);
 }
@@ -984,7 +1046,7 @@ async function ownerButton(env, q) {
   }
   if (kind === 'd') { // result approved: send it to the customer
     if (!o.result) return reply(`#${o.id} has no finished video yet.`);
-    const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `🎬 Your video is ready! (order #${o.id})`, supports_streaming: true });
+    const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: await readyCap(env, o), supports_streaming: true, reply_markup: (await shareKb(env, o)) || undefined });
     if (!r.ok) return reply('Could not send it: ' + esc(r.description));
     o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o);
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
@@ -1074,7 +1136,7 @@ async function onUpdate(env, u) {
     }
     if (q.data === 'l:trial' && cd.step === 'length') {
       const u = await getJ(env, 'user:' + q.from.id); if (!cd.trial || (u && u.trialUsed)) return say(env, cd.chat, 'Your free trial was already used. Pick a length below.');
-      const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialSecs(env), dur) : trialSecs(env); cd.free = true; cd.trialUse = true; return checkout(env, cd);
+      const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialFor(env, u), dur) : trialFor(env, u); cd.free = true; cd.trialUse = true; return checkout(env, cd);
     }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
     if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
@@ -1183,12 +1245,12 @@ async function onUpdate(env, u) {
     const freeNow = trialOn(env) && !su.trialUsed && !isOwner(env, from.id);
     await syncDesc(env);
     if (freeNow) {
-      const cap = `🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>\n\n${trialSecs(env)} seconds, up to ${trialClips(env)} photos or videos, no payment.\n\n👇 Tap the button to start`;
+      const cap = `🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>\n\n${su.invitedBy && trialFor(env, su) > trialSecs(env) ? `${trialFor(env, su)} seconds (+${trialFor(env, su) - trialSecs(env)} s from your friend's link 🎁), up to ${trialClips(env)} photos or videos, no payment.` : `${trialSecs(env)} seconds, up to ${trialClips(env)} photos or videos, no payment.`}\n\n👇 Tap the button to start`;
       const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]] } };
       const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env, await langOf(env, from.id)), caption: cap, parse_mode: 'HTML' }, kb));
       if (!r || !r.ok) await say(env, chat, cap, kb);
     }
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
   if (t === '/language' || t === '/idioma' || t === '/lang') return say(env, chat, '🌐 Choose your language:', { reply_markup: langKb() });
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
@@ -1351,7 +1413,7 @@ async function askLength(env, d) {
     const frow = fr.map(x => ({ text: `🎁 ${fmt2(x)} free · ${x} credits`, callback_data: 'l:f' + x })), fRows = [];
     for (let i = 0; i < frow.length; i += 2) fRows.push(frow.slice(i, i + 2));
     rows.unshift(...fRows);
-    if (d.trial) { const ts = dur ? Math.min(trialSecs(env), dur) : trialSecs(env); rows.unshift([{ text: `🎁 ${ts} s · free trial`, callback_data: 'l:trial' }]); }
+    if (d.trial) { const tu = await getJ(env, 'user:' + d.user.id), ts = dur ? Math.min(trialFor(env, tu), dur) : trialFor(env, tu); rows.unshift([{ text: `🎁 ${ts} s · free trial`, callback_data: 'l:trial' }]); }
     const nx = freeLens(env).find(x => x > c);
     note = fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
@@ -1406,7 +1468,7 @@ async function startOrder(env, chat, from, custom) {
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const trial = !custom && trialOn(env) && !u.trialUsed;
   await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial }, 86400);
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialSecs(env)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
 }
 
 async function sendFile(env, chat, blob, name, caption, markup, thread) {
@@ -1675,7 +1737,7 @@ async function handle(req, env) {
           o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
           return json(req, { ok: true, review: true });
         }
-        const r = await sendFile(env, o.chat, blob, name, `🎬 Your video is ready! (order #${o.id})`);
+        const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
         const res2 = r.result || {}, f2 = res2.video || res2.document;
