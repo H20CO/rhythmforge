@@ -1527,7 +1527,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         beatLift: 0,                                     // a small brightness lift on every loud beat
         chromaBase: 0,                                   // constant chromatic aberration, on top of the hits
         tintColor: '#ff3fa4',                            // colour of tinted cut frames (transition 'tint')
-        follow: 0.5,                                     // the frame bounces with the subject's own up-and-down movement (needs Find movement)                                      // the picture bumps on every beat (stronger when loud)
+        follow: 0,                                       // the frame bounces with the subject's own up-and-down movement (needs Find movement)                                      // the picture bumps on every beat (stronger when loud)
         tilt: 0.5,                                       // 3D camera: perspective sway, tilt kicks on hits
         strobe: { on: false, amt: 0.6 },                 // quick flashes for one beat after each drop
         overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, // hypnotic graphics over the picture: spiral, rings, rays, scanlines
@@ -2758,7 +2758,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: true, colorMatch: true, colorStrength: 0.8, autoColor: 0.6 },
         fx: { intensity: 1, flash: { on: true, amt: 0.25, prob: 0.08, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0.3 }, shake: { on: true, amt: 0.25, prob: 0.12 }, chroma: { on: true, amt: 0.4, prob: 0.3 },
           glow: { on: true, amt: 0.45, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0.1 }, blur: { on: true }, drift: 0.3, react: 0.6, look: 'noodle', vignette: 0.25, grain: 0.12, letterbox: 0,
-          pulse: 1, pulseShape: 'build', bounceY: 1, barAccent: 1, beatLift: 1, chromaBase: 0.7, tilt: 0.15, follow: 0.6, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
+          pulse: 1, pulseShape: 'build', bounceY: 1, barAccent: 1, beatLift: 1, chromaBase: 0.7, tilt: 0.15, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
           cine: { bars: 'off', dof: false },
           trans: { on: true, prob: 0.33, frames: 4, types: ['vwhip', 'zoom', 'stagger', 'tint'] } }
       }
@@ -2826,7 +2826,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         timing: { density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 2, burst: 0.2, rampProb: 0.05, velProb: 0.15, freezeProb: 0.3, pushIn: true, pushAmount: 3, snap: 'grid', motionSync: 1, syncPanels: true, syncPrefer: 1 },
         layout: { mode: 'dynamic', dynamicSet: ['triptych', 'grid4', 'cols4', 'split2'], changeBars: 4, gap: 6, multiCut: 'together', transFrames: 5, fit: 'fill', focus: true, echo: 0.3, echoDelay: 0.5 },
         select: { screenMatch: 0.7, colorGroup: 1, consistency: 0.9, energyMatch: 0.8 },
-        fx: { intensity: 1, follow: 0.8, pulse: 0.8, pulseShape: 'build', barAccent: 0.7, glow: { on: true, amt: 0.4, style: 'soft' }, chroma: { on: true, amt: 0.3, prob: 0.2 }, shake: { on: true, amt: 0.3, prob: 0.15 },
+        fx: { intensity: 1, follow: 0, pulse: 0.8, pulseShape: 'build', barAccent: 0.7, glow: { on: true, amt: 0.4, style: 'soft' }, chroma: { on: true, amt: 0.3, prob: 0.2 }, shake: { on: true, amt: 0.3, prob: 0.15 },
           riser: { on: true, beats: 8, amt: 0.8, curve: 2 }, cine: { bars: 'build', beat: 0.6, dof: false }, trans: { on: true, prob: 0.25, frames: 4, types: ['stagger', 'zoom'] } }
       }
     },
@@ -10529,6 +10529,13 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
+    if (!mineBusy && b.redoJob && b.song && b.clips.length) {
+      var rj = b.redoJob, rr = el('div', 'btnrow');
+      rr.appendChild(el('div', 'muted', '🔁 Last edit: ' + (rj.preset || '') + (rj.look ? ' · ' + ((LOOKS[rj.look] || {}).name || rj.look) : '') + ' · ' + ({ v: 'vertical', h: 'horizontal', q: 'square' }[rj.shape] || '') + ' · ' + (rj.seconds >= 9999 ? 'whole song' : rj.seconds + ' s')));
+      var same = el('button', 'small primary', '🔁 Redo (same settings)'); same.onclick = function () { redoMine(b, false); }; rr.appendChild(same);
+      var newt = el('button', 'small', '🎲 Same settings, new take'); newt.onclick = function () { redoMine(b, true); }; rr.appendChild(newt);
+      row.appendChild(rr);
+    }
     if (mineBusy) row.appendChild(el('div', 'tgActive', '⚡ Generating your edit… ' + (auto.cur && auto.cur.mine ? '' : '(next in line)')));
     else if (mineOpts.open && b.song && b.clips.length) row.appendChild(mineForm(b));
     if (!b.song || !b.clips.length) row.appendChild(el('div', 'muted', b.song ? 'Send some photos/videos to the bot too.' : 'Send the song to the bot too.'));
@@ -10557,6 +10564,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     f.appendChild(el('div', 'muted', 'The best part of the song (drop in the middle) is used. The finished edit is sent back to Telegram, no watermark.'));
     return f;
   }
+  function redoMine(b, newTake) {
+    var rj = b.redoJob, job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
+    mineBusy = true;
+    if (auto.on) { auto.mineJob = job; note('Your redo is next in line.'); render(); if (station) drawStation(); return; }
+    runMine(job);
+  }
   function startMine(b) {
     var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
     var job = { id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
@@ -10565,6 +10578,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     runMine(job);
   }
   async function runMine(job) {
+    auto.lastJob = { preset: job.preset, shape: job.shape, seconds: job.seconds, look: job.look || '', seed: job.seed, adv: job.adv || null };
     mineBusy = true; render(); if (station) drawStation();
     try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
     catch (e) { auto.log.unshift({ o: job, at: Date.now(), ok: false, err: e.message }); setMsg('🎬 My edit failed: ' + e.message); }
@@ -10684,6 +10698,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function applyHouse(T, o) {
     T.select.colorGroup = 0.7; T.select.screenMatch = 0.7;                       // group similar colours, match colours on screen
     T.fx.cine.beat = 0.4; T.fx.vignette = 0.2; T.fx.tilt = 0.2;                  // bars on the beat, vignette, 3D tilt
+    T.fx.follow = 0;                                                              // never move the frame with the clip's own movement
     T.timing.rampSlow = 0.25; T.timing.velFast = 4; T.timing.velKick = 1;        // slow 25% / fast 400%, kick = the whole beat
     T.fx.riser = Object.assign({ beats: 8 }, T.fx.riser || {}, { on: true, amt: 2, curve: 2.8 });   // riser before every drop: 200% boost, curve 2.8
     if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: true, rapidRate: 4 });   // scroll parts; every 2nd one is rapid cuts
@@ -10798,7 +10813,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function sendBlob(blob, name, orderId, btns) {
     btns.forEach(function (b) { b.disabled = true; });
     note('Sending ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB) to Telegram…');
-    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' : orderId ? '&order=' + encodeURIComponent(orderId) : ''), { method: 'POST', body: blob })
+    var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
+    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : ''), { method: 'POST', body: blob })
       .then(function () {
         haptic(); closeSheet();
         if (orderId === 'mine') { state.mine = null; state.active = null; wipeOrder().then(function () { note('Sent to Telegram. Your files were cleared from this device.'); }); }

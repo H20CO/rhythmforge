@@ -391,7 +391,7 @@ Station buttons: ▶ Start / ■ Stop, 🖥 PC 1080p (50 files) / 📱 Phone 720
 
 <b>Your own edits</b>
 Send a song + photos/videos to me here (or in the 🎬 My edits topic: /myedits in your group makes it). Then RhythmForge → ✈ Orders → 🎬 My edit → Open in editor; the finished edit comes back to the same place.
-/mine: what's in your edit · /newedit: start over
+/mine: what's in your edit · /newedit: start over · /redo: bring back your last edit (7 days) to make it again
 A video with the caption "song" is used as the song.
 
 <b>Showcase channels</b>
@@ -604,6 +604,14 @@ async function onUpdate(env, u) {
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
+    if (q.data === 'mine:redo' && isOwner(env, q.from.id)) {
+      const last = await getJ(env, 'mine:last'), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
+      if (!last) return TG(env, 'sendMessage', Object.assign({ text: 'Nothing to redo: the last edit is kept for 7 days.' }, wh));
+      const cur = await getJ(env, 'mine'); if (cur && (cur.song || (cur.clips || []).length)) return TG(env, 'sendMessage', Object.assign({ text: 'You have another edit in progress. Send /newedit first, then tap Redo again.' }, wh));
+      const back = Object.assign({}, last, { redoJob: last.job || null, where: wh }); delete back.job; delete back.sentAt;
+      await putJ(env, 'mine', back, 7 * 86400);
+      return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: back.redoJob ? `🔁 Ready to redo: ${esc(back.redoJob.preset || '')}${back.redoJob.look ? ' · look ' + esc(back.redoJob.look) : ''}. Open the Station → 🎬 My edit → <b>🔁 Redo (same settings)</b>.` : '🔁 The files are back. Open RhythmForge → 🎬 My edit → ✨ Open in editor or ⚡ Auto-generate.' }, wh));
+    }
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
@@ -695,6 +703,7 @@ async function onUpdate(env, u) {
     if (myT && String(m.message_thread_id) === myT) {
       if (cmd === '/mine') return mineStatus(env, here);
       if (cmd === '/done') return mineDone(env, here);
+      if (cmd === '/redo') return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: { chat: m.chat, message_id: m.message_id, message_thread_id: m.message_thread_id } } });
       if (cmd === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { message_thread_id: m.message_thread_id }); }
       if (!t.startsWith('/')) await takeMine(env, m, here);
       return;
@@ -780,7 +789,8 @@ async function onUpdate(env, u) {
       const capP = (m.caption || '').trim(); if (/^\/?post\b/i.test(capP) && await offerPost(env, m, { chat_id: chat }, capP.replace(/^\/?post\b\s*/i, ''))) return;
       if (/^\/post\b/.test(t) && m.reply_to_message) { if (!(await offerPost(env, m.reply_to_message, { chat_id: chat }, t.replace(/^\/post\b\s*/, '')))) await say(env, chat, 'Reply /post to a video.'); return; }
       if (t === '/mine') return mineStatus(env, { chat_id: chat });
-      if (t === '/done') return mineDone(env, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+      if (t === '/done') return mineDone(env, { chat_id: chat });
+      if (t === '/redo') return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: { chat: m.chat, message_id: m.message_id } } }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
     if (!env._hub || t.startsWith('/')) return;
     const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
     if (!o) return say(env, chat, 'Send /order to make a video, or /help for everything I can do.');
@@ -1114,8 +1124,11 @@ async function handle(req, env) {
         if (blob.size > 50 * 1024 * 1024) return text(req, 'Telegram bots can send files up to 50 MB; this one is ' + (blob.size / 1048576).toFixed(1) + ' MB. Export shorter, at 720p, or at a lower quality.', 413);
         if (url.searchParams.get('mine') === '1') {   // your own edit: back to where you sent the files, then forget their IDs
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
-          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), scOn(env) ? postKb(env, 'mine') : null, w.message_thread_id);
+          let job = null; try { job = JSON.parse(url.searchParams.get('job') || 'null'); } catch (e) {}
+          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }]);
+          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id);
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+          if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now() }), 7 * 86400);
           await env.ORDERS.delete('mine'); return json(req, { ok: true });
         }
         let o = null;
