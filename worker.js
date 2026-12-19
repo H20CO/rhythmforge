@@ -205,6 +205,9 @@ const I18N = [
   ['🛠 being made by hand', '🛠 haciéndose a mano', '🛠 делается вручную', '🛠 sendo feito à mão'],
   ['⏳ #{1} in the queue', '⏳ #{1} en la fila', '⏳ #{1} в очереди', '⏳ #{1} na fila'],
   ['^Cancelled.$', 'Cancelado.', 'Отменено.', 'Cancelado.'],
+  ['⬇️ <b>Your video in full HD quality</b>', '⬇️ <b>Tu video en calidad HD completa</b>', '⬇️ <b>Ваше видео в полном HD-качестве</b>', '⬇️ <b>Seu vídeo em qualidade HD completa</b>'],
+  ['The video above was compressed to fit Telegram. Here is the sharp version to watch or save:', 'El video de arriba se comprimió para caber en Telegram. Aquí está la versión nítida para ver o guardar:', 'Видео выше сжато, чтобы поместиться в Telegram. Вот чёткая версия — смотрите или сохраняйте:', 'O vídeo acima foi comprimido para caber no Telegram. Aqui está a versão nítida para assistir ou salvar:'],
+  ['The link works for 7 days.', 'El enlace funciona durante 7 días.', 'Ссылка работает 7 дней.', 'O link funciona por 7 dias.'],
   // replacements, delivery
   ['🔁 <b>{1}</b> of your photos/videos for order #{2} need replacing (shown below). Please send {3} new one{s}.', '🔁 Hay que reemplazar <b>{1}</b> de tus fotos/videos del pedido #{2} (abajo). Envía {3} nuevo(s), por favor.', '🔁 Нужно заменить <b>{1}</b> фото/видео в заказе #{2} (см. ниже). Пожалуйста, отправьте новые: {3}.', '🔁 <b>{1}</b> das suas fotos/vídeos do pedido #{2} precisam ser trocadas (abaixo). Envie {3} nova(s), por favor.'],
   ['❌ please replace this one', '❌ reemplaza este, por favor', '❌ пожалуйста, замените этот файл', '❌ troque este, por favor'],
@@ -611,7 +614,20 @@ async function botName(env) {
   const r = await TG(env, 'getMe', {}); n = r.ok ? r.result.username : ''; if (n) await env.ORDERS.put('botname', n); return n;
 }
 // when a customer's video is delivered: pay their inviter (once), then offer the showcase
+// ---- HD copies: a long video is squeezed to fit Telegram's 50 MB. The Station also keeps a full-quality copy and uploads it to your
+// R2 bucket only when you tap "Send HD link". The customer gets a link like https://pub-….r2.dev/hd/<random>.mp4 (nothing about you in it), deleted after 7 days.
+const hdOn = env => !!(env.HD && env.HD_URL);
+async function hdList(env, k, id, add) { const L = (await getJ(env, k)) || [], i = L.indexOf(id); if (add && i < 0) L.push(id); if (!add && i >= 0) L.splice(i, 1); else if (!add) return L; await putJ(env, k, L.slice(-30)); return L; }
+async function askHd(env, o) {
+  return sayO(env, o, `📉 <b>#${o.id}</b>: ${o.seconds || ''} s had to be squeezed to ${(o.hdMbps || 0).toFixed(1)} Mbps to fit Telegram, so it looks softer. The Station also made a <b>full-quality copy</b> (${Math.round(o.hdMb)} MB).\n\nUpload it and send the customer an HD download link? The link shows nothing about you and is deleted after 7 days.`, { reply_markup: { inline_keyboard: [[{ text: '⬆️ Send HD link', callback_data: 'hd:y:' + o.id }, { text: '✖️ No', callback_data: 'hd:n:' + o.id }]] } });
+}
+async function sendHdLink(env, o) {
+  if (!o.hdLink || o.hdSent) return;
+  await say(env, o.chat, `⬇️ <b>Your video in full HD quality</b>\nThe video above was compressed to fit Telegram. Here is the sharp version to watch or save:\n${o.hdLink}\n\nThe link works for 7 days.`);
+  o.hdSent = Date.now(); await saveOrder(env, o);
+}
 async function onDelivered(env, o) {
+  if (o.hdLink && !o.hdSent) await sendHdLink(env, o);
   if (o.user && o.user.id) {
     const u = await getJ(env, 'user:' + o.user.id);
     if (u && u.refPending && u.invitedBy && creditsOn(env) && crInvite(env) && earnsFeature(env, o)) {
@@ -928,6 +944,15 @@ async function onUpdate(env, u) {
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
+    if (/^hd:[yn]:/.test(q.data) && isOwner(env, q.from.id)) {
+      const id = q.data.slice(5), o = await getJ(env, 'order:' + id);
+      const edit = t => TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: t, parse_mode: 'HTML' });
+      if (!o) return edit('That order no longer exists.');
+      if (q.data[3] === 'n') { o.hdState = 'no'; await saveOrder(env, o); await hdList(env, 'hdq', id, false); await hdList(env, 'hdno', id, true); return edit(`#${id}: no HD link. The Station deletes its copy.`); }
+      if (o.hdState === 'uploaded' || o.hdSent) return edit(`#${id}: the HD link was already sent.`);
+      o.hdState = 'go'; o.hdTries = 0; await saveOrder(env, o); await hdList(env, 'hdq', id, true);
+      return edit(`⬆️ #${id}: the Station uploads the HD copy next (keep it running), then the customer gets the link.`);
+    }
     if (q.data.startsWith('lang:') && LANGS[q.data.slice(5)]) {   // picked a language: save it and show the welcome again in it
       const l = q.data.slice(5), uu = await userRec(env, q.from); uu.lang = l; await saveUser(env, uu); LANGC.set(String(q.from.id), { l, at: Date.now(), picked: true });
       try { await TG(env, 'deleteMessage', { chat_id: q.message.chat.id, message_id: q.message.message_id }); } catch (e) {}
@@ -1458,7 +1483,7 @@ async function handle(req, env) {
         if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env) });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [] });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -1494,6 +1519,29 @@ async function handle(req, env) {
         const r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${f.result.file_path}`);
         return new Response(r.body, { headers: cors(req, { 'Content-Type': r.headers.get('Content-Type') || 'audio/mpeg', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(o.song.name) }) });
       }
+      if (path.startsWith('/api/hd/')) {
+        const id = url.searchParams.get('order'), o = id && await getJ(env, 'order:' + id);
+        if (path === '/api/hd/lost' || !o) { await hdList(env, 'hdq', id, false); if (o) { o.hdState = 'lost'; await saveOrder(env, o); await sayO(env, o, `⚠️ #${o.id}: the Station no longer has the HD copy (its browser data was cleared, or it was over 2 days old). Nothing was uploaded.`); } return json(req, { ok: true }); }
+        if (!hdOn(env)) return text(req, 'HD links are not set up (R2 bucket binding HD + HD_URL).', 400);
+        if (path === '/api/hd/start') {
+          o.hdTries = (o.hdTries || 0) + 1;
+          if (o.hdTries > 3) { await hdList(env, 'hdq', id, false); o.hdState = 'failed'; await saveOrder(env, o); await sayO(env, o, `⚠️ #${o.id}: the HD upload failed 3 times, so it was dropped.`); return text(req, 'Gave up after 3 tries.', 410); }
+          const key = 'hd/' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) + '.mp4', mp = await env.HD.createMultipartUpload(key, { httpMetadata: { contentType: 'video/mp4' } });
+          o.hdKey = key; o.hdUp = mp.uploadId; await saveOrder(env, o);
+          try { const old = (await env.HD.list({ prefix: 'hd/', limit: 500 })).objects.filter(x => Date.now() - new Date(x.uploaded).getTime() > 7 * 86400000).map(x => x.key); if (old.length) await env.HD.delete(old); } catch (e) {}   // links older than 7 days
+          return json(req, { ok: true });
+        }
+        if (!o.hdKey || !o.hdUp) return text(req, 'Start the upload first.', 400);
+        const mp = env.HD.resumeMultipartUpload(o.hdKey, o.hdUp);
+        if (path === '/api/hd/part') { const n = Number(url.searchParams.get('n')) || 1, part = await mp.uploadPart(n, await req.arrayBuffer()); return json(req, { partNumber: part.partNumber, etag: part.etag }); }
+        if (path === '/api/hd/done') {
+          const body = await req.json(); await mp.complete((body.parts || []).map(p => ({ partNumber: Number(p.partNumber), etag: String(p.etag) })));
+          o.hdLink = String(env.HD_URL).trim().replace(/\/+$/, '') + '/' + o.hdKey; o.hdState = 'uploaded'; delete o.hdUp; await saveOrder(env, o); await hdList(env, 'hdq', id, false);
+          if (o.status === 'done') await sendHdLink(env, o);
+          await sayO(env, o, `✅ #${o.id}: HD link ${o.status === 'done' ? 'sent to the customer' : 'ready; it goes out right after the video'}.`);
+          return json(req, { ok: true });
+        }
+      }
       if (path === '/api/send' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || 'video.mp4').replace(/[^\w.\- ()]/g, '_').slice(0, 120), oid = url.searchParams.get('order');
         const blob = await req.blob();
@@ -1509,6 +1557,8 @@ async function handle(req, env) {
         }
         let o = null;
         if (oid) { o = await getJ(env, 'order:' + oid); if (!o) return text(req, 'No such order.', 404); }
+        const hdMb = Number(url.searchParams.get('hd') || 0);
+        if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, ''); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
         if (reviewResult(env) && !o.custom) { // you see it first
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }]] }, D.message_thread_id);

@@ -486,7 +486,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <label class="row" title="Velocity shots: one clip held across several beats whose speed kicks on every beat and eases down. Chance per bar in mid and loud passages."><span>Velocity shots</span><input type="range" data-k="timing.velProb" min="0" max="1" step="0.05"><output></output></label>
       <label class="row" title="How long a velocity shot lasts, and how fast it kicks on each beat."><span>Velocity length</span><select data-k="timing.velBeats" data-num><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats</option><option value="16">16 beats</option></select><span>kick</span><input type="number" data-k="timing.velFast" min="1.5" max="8" step="0.5" title="Speed at the moment of each beat (×)">×</label>
       <label class="row" title="How much of each beat the velocity kick takes before the clip settles at the slow speed. Lower = a short burst on the beat."><span>Kick length</span><input type="range" data-k="timing.velKick" min="0.15" max="1" step="0.05"><output data-pct="1" data-suffix=" of a beat"></output></label>
-      <label class="row" title="How speed-changed shots are smoothed in the exported video. Blend + motion blur: fast parts get real shutter blur from several source frames, slow parts cross-fade neighbouring frames. The preview shows single frames."><span>Ramp smoothing</span><select data-k="timing.rampSmooth"><option value="blur">Frame blend + motion blur</option><option value="mix">Frame blend only</option><option value="off">Off</option></select></label>
+      <label class="row" title="How speed-changed shots are smoothed in the exported video. Blend + motion blur: fast parts get real shutter blur from several source frames, slow parts cross-fade neighbouring frames. The preview shows single frames."><span>Ramp smoothing</span><select data-k="timing.rampSmooth"><option value="flow">Pixel motion + motion blur (smoothest)</option><option value="blur">Frame blend + motion blur</option><option value="mix">Frame blend only</option><option value="off">Off</option></select></label>
       <label class="row" title="Chance the main shot on a drop holds its first frame for a beat."><span>Freeze on drops</span><input type="range" data-k="timing.freezeProb" min="0" max="1" step="0.05"><output></output></label>
     </div>
     <div class="group">
@@ -1468,7 +1468,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         rampFastMax: 1,                 // the fast start / end each last at most this many beats (0 = no limit), so long shots stay mostly slow
         velProb: 0.25, velBeats: 4, velFast: 3.5, // velocity shot: a longer shot whose speed kicks on every beat and eases down
         velKick: 0.5,                   // share of each beat the velocity kick takes before it settles at the slow speed
-        rampSmooth: 'blur',        // export only: 'off' | 'mix' (frame blending) | 'blur' (blending + motion blur)
+        rampSmooth: 'flow',        // export only: 'off' | 'mix' (frame blending) | 'blur' (blending + motion blur) | 'flow' (pixel motion in slow parts + motion blur)
         freezeProb: 0.5,          // freeze-frame hit on drops
         pushIn: true, pushAmount: 6     // eye-flow assist: % scale drift over a held shot
       },
@@ -1577,7 +1577,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   // ---------- layouts ---------------------------------------------------------
 
   /** Normalised cells for a layout name. main = leads the cutting; mirrorOf = copies that cell flipped. */
-  function layoutCells(name, L) {
+  function layoutCells(name, L, tall) {
     var c = [], i, r, q;
     function cell(x, y, w, h, main, mirrorOf) { c.push({ x: x, y: y, w: w, h: h, main: !!main, mirrorOf: mirrorOf === undefined ? -1 : mirrorOf }); }
     switch (name) {
@@ -1600,6 +1600,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         break;
       default: cell(0, 0, 1, 1, true);
     }
+    if (tall && name !== 'grid4' && name !== 'custom' && name !== 'single') c.forEach(function (q) { var t0 = q.x; q.x = q.y; q.y = t0; t0 = q.w; q.w = q.h; q.h = t0; });
     for (i = 0; i < c.length; i++) c[i].slot = i;
     return c;
   }
@@ -1823,7 +1824,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       }
       if (segStarts[i].cascade) name = CA.layout || 'grid4';
       if (segs.length && name === prevName && L.mode !== 'dynamic' && !(S.direct && S.direct.sections) && !segStarts[i].cascade) continue; // fixed mode: one long segment
-      var cellsN = layoutCells(name, L), echoRoll = rand();
+      var cellsN = layoutCells(name, L, S.comp.h > S.comp.w * 1.1), echoRoll = rand();
       segs.push({ t0: cuts[ci].t, cut0: ci, layout: name, cells: cellsN, cascade: !!segStarts[i].cascade, echo: !segStarts[i].cascade && cellsN.length > 1 && echoRoll < (L.echo || 0) });
       prevName = name;
     }
@@ -1977,7 +1978,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 
     // Focus: put the subject where the previous shot in this cell left the eye.
     var fx = clip.focus ? clip.focus.x : 0.5, fy = clip.focus ? clip.focus.y : 0.5, tx = 0.5, ty = 0.5;
-    if (S.layout.focus && ctx.prevFocus) { tx = 0.5 + 0.6 * (ctx.prevFocus.tx - 0.5); ty = 0.5 + 0.6 * (ctx.prevFocus.ty - 0.5); }
+    if (S.layout.focus && ctx.prevFocus) { tx = clamp(0.5 + 0.6 * (ctx.prevFocus.tx - 0.5), 0.4, 0.6); ty = clamp(0.5 + 0.6 * (ctx.prevFocus.ty - 0.5), 0.42, 0.58); }
+    shot.ftrack = ctx.exactIn !== undefined && ctx.exactIn !== null ? null : (clip.ftrack || null);
     if (ctx.exactIn !== undefined && ctx.exactIn !== null) { fx = fy = tx = ty = 0.5; } // same centred framing as the story photo
     shot.focus = { fx: fx, fy: fy, tx: tx, ty: ty };
     shot.achieved = { tx: 0.5, ty: 0.5 };
@@ -1986,7 +1988,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var dx = clamp((tx - 0.5) * shot.rect.w - (fx - 0.5) * W2, -(W2 - shot.rect.w) / 2, (W2 - shot.rect.w) / 2);
       var dy = clamp((ty - 0.5) * shot.rect.h - (fy - 0.5) * H2, -(H2 - shot.rect.h) / 2, (H2 - shot.rect.h) / 2);
       shot.achieved = { tx: 0.5 + (dx + (fx - 0.5) * W2) / shot.rect.w, ty: 0.5 + (dy + (fy - 0.5) * H2) / shot.rect.h };
-      shot.focus.ix = +((fx - 0.5) * W2 / shot.rect.w).toFixed(4); shot.focus.iy = +((fy - 0.5) * H2 / shot.rect.h).toFixed(4); // subject, in the picture, from its centre
+      shot.focus.ix = +((fx - 0.5) * W2 / shot.rect.w).toFixed(4); shot.focus.iy = +((fy - 0.5) * H2 / shot.rect.h).toFixed(4); shot.focus.sx = +(W2 / shot.rect.w).toFixed(4); shot.focus.sy = +(H2 / shot.rect.h).toFixed(4); // subject, in the picture, from its centre
     }
 
     // Source range. The clip's usable window is [lo, hi]: its whole length, or the part you trimmed it to.
@@ -2695,7 +2697,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     syncMirrors(planObj, s);
   }
   function syncMirrors(planObj, s) {
-    var f = ['clipId', 'path', 'still', 'srcIn', 'srcOut', 'srcOff', 'slow', 'fit', 'focus', 'color', 'ramp', 'freeze', 'hits', 'hitStep', 'hitmap', 'srcMax'];
+    var f = ['clipId', 'path', 'still', 'srcIn', 'srcOut', 'srcOff', 'slow', 'fit', 'focus', 'ftrack', 'color', 'ramp', 'freeze', 'hits', 'hitStep', 'hitmap', 'srcMax'];
     for (var i = 0; i < planObj.shots.length; i++) if (planObj.shots[i].mirror && planObj.shots[i].mirrorOf === s.id) for (var k = 0; k < f.length; k++) planObj.shots[i][f[k]] = s[f[k]];
   }
   /** Slip a planned shot's source by `sec` (clamped to the clip). Returns the applied amount. */
@@ -3001,7 +3003,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (s.still || mode === 'off' || !(s.ramp || s.slow || s.hitmap)) return [{ src: a, w: 1 }];
     q = q || {};
     var v = srcSpeed(s, t), cf = clipFps || 30, out = [], i, sh = clamp((q.shutter || 270) / 360, 0.1, 1), mx = Math.max(2, q.max || 8);
-    if (v > 1.15 && mode === 'blur') {
+    if (v > 1.15 && (mode === 'blur' || mode === 'flow')) {
       var span = (srcTime(s, t + 1 / fps) - a) * sh, k = Math.round(clamp(span * cf * (mx > 8 ? 2 : 1), 2, mx)), tot = 0; // more samples than source frames: sub-frame moments blend neighbours
       for (i = 0; i < k; i++) { var f = (i + 0.5) / k, w = q.gauss === false ? 1 : Math.exp(-0.5 * Math.pow((f - 0.5) / 0.25, 2)); out.push({ src: a + span * f, w: w }); tot += w; }
       out.forEach(function (o) { o.w /= tot; });
@@ -3010,7 +3012,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (v < 0.92 && v > 0.01) {
       var f = a * cf - 0.5, i0 = Math.floor(f), fr = f - i0;
       if (fr < 0.04 || fr > 0.96) return [{ src: (Math.round(f) + 0.5) / cf, w: 1 }];
-      return [{ src: (i0 + 0.5) / cf, w: 1 - fr }, { src: (i0 + 1.5) / cf, w: fr }];
+      var two = [{ src: (i0 + 0.5) / cf, w: 1 - fr }, { src: (i0 + 1.5) / cf, w: fr }]; two.flowT = fr; return two;
     }
     return [{ src: a, w: 1 }];
   }
@@ -3242,8 +3244,13 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         else { L.oy += F.follow * my * rect.h * 0.035; L.k *= 1 + F.follow * 0.03 * Math.max(0, my); }
       }
       // Every scale (push-ins, punches, zoom transitions, follow) grows around the subject, not the middle of the cell
+      if (s.ftrack && s.ftrack.length > 1 && s.focus && s.fit === 'fill') {   // where the subject is right now (smoothly between the samples)
+        var FT = s.ftrack, ts = L.src, fj = 0; while (fj + 1 < FT.length && FT[fj + 1].t <= ts) fj++;
+        var fa = FT[fj], fb = FT[Math.min(FT.length - 1, fj + 1)], fu = fb.t > fa.t ? clamp((ts - fa.t) / (fb.t - fa.t), 0, 1) : 0; fu = fu * fu * (3 - 2 * fu);
+        L.ff = { x: fa.x + (fb.x - fa.x) * fu, y: fa.y + (fb.y - fa.y) * fu };
+      }
       if (s.focus && s.focus.ix !== undefined && s.fit === 'fill' && Math.abs(L.k - 1) > 1e-5) {
-        var px = s.focus.ix * rect.w * (s.mirror ? -1 : 1), py = s.focus.iy * rect.h;
+        var px = (L.ff && s.focus.sx ? (L.ff.x - 0.5) * s.focus.sx : s.focus.ix) * rect.w * (s.mirror ? -1 : 1), py = (L.ff && s.focus.sy ? (L.ff.y - 0.5) * s.focus.sy : s.focus.iy) * rect.h;
         L.ox += px * (1 - L.k); L.oy += py * (1 - L.k);
       }
       layers.push(L);
@@ -3850,6 +3857,109 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return r;
   };
 
+  // ---- pixel motion ----
+  var FS_FLUMA = HEAD + 'uniform sampler2D uTex; uniform float uLod; void main(){ vec3 c = textureLod(uTex, vUv, uLod).rgb; o = vec4(dot(c, vec3(0.299, 0.587, 0.114)), 0., 0., 1.); }';
+  // brightness + its slope across and down (central differences), one texture per pyramid level
+  var FS_FGRAD = HEAD + 'uniform sampler2D uTex; uniform vec2 uPx; void main(){ float c = texture(uTex, vUv).r;' +
+    ' float gx = (texture(uTex, vUv + vec2(uPx.x, 0.)).r - texture(uTex, vUv - vec2(uPx.x, 0.)).r) * 0.5;' +
+    ' float gy = (texture(uTex, vUv + vec2(0., uPx.y)).r - texture(uTex, vUv - vec2(0., uPx.y)).r) * 0.5; o = vec4(c, gx, gy, 1.); }';
+  // one Lucas-Kanade step: in a 7x7 window, how far must B move to line up with A (flow kept in 0..1 picture units)
+  var FS_FLK = HEAD + 'uniform sampler2D uA, uB, uF; uniform vec2 uPx; uniform float uInit;' +
+    'void main(){ vec2 f = uInit > 0.5 ? vec2(0.) : texture(uF, vUv).xy; float sxx = 0., sxy = 0., syy = 0., sxt = 0., syt = 0.;' +
+    ' for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 q = vUv + vec2(float(i), float(j)) * uPx; float w = exp(-float(i * i + j * j) / 8.);' +
+    '  vec3 a = texture(uA, q).rgb; vec3 b = texture(uB, q + f).rgb; float gx = 0.5 * (a.g + b.g), gy = 0.5 * (a.b + b.b), it = b.r - a.r;' +
+    '  sxx += w * gx * gx; sxy += w * gx * gy; syy += w * gy * gy; sxt += w * gx * it; syt += w * gy * it; }' +
+    ' float lam = 1e-4; sxx += lam; syy += lam; float det = sxx * syy - sxy * sxy;' +
+    ' vec2 d = det > 1e-9 ? -vec2(syy * sxt - sxy * syt, sxx * syt - sxy * sxt) / det : vec2(0.); d = clamp(d, -1.5, 1.5);' +
+    ' o = vec4(f + d * uPx, 0., 1.); }';
+  // smooth the motion field, but not across edges in the picture (so a moving arm doesn't drag the wall behind it)
+  var FS_FSMOOTH = HEAD + 'uniform sampler2D uF, uA; uniform vec2 uPx;' +
+    'void main(){ float c0 = texture(uA, vUv).r; vec2 s = vec2(0.); float ws = 0.;' +
+    ' for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 q = vUv + vec2(float(i), float(j)) * uPx; float dc = texture(uA, q).r - c0;' +
+    '  float w = exp(-float(i * i + j * j) / 4.5 - dc * dc * 400.); s += w * texture(uF, q).xy; ws += w; }' +
+    ' o = vec4(s / ws, 0., 1.); }';
+  // at object edges a window sees two motions and blurs them; here every pixel tries its neighbours' motions and keeps the one that lines the pictures up best
+  var FS_FPICK = HEAD + 'uniform sampler2D uF, uA, uB; uniform vec2 uPx;' +
+    'float cost(vec2 f){ float c = 0.; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 q = vUv + vec2(float(i), float(j)) * uPx; c += abs(texture(uA, q).r - texture(uB, q + f).r); } return c; }' +
+    'void main(){ vec2 best = texture(uF, vUv).xy; float bc = cost(best);' +
+    ' for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { if (i == 0 && j == 0) continue; vec2 f = texture(uF, vUv + vec2(float(i), float(j)) * uPx * 2.).xy; float c = cost(f); if (c < bc - 0.002) { bc = c; best = f; } }' +
+    ' o = vec4(best, 0., 1.); }';
+  // the in-between frame: each picture moved part of the way along its motion, mixed, trusting whichever side isn't hidden
+  var FS_FWARP = HEAD + 'uniform sampler2D uImA, uImB, uF01, uF10; uniform float uT; uniform vec2 uPx;' +
+    'void main(){ float t = uT; vec2 f01 = texture(uF01, vUv).xy, f10 = texture(uF10, vUv).xy;' +
+    ' vec2 ft0 = -(1. - t) * t * f01 + t * t * f10, ft1 = (1. - t) * (1. - t) * f01 - t * (1. - t) * f10;' +
+    ' vec2 p0 = vUv + ft0, p1 = vUv + ft1; vec4 a = texture(uImA, p0), b = texture(uImB, p1);' +
+    ' vec2 g0 = texture(uF01, p0).xy; vec2 e0 = (g0 + texture(uF10, p0 + g0).xy) / uPx;' +
+    ' vec2 g1 = texture(uF10, p1).xy; vec2 e1 = (g1 + texture(uF01, p1 + g1).xy) / uPx;' +
+    ' float w0 = (1. - t) * exp(-dot(e0, e0) * 0.25) + 1e-3, w1 = t * exp(-dot(e1, e1) * 0.25) + 1e-3;' +
+    ' o = (a * w0 + b * w1) / (w0 + w1); }';
+  Renderer.prototype.flowOk = function () {
+    if (this._flowOk === undefined) { try { this._flowOk = !!this.gl.getExtension('EXT_color_buffer_float'); if (this._flowOk) { this.pFLuma = this._prog(FS_FLUMA); this.pFGrad = this._prog(FS_FGRAD); this.pFLK = this._prog(FS_FLK); this.pFSmooth = this._prog(FS_FSMOOTH); this.pFWarp = this._prog(FS_FWARP); this.pFPick = this._prog(FS_FPICK); } } catch (e) { this._flowOk = false; } }
+    return this._flowOk;
+  };
+  Renderer.prototype._ffbo = function (w, h) { // half-float target for motion and brightness
+    var gl = this.gl, t = gl.createTexture(), f = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { f: f, t: t, w: w, h: h };
+  };
+  /** Frame in between el A and el B at 0 < t < 1 (pixel motion), written to texture `key`, like accumulate. */
+  Renderer.prototype.interpolate = function (key, elA, elB, w, h, t, mips) {
+    var gl = this.gl, self = this, k = Math.min(1, 1920 / Math.max(w, h)), aw = Math.max(2, Math.round(w * k)), ah = Math.max(2, Math.round(h * k));
+    var r = this.tex[key];
+    if (!r || !r.f || r.aw !== aw || r.ah !== ah) { if (r) this.drop(key); var fb = this._fbo(aw, ah); r = this.tex[key] = { t: fb.t, f: fb.f, aw: aw, ah: ah, w: w, h: h }; }
+    function src(name, el) {
+      var tx = self[name]; if (!tx) { tx = self[name] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+      gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); return tx;
+    }
+    try { var tA = src('flowSrcA', elA), tB = src('flowSrcB', elB); } catch (e) { return this.accumulateTwo(key, elA, elB, w, h, t, mips); }
+    // pyramid: motion worked out at up to 480 px wide, down to ~24 px
+    var bw = Math.min(480, aw), bh = Math.max(8, Math.round(bw * ah / aw)), sig = bw + 'x' + bh;
+    if (!this.flowBufs || this.flowBufs.sig !== sig) {
+      this.flowBufs = { sig: sig, L: [] };
+      for (var lw = bw, lh = bh; lw >= 24 && lh >= 8; lw = Math.round(lw / 2), lh = Math.round(lh / 2)) {
+        this.flowBufs.L.push({ w: lw, h: lh, lum: [this._ffbo(lw, lh), this._ffbo(lw, lh)], grad: [this._ffbo(lw, lh), this._ffbo(lw, lh)], f: [[this._ffbo(lw, lh), this._ffbo(lw, lh)], [this._ffbo(lw, lh), this._ffbo(lw, lh)]] });
+      }
+    }
+    var LV = this.flowBufs.L;
+    gl.bindVertexArray(this.vao); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+    function pass(prog, target, w2, h2, set) { gl.bindFramebuffer(gl.FRAMEBUFFER, target.f); gl.viewport(0, 0, w2, h2); gl.useProgram(prog.p); set(prog.u); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    function bind(unit, tex, loc) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc, unit); }
+    var l, it, dir, cur = [0, 0];
+    for (l = 0; l < LV.length; l++) { // brightness and slopes, both pictures, every level
+      var Lv = LV[l], lod = Math.log2(Math.max(1, aw / Lv.w * (w / aw)));
+      [tA, tB].forEach(function (tx, s) {
+        pass(self.pFLuma, Lv.lum[s], Lv.w, Lv.h, function (u) { bind(0, tx, u.uTex); gl.uniform1f(u.uLod, lod); });
+        pass(self.pFGrad, Lv.grad[s], Lv.w, Lv.h, function (u) { bind(0, Lv.lum[s].t, u.uTex); gl.uniform2f(u.uPx, 1 / Lv.w, 1 / Lv.h); });
+      });
+    }
+    for (dir = 0; dir < 2; dir++) { // A to B, then B to A
+      var prevF = null;
+      for (l = LV.length - 1; l >= 0; l--) {
+        var Lq = LV[l], gA = Lq.grad[dir], gB = Lq.grad[1 - dir], buf = Lq.f[dir], iters = l === LV.length - 1 ? 5 : 3;
+        for (it = 0; it < iters; it++) {   // a step into buf[0], then smoothed into buf[1], which the next step starts from
+          var from = it === 0 ? prevF : buf[1];
+          pass(self.pFLK, buf[0], Lq.w, Lq.h, function (u) { bind(0, gA.t, u.uA); bind(1, gB.t, u.uB); bind(2, from ? from.t : gA.t, u.uF); gl.uniform1f(u.uInit, from ? 0 : 1); gl.uniform2f(u.uPx, 1 / Lq.w, 1 / Lq.h); });
+          pass(self.pFSmooth, buf[1], Lq.w, Lq.h, function (u) { bind(0, buf[0].t, u.uF); bind(1, Lq.lum[dir].t, u.uA); gl.uniform2f(u.uPx, 1 / Lq.w, 1 / Lq.h); });
+        }
+        for (it = 0; it < 2; it++) {   // sharpen the motion at edges: buf[1] -> buf[0] -> buf[1]
+          pass(self.pFPick, buf[0], Lq.w, Lq.h, function (u) { bind(0, buf[1].t, u.uF); bind(1, gA.t, u.uA); bind(2, gB.t, u.uB); gl.uniform2f(u.uPx, 1 / Lq.w, 1 / Lq.h); });
+          pass(self.pFPick, buf[1], Lq.w, Lq.h, function (u) { bind(0, buf[0].t, u.uF); bind(1, gA.t, u.uA); bind(2, gB.t, u.uB); gl.uniform2f(u.uPx, 1 / Lq.w, 1 / Lq.h); });
+        }
+        prevF = buf[1]; cur[dir] = prevF;
+      }
+    }
+    pass(this.pFWarp, r, aw, ah, function (u) { bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); gl.uniform1f(u.uT, t); gl.uniform2f(u.uPx, 1 / LV[0].w, 1 / LV[0].h); });
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, r.t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mips) gl.generateMipmap(gl.TEXTURE_2D);
+    r.ok = true; r.mips = !!mips; r.w = w; r.h = h;
+    return r;
+  };
+  Renderer.prototype.accumulateTwo = function (key, elA, elB, w, h, t, mips) { this.accumulate(key, elA, w, h, 1 - t, true, false, mips); return this.accumulate(key, elB, w, h, t, false, true, mips); };
+
   /** Story layer: a frame-sized canvas redrawn every frame (null = none). Drawn before words and the beat bar. */
   /** 3D story scene for the next draw: {alpha, accent:[r,g,b], light, t, cards:[{key, m, alpha, dim, lod, aspect, hero}]} or null. Card textures are uploaded with upload(key, ..., mips = true). */
   /** A parsed .cube LUT (media.parseCube) or null. */
@@ -3934,8 +4044,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var sFill = Math.max(r.w / sw, r.h / shh), sFit = Math.min(r.w / sw, r.h / shh), base = mode === 'fit' ? sFit : sFill, dx = 0, dy = 0;
       if (mode === 'fill' && sh.focus) {
         var W2 = sw * base, H2 = shh * base;
-        dx = Math.max(-(W2 - r.w) / 2, Math.min((W2 - r.w) / 2, (sh.focus.tx - 0.5) * r.w - (sh.focus.fx - 0.5) * W2));
-        dy = Math.max(-(H2 - r.h) / 2, Math.min((H2 - r.h) / 2, (sh.focus.ty - 0.5) * r.h - (sh.focus.fy - 0.5) * H2));
+        var ffx = L.ff ? L.ff.x : sh.focus.fx, ffy = L.ff ? L.ff.y : sh.focus.fy;
+        dx = Math.max(-(W2 - r.w) / 2, Math.min((W2 - r.w) / 2, (sh.focus.tx - 0.5) * r.w - (ffx - 0.5) * W2));
+        dy = Math.max(-(H2 - r.h) / 2, Math.min((H2 - r.h) / 2, (sh.focus.ty - 0.5) * r.h - (ffy - 0.5) * H2));
         if (sh.mirror) dx = -dx;
       }
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -4138,17 +4249,30 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return d;
   }
   function focusOf(w) {
-    var sx = 0, sy = 0, sw = 0;
-    for (var y = 0; y < AH; y++) for (var x = 0; x < AW; x++) {
-      var nx = (x + 0.5) / AW - 0.5, ny = (y + 0.5) / AH - 0.5, v = w[y * AW + x] * Math.exp(-(nx * nx + ny * ny) / (2 * 0.45 * 0.45));
-      sx += v * (nx + 0.5); sy += v * (ny + 0.5); sw += v;
+    var sx = 0, sy = 0, sw = 0, syy = 0, mx = 0, i, x, y;
+    for (i = 0; i < AW * AH; i++) if (w[i] > mx) mx = w[i];
+    var th = mx * 0.5;   // only the strong part of the map: the subject, not the busy background
+    for (y = 0; y < AH; y++) for (x = 0; x < AW; x++) {
+      var nx = (x + 0.5) / AW - 0.5, ny = (y + 0.5) / AH - 0.5, v = Math.max(0, w[y * AW + x] - th) * Math.exp(-(nx * nx + ny * ny) / (2 * 0.6 * 0.6));
+      sx += v * (nx + 0.5); sy += v * (ny + 0.5); syy += v * (ny + 0.5) * (ny + 0.5); sw += v;
     }
-    if (sw < 1e-3) return { x: 0.5, y: 0.5 };
-    return { x: Math.min(0.85, Math.max(0.15, sx / sw)), y: Math.min(0.85, Math.max(0.15, sy / sw)) };
+    if (sw < 1e-3) return { x: 0.5, y: 0.45 };
+    var my = sy / sw, sdy = Math.sqrt(Math.max(0, syy / sw - my * my));
+    return { x: Math.min(0.9, Math.max(0.1, sx / sw)), y: Math.min(0.88, Math.max(0.1, my - 0.45 * sdy)) };   // toward the top of the subject: faces stay in
   }
   function saliency(fr, mean, out, gain) {
-    var d = fr.rgb;
-    for (var i = 0; i < AW * AH; i++) out[i] += gain * (Math.abs(fr.luma[i] - mean) + 0.5 * (Math.abs(d[i * 4] - fr.r) + Math.abs(d[i * 4 + 2] - fr.b))) / 255;
+    var d = fr.rgb, n = AW * AH, sk = new Float32Array(n), i, x, y;
+    for (i = 0; i < n; i++) {
+      var R = d[i * 4], G = d[i * 4 + 1], B = d[i * 4 + 2], Y = 0.299 * R + 0.587 * G + 0.114 * B, Cb = 128 - 0.169 * R - 0.331 * G + 0.5 * B, Cr = 128 + 0.5 * R - 0.419 * G - 0.081 * B;
+      sk[i] = (Y > 45 && Y < 245 && Cb > 77 && Cb < 127 && Cr > 135 && Cr < 175 && R > G && R > B) ? 1 : 0;   // skin-coloured
+    }
+    for (y = 0; y < AH; y++) for (x = 0; x < AW; x++) {
+      i = y * AW + x;
+      var dens = 0, cnt = 0;   // a person is a patch of skin; a few skin-coloured specks in the background are not
+      if (sk[i]) for (var yy = Math.max(0, y - 2); yy <= Math.min(AH - 1, y + 2); yy++) for (var xx = Math.max(0, x - 2); xx <= Math.min(AW - 1, x + 2); xx++) { dens += sk[yy * AW + xx]; cnt++; }
+      var skin = sk[i] ? Math.pow(dens / cnt, 2) : 0;
+      out[i] += gain * ((Math.abs(fr.luma[i] - mean) + 0.5 * (Math.abs(d[i * 4] - fr.r) + Math.abs(d[i * 4 + 2] - fr.b))) / 255 * 0.35 + 2.5 * skin);
+    }
   }
 
   // ---------- element helpers -------------------------------------------------
@@ -4239,8 +4363,22 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         saliency(a, sa.mean, weights, 0.35);
         acc.b += sa.b; acc.c += sa.c; acc.temp += sa.temp; acc.cx += sa.cx;
       }
-      var k = at.length;
-      return { w: w, h: h, duration: dur, still: false, thumb: th, stats: { b: acc.b / k, c: acc.c / k, temp: acc.temp / k, cx: acc.cx / k, motion: motion / k / dt * 0.12 }, col: col(), focus: focusOf(weights), hash: hash };
+      var k = at.length, ftrack = [], nsamp = Math.max(3, Math.min(16, Math.round(dur / 1.5))), prevF = null;
+      for (var qq = 0; qq < nsamp; qq++) {
+        var tq = Math.min(Math.max(0, dur - 0.06), (qq + 0.5) / nsamp * dur);
+        try {
+          await seek(v, tq); var fq = frameData(v), wq = new Float32Array(AW * AH), stq = stats(fq);
+          saliency(fq, stq.mean, wq, 1);
+          if (prevF) for (var pp = 0; pp < AW * AH; pp++) wq[pp] += Math.abs(fq.luma[pp] - prevF.luma[pp]) / 255 * 0.8;   // what changed since the last look
+          for (pp = 0; pp < AW * AH; pp++) wq[pp] += weights[pp] * 0.12;   // and a little of the whole clip's picture
+          var pq = focusOf(wq); ftrack.push({ t: +tq.toFixed(2), x: +pq.x.toFixed(3), y: +pq.y.toFixed(3) }); prevF = fq;
+        } catch (e) { break; }
+      }
+      for (qq = 1; qq + 1 < ftrack.length; qq++) { ftrack[qq].sx = (ftrack[qq - 1].x + 2 * ftrack[qq].x + ftrack[qq + 1].x) / 4; ftrack[qq].sy = (ftrack[qq - 1].y + 2 * ftrack[qq].y + ftrack[qq + 1].y) / 4; }
+      ftrack.forEach(function (p) { if (p.sx !== undefined) { p.x = +p.sx.toFixed(3); p.y = +p.sy.toFixed(3); delete p.sx; delete p.sy; } });
+      var fAll = focusOf(weights);
+      if (ftrack.length) { var ax = 0, ay = 0; ftrack.forEach(function (p) { ax += p.x; ay += p.y; }); fAll = { x: +(0.5 * fAll.x + 0.5 * ax / ftrack.length).toFixed(3), y: +(0.5 * fAll.y + 0.5 * ay / ftrack.length).toFixed(3) }; }
+      return { w: w, h: h, duration: dur, still: false, thumb: th, stats: { b: acc.b / k, c: acc.c / k, temp: acc.temp / k, cx: acc.cx / k, motion: motion / k / dt * 0.12 }, col: col(), focus: fAll, ftrack: ftrack.length > 1 ? ftrack : null, hash: hash };
     } finally { release(v); }
   }
 
@@ -7280,7 +7418,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       rating: m.rating || 0, tags: m.tags || [], excluded: !!m.excluded, energyUser: m.energyUser || 0, focusUser: m.focusUser || null, ai: m.ai || null, motion: m.motion || null, sounds: m.sounds || null, dupGroup: null, range: m.range || null, pool: m.pool || 'both', people: m.people || [], hold: m.hold || 0, explicitUser: m.explicitUser >= 0 ? m.explicitUser : -1, track: m.track || null, partUser: m.partUser || 0 };
   }
   function saveMeta(c) { meta[c.key] = { rating: c.rating, tags: c.tags, excluded: c.excluded, energyUser: c.energyUser, focusUser: c.focusUser, ai: c.ai, motion: c.motion, sounds: c.sounds, range: c.range, pool: c.pool, people: c.people || [], hold: c.hold || 0, explicitUser: c.explicitUser >= 0 ? c.explicitUser : -1, track: c.track || null, partUser: c.partUser || 0 }; saveSoon(); }
-  function applyAnalysis(c, a) { ['w', 'h', 'duration', 'still', 'stats', 'col', 'focus', 'hash', 'thumb'].forEach(function (k) { if (a[k] !== undefined) c[k] = a[k]; }); c.analyzed = true; }
+  function applyAnalysis(c, a) { ['w', 'h', 'duration', 'still', 'stats', 'col', 'focus', 'ftrack', 'hash', 'thumb'].forEach(function (k) { if (a[k] !== undefined) c[k] = a[k]; }); c.analyzed = true; }
 
   async function analyzeClips() {
     var todo = state.clips.filter(function (c) { return !c.analyzed && !c.failed; }), total = todo.length, done = 0;
@@ -7343,7 +7481,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var introId = state.settings.intro && state.settings.intro.clipId;
     return state.clips.filter(function (c) { return c.analyzed && (passes(c) || (c.id === introId && !c.failed)); }).map(function (c) {
       return { id: c.id, path: c.rel, name: c.name, w: c.w, h: c.h, duration: c.duration, still: c.still, rating: c.rating || (c.ai ? c.ai.quality : 0), stats: c.stats,
-        focus: c.focusUser || (c.ai && c.ai.focus) || c.focus || { x: 0.5, y: 0.5 }, dupGroup: c.dupGroup, range: c.range || null, pool: c.pool || 'both', energyUser: energyOf(c), explicit: c.explicitUser >= 0 ? c.explicitUser : (c.ai && c.ai.explicit >= 0 ? c.ai.explicit : -1), look: c.ai && c.ai.look ? c.ai.look : null, motion: c.motion || null, people: c.people || [], hold: c.hold || 0, col: c.col || null, tags: (c.tags || []).concat((c.ai && c.ai.tags) || []), part: c.partUser || 0 };
+        focus: c.focusUser || (c.ai && c.ai.focus) || c.focus || { x: 0.5, y: 0.5 }, ftrack: (c.focusUser || (c.ai && c.ai.focus)) ? null : (c.ftrack || null), dupGroup: c.dupGroup, range: c.range || null, pool: c.pool || 'both', energyUser: energyOf(c), explicit: c.explicitUser >= 0 ? c.explicitUser : (c.ai && c.ai.explicit >= 0 ? c.ai.explicit : -1), look: c.ai && c.ai.look ? c.ai.look : null, motion: c.motion || null, people: c.people || [], hold: c.hold || 0, col: c.col || null, tags: (c.tags || []).concat((c.ai && c.ai.tags) || []), part: c.partUser || 0 };
     });
   }
   function tileHtml(c, i) {
@@ -8761,7 +8899,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var wasPlaying = !player.paused; player.pause();
     state.exporting = true; renderer.exporting = true; state.exportSize = [w, h]; clearPool(pool); resizeView();
     var brand = !pv && window.RF && RF.tgBrand ? String(RF.tgBrand) : '', wmCv = (pv || brand) ? document.createElement('canvas') : null; if (wmCv) { wmCv.width = w; wmCv.height = h; }
-    var xp = {}, started = performance.now(), total = f1 - f0, a0 = Math.round(f0 / fps * sr), gop = Math.max(1, Math.round(fps * 2)), view = $('#view');
+    var xp = {}, started = performance.now(), total = f1 - f0, a0 = Math.round(f0 / fps * sr), gop = Math.max(1, Math.round(fps * ((window.RF && RF.gopSec) || 2))), view = $('#view');
     try {
       if (state.x.interp) await prepareInterp(plan, fps);
       if (container === 'mp4') { status('Encoding audio…'); await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux); }
@@ -8791,6 +8929,14 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
                   await media.seek(ip.el, Math.max(0, Math.min(ip.t, (ip.el.duration || 1e9) - 0.02))); renderer.upload('s' + k, ip.el, e2.clip.w, e2.clip.h, mips);
                 } else { await media.seek(e2.el, smp[0].src); renderer.upload('s' + k, e2.el, e2.clip.w, e2.clip.h, mips); }
                 e2.shown = key1; e2.blend = false;
+              } else if (smp0.flowT !== undefined && smp.length === 2 && plan.settings.timing.rampSmooth === 'flow' && renderer.interpolate && renderer.flowOk()) { // pixel motion
+                e2.helpers = e2.helpers || [];
+                if (!e2.helpers.length) { var hv0 = document.createElement('video'); hv0.muted = true; hv0.preload = 'auto'; hv0.playsInline = true; hv0.src = e2.clip.url; e2.helpers.push(hv0); }
+                var hB = e2.helpers[0];
+                if (hB.readyState < 1) await new Promise(function (res) { hB.addEventListener('loadedmetadata', res, { once: true }); hB.addEventListener('error', res, { once: true }); });
+                await Promise.all([media.seek(e2.el, smp[0].src), media.seek(hB, smp[1].src)]);
+                renderer.interpolate('s' + k, e2.el, hB, e2.clip.w, e2.clip.h, smp[1].w / (smp[0].w + smp[1].w), mips);
+                e2.shown = null; e2.blend = true;
               } else { // frame blending / motion blur: several source frames into one texture, seeked in parallel on helper copies of the clip
                 var els = [e2.el];
                 e2.helpers = e2.helpers || [];
@@ -10674,13 +10820,24 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; S.settings.comp.fps = 30;
     if (o.seed) S.settings.seed = o.seed;
     applyHouse(S.settings, o);
-    if (pcMode()) { S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 }); S.settings.timing.rampSmooth = 'blur'; }
+    if (pcMode()) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 });
+    S.settings.timing.rampSmooth = 'flow';   // slow parts: pixel motion (in-between frames from how the pixels move), fast parts: motion blur
     A.replan();
     await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
     // length: what the customer picked; the cut is centred on the song's strongest drop so there is always one in it
     var dur = S.plan.comp.duration, L = Math.min(dur, o.seconds || maxSeconds || 90), win = pickWindow(S.audio.st, dur, L);
     S.x.from = win[0]; S.x.to = win[0] + L;
     if (win[2]) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (drop at ' + fmtT(win[1]) + ')');
+    // long video: Telegram's 50 MB would squeeze it, so first make a full-quality copy and keep it here; it's only uploaded if you tap "Send HD link" in the bot
+    var hdMb = 0, pcH = pcMode(), tgRate = ((pcH ? 46.5 : 44) * 8 - 0.2 * L) / L;
+    if (state.hdOn && !o.mine && tgRate < (pcH ? 9 : 4.5)) {
+      S.x.container = auto.pcmOnly ? 'mov' : 'mp4'; S.x.mbps = pcH ? 18 : 9; fit.off = true;
+      setMsg('#' + o.id + ': rendering the HD copy first (' + Math.round(L) + ' s at ' + S.x.mbps + ' Mbps)…');
+      auto.target = o.id; auto.hold = true; auto.blob = null;
+      try { await A.exportVideo(); } finally { fit.off = false; }
+      if (auto.blob) { await hdStore('put', o.id, { blob: auto.blob.blob, name: auto.blob.name, at: Date.now() }); hdMb = auto.blob.blob.size / 1048576; }
+      auto.blob = null;
+    }
     // first try MP4 with AAC sound; if the finished file has no usable sound (some iPhones), render again as MOV with plain PCM sound
     var tries = auto.pcmOnly ? ['mov'] : ['mp4', 'mov'];
     for (var ti = 0; ti < tries.length; ti++) {
@@ -10703,7 +10860,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       setMsg('#' + o.id + ': the AAC sound came out silent on this device, rendering again with plain audio…');
     }
     if (!ok) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': the finished video seems to have no sound. Check it before sending.')).catch(function () {});
-    setMsg('#' + o.id + ': sending…'); await sendBlob(auto.blob.blob, auto.blob.name, o.id, []);
+    setMsg('#' + o.id + ': sending…'); await sendBlob(auto.blob.blob, auto.blob.name, o.id, [], hdMb ? '&hd=' + Math.max(1, Math.round(hdMb)) + '&mbps=' + S.x.mbps.toFixed(1) : '');
   }
   // ---- House settings: on every automatic edit, on top of the chosen style ----
   var HOUSE_SCROLL = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Building Intensity', 'Drop Riser', 'Flow', 'Rapid Fire'];
@@ -10893,6 +11050,35 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function pcMode() { try { var v = localStorage.getItem('rfPc'); if (v !== null) return v === '1'; } catch (e) {} return /tdesktop|macos|weba|webk|^web$|unigram|station/.test(TG.platform || ''); }
   function setPc(on) { try { localStorage.setItem('rfPc', on ? '1' : '0'); } catch (e) {} return api('/api/mode?pc=' + (on ? 1 : 0)).then(function (r) { return r.json(); }).then(function (d) { stErr = ''; stInfo = (on ? '🖥 PC mode: 1080p, customers can send up to ' : '📱 Phone mode: 720p, customers can send up to ') + d.maxClips + ' files.'; drawStation(); }).catch(function (e) { stErr = e.message; drawStation(); }); }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
+  // ---- HD copies (kept in this browser until you answer in the bot; anything older than 2 days is removed) ----
+  function hdStore(op, key, val) {
+    return new Promise(function (res) {
+      try {
+        var rq = indexedDB.open('rf-hd', 1);
+        rq.onupgradeneeded = function () { rq.result.createObjectStore('v'); };
+        rq.onsuccess = function () {
+          var db = rq.result, tx = db.transaction('v', op === 'get' || op === 'keys' ? 'readonly' : 'readwrite'), st = tx.objectStore('v');
+          var r = op === 'get' ? st.get(key) : op === 'put' ? st.put(val, key) : op === 'keys' ? st.getAllKeys() : st.delete(key);
+          tx.oncomplete = function () { db.close(); res(op === 'get' || op === 'keys' ? r.result : true); }; tx.onerror = function () { db.close(); res(null); };
+        };
+        rq.onerror = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+  }
+  async function hdTidy() { var ks = (await hdStore('keys')) || []; for (var i = 0; i < ks.length; i++) { var r = await hdStore('get', ks[i]); if (!r || Date.now() - r.at > 2 * 86400000) await hdStore('del', ks[i]); } }
+  async function hdUpload(id) {
+    var rec = await hdStore('get', id);
+    if (!rec || !rec.blob) { await api('/api/hd/lost?order=' + encodeURIComponent(id)); return; }
+    var size = rec.blob.size, CH = 40 * 1048576, parts = [];
+    setMsg('#' + id + ': uploading the HD copy (' + Math.round(size / 1048576) + ' MB)…');
+    await api('/api/hd/start?order=' + encodeURIComponent(id), { method: 'POST' });
+    for (var n = 0, off = 0; off < size; n++, off += CH) {
+      setMsg('#' + id + ': uploading the HD copy… ' + Math.round(off / size * 100) + '%');
+      parts.push(await (await api('/api/hd/part?order=' + encodeURIComponent(id) + '&n=' + (n + 1), { method: 'POST', body: rec.blob.slice(off, Math.min(size, off + CH)) })).json());
+    }
+    await api('/api/hd/done?order=' + encodeURIComponent(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parts: parts }) });
+    await hdStore('del', id); setMsg('#' + id + ': HD link sent ✅');
+  }
   async function wipeOrder() {
     try { if (window.RF.app.setLutText) window.RF.app.setLutText(null); } catch (e) {}
     window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false;
@@ -10924,6 +11110,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (auto.on) return; auto.on = true; render();
     var ping = function () { if (auto.on) api('/api/ping?on=1').catch(function () {}); }; ping(); clearInterval(auto.ping); auto.ping = setInterval(ping, 60000);   // tells the bot you are online
     try { await api('/api/mode?pc=' + (pcMode() ? 1 : 0)); } catch (e) {}
+    hdTidy().catch(function () {});
     try { if (navigator.wakeLock) auto.lock = await navigator.wakeLock.request('screen'); } catch (e) {}
     haptic();
     while (auto.on) {
@@ -10931,6 +11118,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         while (auto.paused && auto.on) await sleep(1000);
         if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
         var q = await (await api('/api/queue')).json(), L = q.orders || [];
+        state.hdOn = !!q.hd;
+        for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
+        if (q.hdq && q.hdq.length) { try { await hdUpload(q.hdq[0]); } catch (e) { setMsg('HD upload problem: ' + e.message + ' (trying again)'); await sleep(5000); } continue; }
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
         try { await renderOrder(o, q.maxSeconds); auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: true }); setMsg('#' + o.id + ' sent ✅'); }
@@ -10943,11 +11133,11 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function stopAuto() { auto.on = false; clearInterval(auto.ping); api('/api/ping?on=0').catch(function () {}); try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg('Auto-render stopped.'); }
 
   // ---- exports: Telegram can't save downloads, so finished files are sent through the bot ----
-  function sendBlob(blob, name, orderId, btns) {
+  function sendBlob(blob, name, orderId, btns, extraQ) {
     btns.forEach(function (b) { b.disabled = true; });
     note('Sending ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB) to Telegram…');
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
-    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : ''), { method: 'POST', body: blob })
+    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (extraQ || ''), { method: 'POST', body: blob })
       .then(function () {
         haptic(); closeSheet();
         if (orderId === 'mine') { state.mine = null; state.active = null; wipeOrder().then(function () { note('Sent to Telegram. Your files were cleared from this device.'); }); }
@@ -10964,8 +11154,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   // every export made here has to fit through the bot (50 MB): the app caps its bitrate to this, and an export that still
   // comes out too big is made again a bit smaller, automatically
   var fit = { scale: 1, redo: 0 };
+  window.RF.gopSec = 4;   // a keyframe every 4 s instead of 2: the bits go into the picture
   window.RF.tgCap = function (sec, pcmAudio) {
-    if (!(sec > 0)) return 0;
+    if (!(sec > 0) || fit.off) return 0;   // the HD copy isn't capped
     var audioBits = (pcmAudio ? 1.54e6 : 0.2e6) * sec, total = 46.5 * 1048576 * 8 * fit.scale;
     return Math.max(600e3, Math.round((total - audioBits) / sec));
   };
