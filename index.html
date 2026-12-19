@@ -467,6 +467,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <h3>Frame</h3>
       <label class="row"><span>Size</span><select id="compPreset"><option value="1920x1080">1920 × 1080</option><option value="3840x2160">3840 × 2160 (4K)</option><option value="2560x1080">2560 × 1080 wide</option><option value="1080x1920">1080 × 1920 vertical</option><option value="720x1280">720 × 1280 vertical (phone)</option><option value="960x960">960 × 960 square (phone)</option><option value="1080x1350">1080 × 1350 (4:5)</option><option value="1080x1080">1080 × 1080</option><option value="1280x720">1280 × 720</option><option value="1280x640">1280 × 640 (2:1, NoodleDude)</option><option value="2560x1280">2560 × 1280 (2:1)</option></select>
         <select data-k="comp.fps" data-num title="Frames per second"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label>
+      <label class="row" title="When the export has more frames per second than a clip (for example 30 fps clips in a 60 fps export), the missing frames are made with pixel motion on your graphics card instead of showing each frame twice. Needs Ramp smoothing set to Pixel motion. No helper app needed."><span>Fill frames</span><input type="checkbox" data-x="flowFill"> <span class="muted">pixel motion for clips with fewer fps</span></label>
       <label class="row" title="When the export frame rate is higher than a clip's (for example 30 fps clips in a 60 fps export), the in-between frames are made with AI (RIFE on your GPU) instead of repeating frames. Only the parts of each clip the edit uses are processed, once, and kept for next time. Needs the downloader running."><span>Smooth motion</span><input type="checkbox" data-x="interp"> <span class="muted">AI in-between frames for clips with fewer fps</span></label>
     </div>
     <div class="group">
@@ -3007,8 +3008,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
    */
   function rampSamples(s, t, fps, mode, clipFps, q) {
     var a = srcTime(s, t);
-    if (s.still || mode === 'off' || !(s.ramp || s.slow || s.hitmap)) return [{ src: a, w: 1 }];
     q = q || {};
+    var fillOn = mode === 'flow' && q.fill && fps > (clipFps || 30) * 1.15;   // the export has more frames than the clip: make the missing ones
+    if (s.still || mode === 'off' || (!(s.ramp || s.slow || s.hitmap) && !fillOn)) return [{ src: a, w: 1 }];
     var v = srcSpeed(s, t), cf = clipFps || 30, out = [], i, sh = clamp((q.shutter || 270) / 360, 0.1, 1), mx = Math.max(2, q.max || 8);
     if (v > 1.15 && (mode === 'blur' || mode === 'flow')) {
       var span = (srcTime(s, t + 1 / fps) - a) * sh, k = Math.round(clamp(span * cf * (mx > 8 ? 2 : 1), 2, mx)), tot = 0; // more samples than source frames: sub-frame moments blend neighbours
@@ -3016,7 +3018,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       out.forEach(function (o) { o.w /= tot; });
       return out;
     }
-    if (v < 0.92 && v > 0.01) {
+    if ((v < 0.92 || (fillOn && v <= 1.15)) && v > 0.01) {
       var f = a * cf - 0.5, i0 = Math.floor(f), fr = f - i0;
       if (fr < 0.04 || fr > 0.96) return [{ src: (Math.round(f) + 0.5) / cf, w: 1 }];
       var two = [{ src: (i0 + 0.5) / cf, w: 1 - fr }, { src: (i0 + 1.5) / cf, w: fr }]; two.flowT = fr; return two;
@@ -4344,6 +4346,40 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return { size: size, data: new Float32Array(data), min: min, max: max, title: title };
   }
 
+  /** Frames per second of an MP4/MOV, from its video track's timing table (null if it can't tell). */
+  async function fileFps(url) {
+    try {
+      var blob = await (await fetch(url)).blob(), size = blob.size, off = 0, moov = null;
+      async function bytes(a, n) { return new DataView(await blob.slice(a, Math.min(size, a + n)).arrayBuffer()); }
+      for (var guard = 0; off + 8 <= size && guard < 64; guard++) {   // top-level boxes: find moov (start or end of the file)
+        var h = await bytes(off, 16), bs = h.getUint32(0), ty = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7)), hl = 8;
+        if (bs === 1) { bs = h.getUint32(8) * 4294967296 + h.getUint32(12); hl = 16; } else if (bs === 0) bs = size - off;
+        if (bs < 8) break;
+        if (ty === 'moov') { if (bs > 64 * 1048576) return null; moov = await bytes(off, bs); break; }
+        off += bs;
+      }
+      if (!moov) return null;
+      var best = null;
+      (function walk(a, b, inVideo, ts) {
+        var p = a;
+        while (p + 8 <= b) {
+          var bs2 = moov.getUint32(p), t2 = String.fromCharCode(moov.getUint8(p + 4), moov.getUint8(p + 5), moov.getUint8(p + 6), moov.getUint8(p + 7));
+          if (bs2 < 8 || p + bs2 > b) break;
+          if (t2 === 'trak') { var tr = { video: false, ts: 0 }; walk(p + 8, p + bs2, tr, tr); if (tr.video && tr.fps && !best) best = tr.fps; }
+          else if (t2 === 'mdia' || t2 === 'minf' || t2 === 'stbl') walk(p + 8, p + bs2, inVideo, ts);
+          else if (t2 === 'hdlr' && inVideo) { if (String.fromCharCode(moov.getUint8(p + 16), moov.getUint8(p + 17), moov.getUint8(p + 18), moov.getUint8(p + 19)) === 'vide') inVideo.video = true; }   // MOV has a second hdlr (data) inside minf
+          else if (t2 === 'mdhd' && inVideo) inVideo.ts = moov.getUint8(p + 8) === 1 ? moov.getUint32(p + 28) : moov.getUint32(p + 20);
+          else if (t2 === 'stts' && inVideo) {   // the most common frame duration
+            var n = moov.getUint32(p + 12), top = 0, dl = 0;
+            for (var e = 0; e < n && e < 4096; e++) { var cnt = moov.getUint32(p + 16 + e * 8), del = moov.getUint32(p + 20 + e * 8); if (cnt > top && del > 0) { top = cnt; dl = del; } }
+            if (dl && inVideo.ts) inVideo.fps = inVideo.ts / dl;
+          }
+          p += bs2;
+        }
+      })(8, moov.byteLength, null, 0);   // inside moov
+      return best && best > 5 && best < 241 ? +best.toFixed(3) : null;
+    } catch (e) { return null; }
+  }
   async function analyze(url, isImage) {
     var weights = new Float32Array(AW * AH), sum = [0, 0, 0], sq = [0, 0, 0], n = 0;
     function addCol(fr) { for (var k = 0; k < 3; k++) { sum[k] += fr.sum[k]; sq[k] += fr.sq[k]; } n += fr.n; }
@@ -4386,7 +4422,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       ftrack.forEach(function (p) { if (p.sx !== undefined) { p.x = +p.sx.toFixed(3); p.y = +p.sy.toFixed(3); delete p.sx; delete p.sy; } });
       var fAll = focusOf(weights);
       if (ftrack.length) { var ax = 0, ay = 0; ftrack.forEach(function (p) { ax += p.x; ay += p.y; }); fAll = { x: +(0.5 * fAll.x + 0.5 * ax / ftrack.length).toFixed(3), y: +(0.5 * fAll.y + 0.5 * ay / ftrack.length).toFixed(3) }; }
-      return { w: w, h: h, duration: dur, still: false, thumb: th, stats: { b: acc.b / k, c: acc.c / k, temp: acc.temp / k, cx: acc.cx / k, motion: motion / k / dt * 0.12 }, col: col(), focus: fAll, ftrack: ftrack.length > 1 ? ftrack : null, hash: hash };
+      var fpsF = await fileFps(url);
+      return { w: w, h: h, duration: dur, still: false, thumb: th, stats: { b: acc.b / k, c: acc.c / k, temp: acc.temp / k, cx: acc.cx / k, motion: motion / k / dt * 0.12 }, col: col(), focus: fAll, ftrack: ftrack.length > 1 ? ftrack : null, hash: hash, fps: fpsF || 0 };
     } finally { release(v); }
   }
 
@@ -7138,7 +7175,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     aopts: { lockFrames: false, bpm: 0, offsetMs: 0, tightness: 0.6, sensitivity: 0.5, beatsPerBar: 4, downbeatShift: 0, quiet: 0.35, high: 0.65, manualOn: false, sections: [] },
     filters: { minRating: 0, search: '', maxExplicit: 5 },
     ai: { preset: 'generic', url: 'http://localhost:11434/v1', model: '', key: '', frames: 3, nsfw: false },
-    x: { container: 'mov', quality: 0.16, from: 0, to: 0, aeGlow: '', aeChroma: '', aeGrade: '', rateMode: 'variable', mbps: 0, pvLen: 15, pvStart: 'drop', pvScale: 0.5, pvQuality: 0.08, wmText: 'PREVIEW', wmOpacity: 0.35, wmSize: 1, wmShow: false, ytFolder: '', rgFolder: '', rgCount: 20, rgBrowser: '', rgOrder: 'latest', rgTags: '', rgCreators: '', rgFresh: true, rgSites: ['redgifs'], rgTotal: 30, rgKind: 'video', rgTagMatch: 'any', interp: false },
+    x: { container: 'mov', quality: 0.16, from: 0, to: 0, aeGlow: '', aeChroma: '', aeGrade: '', rateMode: 'variable', mbps: 0, pvLen: 15, pvStart: 'drop', pvScale: 0.5, pvQuality: 0.08, wmText: 'PREVIEW', wmOpacity: 0.35, wmSize: 1, wmShow: false, ytFolder: '', rgFolder: '', rgCount: 20, rgBrowser: '', rgOrder: 'latest', rgTags: '', rgCreators: '', rgFresh: true, rgSites: ['redgifs'], rgTotal: 30, rgKind: 'video', rgTagMatch: 'any', interp: false, flowFill: true },
     fs: { device: 'handy', source: 'hits', mode: 'stroke', onHit: 'down', min: 5, max: 95, follow: true, maxSpeed: 400, minCycle: 250, offsetMs: 0, useRange: true, detail: 0.12, smooth: 0.06, panels: 'bar', snap: 0.3, motionMin: 1, loudDepth: 1, quietDepth: 0.2, ease: 'smooth', easeAmt: 0.8, downUp: 1, vib: true, vibBeats: 4, vibRate: 10, vibAmt: 0.25, patSet: 'both', patText: '', patEvery: 2, patSeed: 1 },
     audio: { name: '', url: '', buffer: null, an: null, st: null },
     clips: [], byId: {}, sel: {}, lastClick: -1, visible: [], refId: null,
@@ -7426,7 +7463,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       rating: m.rating || 0, tags: m.tags || [], excluded: !!m.excluded, energyUser: m.energyUser || 0, focusUser: m.focusUser || null, ai: m.ai || null, motion: m.motion || null, sounds: m.sounds || null, dupGroup: null, range: m.range || null, pool: m.pool || 'both', people: m.people || [], hold: m.hold || 0, explicitUser: m.explicitUser >= 0 ? m.explicitUser : -1, track: m.track || null, partUser: m.partUser || 0 };
   }
   function saveMeta(c) { meta[c.key] = { rating: c.rating, tags: c.tags, excluded: c.excluded, energyUser: c.energyUser, focusUser: c.focusUser, ai: c.ai, motion: c.motion, sounds: c.sounds, range: c.range, pool: c.pool, people: c.people || [], hold: c.hold || 0, explicitUser: c.explicitUser >= 0 ? c.explicitUser : -1, track: c.track || null, partUser: c.partUser || 0 }; saveSoon(); }
-  function applyAnalysis(c, a) { ['w', 'h', 'duration', 'still', 'stats', 'col', 'focus', 'ftrack', 'hash', 'thumb'].forEach(function (k) { if (a[k] !== undefined) c[k] = a[k]; }); c.analyzed = true; }
+  function applyAnalysis(c, a) { ['w', 'h', 'duration', 'still', 'stats', 'col', 'focus', 'ftrack', 'hash', 'thumb', 'fps'].forEach(function (k) { if (a[k] !== undefined) c[k] = a[k]; }); c.analyzed = true; }
 
   async function analyzeClips() {
     var todo = state.clips.filter(function (c) { return !c.analyzed && !c.failed; }), total = todo.length, done = 0;
@@ -8936,7 +8973,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           jobs.push((async function (e2, k, src, mips) {
             try {
               if (e2.el.readyState < 1) await new Promise(function (res) { e2.el.addEventListener('loadedmetadata', res, { once: true }); e2.el.addEventListener('error', res, { once: true }); });
-              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, 30, { shutter: BFq.shutter, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
+              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, (e2.clip.fps > 5 ? e2.clip.fps : 30), { fill: state.x.flowFill !== false, shutter: BFq.shutter, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
               // samples that land on the same source frame are merged (same picture, weights added): identical result, fewer seeks
               var smp = [];
               smp0.forEach(function (x) { var sv = clamp(x.src, 0, lim), lst = smp[smp.length - 1]; if (lst && Math.abs(lst.src - sv) < 1 / 120) lst.w += x.w; else smp.push({ src: sv, w: x.w }); });
