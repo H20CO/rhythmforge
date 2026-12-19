@@ -19,6 +19,7 @@
 //   INVITE_TRIAL_BONUS    extra free-trial seconds for someone who joins with a friend's link (default 15; 0 = off)
 //   INVITE_FRIEND_CREDITS credits for them instead when there is no free trial (default 5)
 //   INVITE_MILESTONES     bonus credits at invite counts, e.g. 3:8,10:25,25:60 (default); off = none
+//   RECOMMEND_STYLE       style shown first as recommended (default Owner's Special; off = none) · RECOMMEND_SHAPE: h, v or q (default h)
 //   STREAK_BONUS          bonus credits for claiming /daily 7 days in a row (default 3; 0 = no streaks); STREAK_DAYS changes the 7
 //   INVITE_PAID           1 = invite credits only after the friend pays for a video with Stars (default: their first video of any kind)
 //   TRIAL_CLIPS           most photos/videos in the free trial (default 10)
@@ -227,6 +228,10 @@ const I18N = [
   ['🧪 Tester: free', '🧪 Tester: gratis', '🧪 Тестер: бесплатно', '🧪 Testador: grátis'],
   ["🧪 You're now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!", '🧪 Ahora eres tester de RhythmGen: tus videos son gratis (llevan una pequeña marca abajo). ¡Gracias por ayudar!', '🧪 Теперь вы тестер RhythmGen: ваши видео бесплатны (с небольшой подписью внизу). Спасибо за помощь!', '🧪 Agora você é testador do RhythmGen: seus vídeos são grátis (com uma pequena marca embaixo). Obrigado pela ajuda!'],
   ['Your tester access ended. Thanks for testing!', 'Tu acceso de tester terminó. ¡Gracias por probar!', 'Ваш доступ тестера закончился. Спасибо за тестирование!', 'Seu acesso de testador terminou. Obrigado por testar!'],
+  ['👑 {1} (recommended)', '👑 {1} (recomendado)', '👑 {1} (рекомендуем)', '👑 {1} (recomendado)'],
+  ['{1} {2} (recommended)', '{1} {2} (recomendado)', '{1} {2} (рекомендуем)', '{1} {2} (recomendado)'],
+  ['👑 <b>Recommended:</b>', '👑 <b>Recomendado:</b>', '👑 <b>Рекомендуем:</b>', '👑 <b>Recomendado:</b>'],
+  ['👑 Recommended: <b>{1}</b>', '👑 Recomendado: <b>{1}</b>', '👑 Рекомендуем: <b>{1}</b>', '👑 Recomendado: <b>{1}</b>'],
   ['^Cancelled.$', 'Cancelado.', 'Отменено.', 'Cancelado.'],
   ['⬇️ <b>Your video in full HD quality</b>', '⬇️ <b>Tu video en calidad HD completa</b>', '⬇️ <b>Ваше видео в полном HD-качестве</b>', '⬇️ <b>Seu vídeo em qualidade HD completa</b>'],
   ['The video above was compressed to fit Telegram. Here is the sharp version to watch or save:', 'El video de arriba se comprimió para caber en Telegram. Aquí está la versión nítida para ver o guardar:', 'Видео выше сжато, чтобы поместиться в Telegram. Вот чёткая версия — смотрите или сохраняйте:', 'O vídeo acima foi comprimido para caber no Telegram. Aqui está a versão nítida para assistir ou salvar:'],
@@ -1425,20 +1430,27 @@ async function onUpdate(env, u) {
   }
 }
 
+// your picks, shown first: RECOMMEND_STYLE (default "Owner's Special"; off = none) and RECOMMEND_SHAPE (h, v or q; default h)
+const normName = x => String(x || '').toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim();
+const recStyle = env => { const v = String(env.RECOMMEND_STYLE ?? "Owner's Special").trim(); return /^(off|none|0)$/i.test(v) ? '' : v; };
+const recShape = env => { const v = String(env.RECOMMEND_SHAPE ?? 'h').trim().toLowerCase(); return SHAPES[v] ? v : ''; };
 async function askPreset(env, d) {
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
   if (d.custom) { d.step = 'notes'; await putJ(env, 'draft:' + d.chat, d, 86400); return say(env, d.chat, `${d.clips.length} file${d.clips.length === 1 ? '' : 's'} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…`); }
   d.step = 'preset'; await putJ(env, 'draft:' + d.chat, d, 86400);
   const L = await allPresets(env), rows = [], ST = await myStyles(env);
-  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: (ST[n] ? '⭐ ' : '') + n, callback_data: 'p:' + (i + j) })));
+  const ri = recStyle(env) ? L.findIndex(n => normName(n) === normName(recStyle(env))) : -1;   // the recommended style gets its own button on top
+  if (ri >= 0) rows.push([{ text: '👑 ' + L[ri] + ' (recommended)', callback_data: 'p:' + ri }]);
+  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: (ST[n] ? '⭐ ' : '') + n, callback_data: 'p:' + (i + j) })).filter(b => b.callback_data !== 'p:' + ri));
   rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
-  const list = L.map(n => `<b>${ST[n] ? '⭐ ' : ''}${esc(n)}</b>: ${esc(DESC[n] || (ST[n] && ST[n].d) || 'a custom style')}`).join('\n');
-  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you`, { reply_markup: { inline_keyboard: rows } });
+  const line = n => `<b>${ST[n] ? '⭐ ' : ''}${esc(n)}</b>: ${esc(DESC[n] || (ST[n] && ST[n].d) || 'a custom style')}`;
+  const list = (ri >= 0 ? `👑 <b>Recommended:</b> ${line(L[ri])}\n\n` : '') + L.filter((n, i) => i !== ri).map(line).join('\n');
+  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you`, { reply_markup: { inline_keyboard: rows.filter(r => r.length) } });
 }
 
 async function askShape(env, d) {
   d.step = 'shape'; await putJ(env, 'draft:' + d.chat, d, 86400);
-  return say(env, d.chat, `Style: <b>${esc(d.preset)}</b> ✔️ (${esc(await descOf(env, d.preset))})\nWhich format?`, { reply_markup: { inline_keyboard: [Object.keys(SHAPES).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] } });
+  return say(env, d.chat, `Style: <b>${esc(d.preset)}</b> ✔️ (${esc(await descOf(env, d.preset))})\nWhich format?${recShape(env) ? `\n👑 Recommended: <b>${SHAPES[recShape(env)][0]}</b>` : ''}`, { reply_markup: { inline_keyboard: recShape(env) ? [[{ text: SHAPES[recShape(env)][1] + ' ' + SHAPES[recShape(env)][0] + ' (recommended)', callback_data: 's:' + recShape(env) }], Object.keys(SHAPES).filter(k => k !== recShape(env)).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] : [Object.keys(SHAPES).map(k => ({ text: SHAPES[k][1] + ' ' + SHAPES[k][0], callback_data: 's:' + k }))] } });
 }
 
 async function askLength(env, d) {
