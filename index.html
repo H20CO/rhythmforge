@@ -549,7 +549,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <label class="row"><span>Custom grid</span><input type="number" data-k="layout.customRows" min="1" max="4" step="1"> × <input type="number" data-k="layout.customCols" min="1" max="4" step="1"></label>
       <label class="row"><span>Gap</span><input type="range" data-k="layout.gap" min="0" max="60" step="1"><output data-unit=" px"></output></label>
       <label class="row" title="Rounded cell corners."><span>Corner radius</span><input type="range" data-k="fx.radius" min="0" max="1" step="0.05"><output></output></label>
-      <label class="row" title="How the cells of a multi-panel layout cut."><span>Panels cut</span><select data-k="layout.multiCut"><option value="lead">Main leads, others hold</option><option value="stagger">One at a time</option><option value="together">All together</option></select></label>
+      <label class="row" title="How the cells of a multi-panel layout cut."><span>Panels cut</span><select data-k="layout.multiCut"><option value="centerHold">Centre holds 1-2 bars, sides cut every 2 beats</option><option value="lead">Main leads, others hold</option><option value="stagger">One at a time</option><option value="together">All together</option></select></label>
       <label class="row"><span>Side hold</span><input type="range" data-k="layout.sideHold" min="1" max="8" step="1"><output data-unit="×"></output></label>
       <label class="row" title="Frames the panels take to slide into a new layout."><span>Layout morph</span><input type="range" data-k="layout.transFrames" min="0" max="24" step="1"><output data-unit=" f"></output></label>
       <label class="row"><span>Fit</span><select data-k="layout.fit"><option value="smart">Smart</option><option value="fill">Fill (crop)</option><option value="fitBlur">Fit + blurred background</option><option value="fit">Fit (letterbox)</option></select></label>
@@ -605,7 +605,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <div class="checks"><label><input type="checkbox" data-k="fx.lut.on"> Use the LUT</label></div>
       <label class="row"><span>LUT strength</span><input type="range" data-k="fx.lut.amt" min="0" max="1" step="0.05"><output></output></label>
       <div id="refInfo" class="muted">Matching to the library average. Pick a clip and press “Use as look reference” to match to it instead.</div>
-      <label class="row" title="Final grade over the whole video."><span>Look</span><select data-k="fx.look"><option value="none">None</option><option value="punchy">Punchy</option><option value="vivid">Vivid</option><option value="film">Film</option><option value="tealorange">Teal &amp; orange</option><option value="neonnight">Neon night</option><option value="vintage">Vintage</option><option value="bleach">Bleach bypass</option><option value="cool">Cool</option><option value="warm">Warm</option><option value="mono">Black &amp; white</option><option value="noir">Noir</option></select></label>
+      <label class="row" title="Final grade over the whole video."><span>Look</span><select data-k="fx.look"><option value="none">None</option><option value="pinkpop">Pink pop (NoodleDude)</option><option value="punchy">Punchy</option><option value="vivid">Vivid</option><option value="film">Film</option><option value="tealorange">Teal &amp; orange</option><option value="neonnight">Neon night</option><option value="vintage">Vintage</option><option value="bleach">Bleach bypass</option><option value="cool">Cool</option><option value="warm">Warm</option><option value="mono">Black &amp; white</option><option value="noir">Noir</option></select></label>
       <label class="row"><span>Exposure</span><input type="range" data-k="fx.grade.exposure" min="-1" max="1" step="0.05"><output></output></label>
       <label class="row"><span>Contrast</span><input type="range" data-k="fx.grade.contrast" min="-1" max="1" step="0.05"><output></output></label>
       <label class="row"><span>Saturation</span><input type="range" data-k="fx.grade.saturation" min="-1" max="1" step="0.05"><output></output></label>
@@ -686,7 +686,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     <div class="group">
       <h3>Beat bar</h3>
       <div class="checks"><label><input type="checkbox" data-k="fx.beatbar.on"> Show a beat bar</label><label title="Fewer hits in calm sections: only bar starts when quiet, every 2nd beat in the middle, every beat when loud."><input type="checkbox" data-k="fx.beatbar.follow"> Follow song sections</label></div>
-      <label class="row" title="Scroll: markers slide in and meet at the hit line. Pulse: one bar that flashes. Steps: a row of segments that light up in turn."><span>Style</span><select data-k="fx.beatbar.style"><option value="scroll">Scrolling markers</option><option value="pulse">Pulse bar</option><option value="steps">Step lights</option><option value="hero">Cock Hero meter</option></select></label>
+      <label class="row" title="Scroll: markers slide in and meet at the hit line. Pulse: one bar that flashes. Steps: a row of segments that light up in turn."><span>Style</span><select data-k="fx.beatbar.style"><option value="scroll">Scrolling markers</option><option value="pulse">Pulse bar</option><option value="steps">Step lights</option><option value="hero">Cock Hero meter</option><option value="dots">Dots into a ring (NoodleDude)</option></select></label>
       <label class="row" title="What the bar hits on."><span>Hits on</span><select data-k="fx.beatbar.source"><option value="beats">Beats</option><option value="double">Beats + off-beats when loud</option><option value="onsets">Real drum hits</option><option value="marks">My cuts (marks)</option><option value="cuts">Every cut</option><option value="hero">Cock Hero rounds</option></select></label>
       <div class="heroOnly">
       <label class="row" title="How fast the strokes are overall. Easy slows every round down one step, Hard speeds it up one step."><span>Difficulty</span><select data-k="fx.beatbar.heroLevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
@@ -2155,13 +2155,17 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       for (j = 0; j < nc; j++) seg.rects.push(cellRect(cells[j], W, H, nc > 1 ? L.gap : 0));
       for (j = 0; j < nc; j++) {
         if (cells[j].mirrorOf >= 0) continue; // filled in after assignment
-        var starts = [];
+        var starts = [], lastMainCH = cuts[seg.cut0] ? cuts[seg.cut0].t : 0, beatLenCH = an.beats && an.beats.length > 1 ? (an.beats[an.beats.length - 1] - an.beats[0]) / (an.beats.length - 1) : 0.5;
         for (k = seg.cut0; k < seg.cut1; k++) {
           var rel = k - seg.cut0, take;
-          if (rel === 0 || nc === 1 || L.multiCut === 'together') take = true;
+          if (L.multiCut === 'centerHold' && nc > 1 && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
+            var holdB = (cuts[k].level === 'high' ? (L.mainBeatsHigh || 4) : (L.mainBeats || 8)) * beatLenCH;
+            take = !!cuts[k].bar && cuts[k].t - lastMainCH >= holdB - 0.06;
+          }
+          else if (rel === 0 || nc === 1 || L.multiCut === 'together' || L.multiCut === 'centerHold') take = true;
           else if (L.multiCut === 'stagger') take = (rel % nc) === j;
           else take = cells[j].main || rel % Math.max(1, L.sideHold) === 0;
-          if (take) starts.push(k);
+          if (take) { starts.push(k); if (cells[j].main) lastMainCH = cuts[k].t; }
         }
         for (k = 0; k < starts.length; k++) {
           var c0 = cuts[starts[k]], t1 = k + 1 < starts.length ? cuts[starts[k + 1]].t : seg.t1;
@@ -2758,16 +2762,16 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   var builtin = {
     'NoodleDude': {
       audio: { lockFrames: true },
-      about: 'Reverse-engineered from a NoodleDude PMV: beats locked to whole frames, 2-beat shots when loud and 4 when medium, triptych 27/46/27 with time-offset mirrored sides, vertical bounce that builds into each beat, a third of cuts animated (vertical whips, staggered panels, tinted frames), chapters by look, subtle beat lift and constant chromatic aberration. Best at 1280 x 640 (2:1).',
+      about: 'Rebuilt from a frame-by-frame study of a NoodleDude PMV: mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
       settings: {
-        timing: { density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 2, burst: 0.15, rampProb: 0.05, velProb: 0.1, freezeProb: 0.2, pushIn: true, pushAmount: 3, snap: 'grid', stutter: true, motionSync: 0.8 },
-        layout: { mode: 'dynamic', dynamicSet: ['single', 'triptych', 'cols4', 'cols5'], changeBars: 4, gap: 0, centerWidth: 0.46, mirrorSides: true, mirrorOffset: 1, multiCut: 'together', transFrames: 4, fit: 'fill', focus: true },
-        select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: true, colorMatch: true, colorStrength: 0.8, autoColor: 0.6 },
-        fx: { intensity: 1, flash: { on: true, amt: 0.25, prob: 0.08, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0.3 }, shake: { on: true, amt: 0.25, prob: 0.12 }, chroma: { on: true, amt: 0.4, prob: 0.3 },
-          glow: { on: true, amt: 0.45, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0.1 }, blur: { on: true }, drift: 0.3, react: 0.6, look: 'noodle', vignette: 0.25, grain: 0.12, letterbox: 0,
-          pulse: 1, pulseShape: 'build', bounceY: 1, barAccent: 1, beatLift: 1, chromaBase: 0.7, tilt: 0.15, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
-          cine: { bars: 'off', dof: false },
-          trans: { on: true, prob: 0.33, frames: 4, types: ['vwhip', 'zoom', 'stagger', 'tint'] } }
+        timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 2, burst: 0.08, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: false, pushAmount: 0, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1 },
+        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'fill', focus: true },
+        select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: false, colorMatch: true, colorStrength: 0.7, autoColor: 0.5 },
+        fx: { intensity: 1, flash: { on: false, amt: 0.25, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
+          glow: { on: true, amt: 0.22, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0 }, blur: { on: true }, drift: 0.08, react: 0.3, look: 'pinkpop', vignette: 0.08, grain: 0.03, letterbox: 0,
+          pulse: 0, pulseShape: 'build', bounceY: 0, barAccent: 0, beatLift: 0, chromaBase: 0, tilt: 0, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
+          cine: { bars: 'off', dof: false, beat: 0 },
+          trans: { on: true, prob: 0.06, frames: 8, types: ['leak', 'zoom'] } }
       }
     },
     'PMV Hype': {
@@ -2880,15 +2884,18 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       }
     },
     'Cock Hero': {
-      about: 'Cock Hero style: a beat meter with icons sliding into a target, rounds with their own stroke speed (slow, normal, fast), rest rounds, an edge before every drop, round titles and a tick on every stroke. The funscript follows the same strokes.',
+      about: 'Cock Hero, rebuilt from a NoodleDude cock-hero PMV: a beat bar of soft pink dots that glide into a white ring on the beat (every beat in loud parts, beats 1 and 3 in medium parts, once a bar when calm), no tick sound; mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
       settings: {
-        timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 1, burst: 0.2, rampProb: 0.15, freezeProb: 0.15, snap: 'grid' },
-        layout: { mode: 'dynamic', dynamicSet: ['single', 'split2'], changeBars: 8, fit: 'smart' },
-        audio: { bar: { mode: 'builtin', vol: 0.6, strong: true } },
-        text: { on: false, size: 0.09, anim: 'pop', caps: true },
-        fx: { intensity: 0.8, flash: { on: true, amt: 0.25, prob: 0.2 }, zoom: { on: true, amt: 0.3, prob: 0.4 }, shake: { on: false }, glitch: { on: false },
-          beatbar: { on: true, style: 'hero', source: 'hero', pos: 'bottom', color: '#ff2a6d', accentOn: true, accent: '#ffffff', size: 0.6, lead: 4, plate: 0.55, glow: 0.7, width: 0.9, heroLevel: 'normal', heroRounds: true, heroRests: true, heroEdge: true },
-          trans: { on: true, prob: 0.35, frames: 6, types: ['flow'] } }
+        timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 2, burst: 0.08, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: false, pushAmount: 0, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1 },
+        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'fill', focus: true },
+        select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: false, colorMatch: true, colorStrength: 0.7, autoColor: 0.5 },
+        audio: { bar: { mode: 'off', vol: 0.6, strong: true } },
+        text: { on: false },
+        fx: { beatbar: { on: true, style: 'dots', source: 'beats', follow: true, pos: 'bottom', color: '#f7b3d4', accentOn: false, accent: '#ffffff', size: 0.5, lead: 4.4, plate: 0, glow: 0.2, shadow: 0.35, hitX: 0.4, margin: 0.035, opacity: 1 }, intensity: 1, flash: { on: false, amt: 0.25, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
+          glow: { on: true, amt: 0.22, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0 }, blur: { on: true }, drift: 0.08, react: 0.3, look: 'pinkpop', vignette: 0.08, grain: 0.03, letterbox: 0,
+          pulse: 0, pulseShape: 'build', bounceY: 0, barAccent: 0, beatLift: 0, chromaBase: 0, tilt: 0, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
+          cine: { bars: 'off', dof: false, beat: 0 },
+          trans: { on: true, prob: 0.06, frames: 8, types: ['leak', 'zoom'] } }
       }
     },
     'Minimal': {
@@ -3752,7 +3759,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     warm: { sat: 1.05, con: 1.05, tint: [1.07, 1.0, 0.92], lift: [0.03, 0.01, 0] },
     mono: { sat: 0, con: 1.16, tint: [1, 1, 1], lift: [0, 0, 0] },
     noir: { sat: 0, con: 1.4, tint: [0.97, 1.0, 1.04], lift: [0, 0, 0] },
-    noodle: { sat: 1.08, con: 1.2, tint: [0.95, 0.95, 0.96], lift: [-0.02, -0.02, -0.02] } // measured: crushed blacks, whites held below clipping
+    noodle: { sat: 1.08, con: 1.2, tint: [0.95, 0.95, 0.96], lift: [-0.02, -0.02, -0.02] }, // measured: crushed blacks, whites held below clipping
+    pinkpop: { sat: 1.15, con: 0.9, tint: [1.16, 1.03, 1.17], lift: [-0.04, 0.04, 0.12], shadow: [0.36, 0.34, 0.4], high: [0.38, 0.48, 0.62], split: 0.55 } // measured from a NoodleDude PMV: pink-lavender highlights, blue shadows, bright and soft
   };
 
   function Renderer(canvas) {
@@ -7688,6 +7696,17 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       shapes.push({ ring: true, x: xT, y: y, rad: rT, lw: th * 0.32, a: 0.95, c: strongH && env > 0.05 ? acc : col });   // target ring
       if (env > 0.02) shapes.push({ ring: true, x: xT, y: y, rad: rT * (1.9 - 0.9 * env), lw: th * 0.25, a: env * 0.9, c: strongH ? acc : col });
       ext = Math.max(ext, rT * 1.9);
+    } else if (B.style === 'dots') {   // NoodleDude: no track, no plate; dots fade as they reach the ring
+      var kz = (B.size || 0.5) / 0.5, rr = H * 0.024 * kz, rd = H * 0.0155 * kz, xT = W * (B.hitX === undefined ? 0.4 : B.hitX), yD = H * (1 - (B.margin === undefined ? 0.035 : B.margin)) - rr, xE = W + rd * 2;
+      bb.hits.forEach(function (h) {
+        if (h.dt <= 0) return;
+        var x = xT + (xE - xT) * h.dt / lead; if (x - rd > W) return;
+        box(x - rd, yD - rd, rd * 2, rd * 2, rd, 0.95 * Math.max(0, Math.min(1, (x - xT) / (rr * 1.2))), false);
+      });
+      var fillA = last ? (last.age < bl * 0.45 ? 1 : Math.max(0, 1 - (last.age - bl * 0.45) / 0.06)) : 0;   // the ring fills for half a beat
+      if (fillA > 0) box(xT - rr, yD - rr, rr * 2, rr * 2, rr, 0.95 * fillA, false);
+      shapes.push({ ring: true, x: xT, y: yD, rad: rr - H * 0.002, lw: H * 0.0042 * kz, a: 0.97, c: B.ringColor || '#ffffff' });
+      ext = Math.max(ext, rr * 1.2);
     } else if (B.style === 'steps') {
       var N = (state.audio.st ? state.audio.st.beatsPerBar : 4) * 4, gap = th * 0.6, segW = (W * width - gap * (N - 1)) / N, x0 = W / 2 - span, cur = last ? last.idx % N : -1;
       for (var i = 0; i < N; i++) {
@@ -10865,7 +10884,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   // ---- House settings: on every automatic edit, on top of the chosen style ----
   var HOUSE_SCROLL = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Building Intensity', 'Drop Riser', 'Flow', 'Rapid Fire'];
   function applyHouse(T, o) {
-    var custom = !!(state.styles && state.styles[o.preset]);
+    var custom = !!(state.styles && state.styles[o.preset]) || o.preset === 'NoodleDude' || o.preset === 'Cock Hero';   // these keep their own settings (NoodleDude: no added bounce, tilt or bars)
     if (!custom) {
     T.select.colorGroup = 0.7; T.select.screenMatch = 0.7;                       // group similar colours, match colours on screen
     T.fx.cine.beat = 0.4; T.fx.vignette = 0.2; T.fx.tilt = 0.2;                  // bars on the beat, vignette, 3D tilt
