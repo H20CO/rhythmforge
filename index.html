@@ -10826,7 +10826,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var br = el('div', 'btnrow');
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
-    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections }); }; br.appendChild(sbm); }
+    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts }); }; br.appendChild(cbm); }
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
     if (!mineBusy && b.redoJob && b.song && b.clips.length) {
@@ -10865,7 +10865,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return f;
   }
   function redoMine(b, newTake) {
-    var rj = b.redoJob, job = { sections: b.sections, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
+    var rj = b.redoJob, job = { sections: b.sections, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
     mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your redo is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10873,7 +10873,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function startMine(b) {
     var __secs = b.sections;
     var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
-    var job = { sections: __secs, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
+    var job = { sections: __secs, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
     mineOpts.open = false; saveMineOpts(); mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10980,10 +10980,11 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     // the song and the clips download at the same time (3 at once) instead of one after another
     var nDone = 0, songMb = '', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
-    var songP = fetchFile(o.song.file_id, 'song', 0, function (g, t) { songMb = '(' + g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB)'; show(); });
+    var tag = function (what) { return function (e) { var x = new Error(what + ': ' + e.message); x.taken = e.taken; throw x; }; };   // say which file failed
+    var songP = fetchFile(o.song.file_id, 'song', 0, function (g, t) { songMb = '(' + g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB)'; show(); }).catch(tag('the song'));
     songP.then(function () { songMb = ''; show(); }, function () {});
     var files = new Array(o.clips.length), next = 0;
-    var worker = async function () { while (next < o.clips.length) { var i = next++; files[i] = await fetchFile(o.clips[i].file_id, o.clips[i].kind, i); nDone++; show(); } };
+    var worker = async function () { while (next < o.clips.length) { var i = next++; files[i] = await fetchFile(o.clips[i].file_id, o.clips[i].kind, i).catch(tag('clip ' + (i + 1))); nDone++; show(); } };
     var song = (await Promise.all([songP, worker(), worker(), worker(), marked]))[0];
     if (auto.on) prefetchNext(o.id);   // meanwhile, start on the next order's files
     auto.holdFiles = o.mine ? files.map(function (f, k) { return { file: f, kind: o.clips[k].kind }; }) : null;   // your edit: kept a minute after sending, for a Before/After
@@ -11003,11 +11004,21 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (o.seed) S.settings.seed = o.seed;
     applyHouse(S.settings, o);
     if (pcMode()) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 });
+    if (o.cuts && o.cuts.length) {   // ✂ your own cut marks: the edit cuts there and nowhere else, exactly where you tapped
+      S.settings.manual = { mode: 'only', cuts: o.cuts.slice(), snap: false, hit: false, tapMs: 0 };
+      if (S.settings.scrollAuto) S.settings.scrollAuto = Object.assign({}, S.settings.scrollAuto, { on: false, rapidSwap: '' });
+      S.settings.rapid = []; S.settings.scroll = [];
+      if (S.settings.layout) S.settings.layout = Object.assign({}, S.settings.layout, { multiCut: 'together' });   // every panel cuts on your marks
+    } else if (S.settings.manual) S.settings.manual = Object.assign({}, S.settings.manual, { mode: 'off', cuts: [] });
     S.settings.timing.rampSmooth = 'flow';   // slow parts: pixel motion (in-between frames from how the pixels move), fast parts: motion blur
     A.replan();
     await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
     // length: what the customer picked; the cut is centred on the song's strongest drop so there is always one in it
     var dur = S.plan.comp.duration, L = Math.min(dur, o.seconds || maxSeconds || 90), win = pickWindow(S.audio.st, dur, L);
+    if (o.cuts && o.cuts.length && L < dur) {   // with your marks, the part of the song you marked is the part that's used
+      var c0 = o.cuts[0], c1 = o.cuts[o.cuts.length - 1], mid = c1 - c0 <= L ? (c0 + c1) / 2 - L / 2 : c0 - 0.5;
+      win = [Math.max(0, Math.min(dur - L, mid)), 0, false];
+    }
     S.x.from = win[0]; S.x.to = win[0] + L;
     if (win[2]) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (drop at ' + fmtT(win[1]) + ')');
     // long video: Telegram's 50 MB would squeeze it, so first make a full-quality copy and keep it here; it's only uploaded if you tap "Send HD link" in the bot
@@ -11122,6 +11133,71 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     no.onclick = function () { sh.remove(); };
     row.appendChild(ok); row.appendChild(no); box.appendChild(row); box.appendChild(msg);
     sh.appendChild(box); document.body.appendChild(sh); setTimeout(function () { nm.focus(); }, 50);
+  }
+  // ---- ✂ Cuts: play the song and tap where the edit should cut. Only your marks are used, exactly where you tap (no beat snapping). ----
+  async function openCuts(o) {
+    var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
+    head.appendChild(el('b', '', '✂ Cuts · ' + (o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
+    head.appendChild(el('span', 'stSpace')); var xb = el('button', 'small', 'Close'); head.appendChild(xb); ov.appendChild(head);
+    var info = el('div', 'muted', ''), cv = document.createElement('canvas'), ctl = el('div', 'secCtl'), keys = el('div', 'secKeys'), foot = el('div', 'secCtl');
+    cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
+    (station || document.body).appendChild(ov);
+    var audio = null, url = null, marks = (o.cuts || []).slice(), undo = [], raf = 0, done = false, peaks = null, buf = null, flash = 0;
+    function close() { done = true; cancelAnimationFrame(raf); if (audio) audio.pause(); if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
+    xb.onclick = close;
+    auto.paused = true;
+    if (auto.cur) { info.textContent = '⏳ Finishing the current render first (' + (auto.cur.mine ? 'My edit' : '#' + auto.cur.id) + ')…'; while (auto.cur && !done) await sleep(1000); if (done) return; }
+    info.textContent = 'Loading the song…';
+    try {
+      var file = await fetchFile(o.song.file_id, 'song', 0);
+      var ac = new (window.AudioContext || window.webkitAudioContext)(); buf = await ac.decodeAudioData(await file.arrayBuffer()); try { ac.close(); } catch (e) {}
+      url = URL.createObjectURL(file); audio = new Audio(url); audio.preload = 'auto';
+    } catch (e) { info.textContent = '⚠️ The song could not be opened: ' + e.message; return; }
+    var dur = buf.duration;
+    function makePeaks(W) { var ch = buf.getChannelData(0), n = ch.length, step = Math.max(1, Math.floor(n / W)), out = new Float32Array(W), mx = 0; for (var i = 0; i < W; i++) { var sm = 0, c = 0, a = i * step, e = Math.min(n, a + step); for (var j = a; j < e; j += 16) { sm += ch[j] * ch[j]; c++; } out[i] = Math.sqrt(sm / Math.max(1, c)); if (out[i] > mx) mx = out[i]; } for (i = 0; i < W; i++) out[i] = Math.pow(out[i] / (mx || 1), 1.6); return out; }
+    function draw() {
+      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = makePeaks(W); }
+      if (!peaks) peaks = makePeaks(W);
+      var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, H / 2 - h / 2, 1, h); }
+      g.fillStyle = '#ff6fb5'; marks.forEach(function (m) { g.fillRect(m / dur * W - 1, 0, 2, H); });
+      var px = (audio ? audio.currentTime : 0) / dur * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
+      if (flash > 0) { g.fillStyle = 'rgba(255,111,181,' + flash + ')'; g.fillRect(0, 0, W, 6); flash = Math.max(0, flash - 0.08); }
+      var shots = marks.length + 1, avg = marks.length ? (marks[marks.length - 1] - marks[0]) / Math.max(1, marks.length - 1) : 0;
+      info.innerHTML = (marks.length ? '✋ <b>' + marks.length + ' cut' + (marks.length === 1 ? '' : 's') + '</b>' + (marks.length > 1 ? ' · about ' + avg.toFixed(2) + ' s apart' : '') : '🤖 <b>No marks: automatic cuts</b>') + ' · ' + fmtT(audio ? audio.currentTime : 0) + ' / ' + fmtT(dur);
+    }
+    function tick() { if (done) return; draw(); raf = requestAnimationFrame(tick); }
+    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width; audio.currentTime = Math.max(0, Math.min(dur - 0.05, x * dur)); draw(); }
+    var dragging = false;
+    cv.addEventListener('pointerdown', function (e) { dragging = true; cv.setPointerCapture(e.pointerId); seekTo(e); });
+    cv.addEventListener('pointermove', function (e) { if (dragging) seekTo(e); });
+    cv.addEventListener('pointerup', function () { dragging = false; });
+    function cut() {
+      if (!audio) return; var t = Math.round(audio.currentTime * 1000) / 1000; if (t < 0.05 || t > dur - 0.05) return;
+      undo.push(marks.slice()); marks = marks.filter(function (m) { return Math.abs(m - t) > 0.04; }); marks.push(t); marks.sort(function (a, b) { return a - b; }); flash = 1; haptic();
+    }
+    function nearestDel() { if (!marks.length) return; var t = audio.currentTime, bi = 0; marks.forEach(function (m, i) { if (Math.abs(m - t) < Math.abs(marks[bi] - t)) bi = i; }); undo.push(marks.slice()); marks.splice(bi, 1); }
+    function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    btn(ctl, '⏪ 5 s', '', function () { audio.currentTime = Math.max(0, audio.currentTime - 5); });
+    btn(ctl, '5 s ⏩', '', function () { audio.currentTime = Math.min(dur - 0.05, audio.currentTime + 5); });
+    btn(ctl, '⏮', '', function () { audio.currentTime = 0; });
+    var big = btn(keys, '✂ CUT', 'secKey', cut); big.style.flex = '1'; big.style.borderColor = '#ff6fb5'; big.style.color = '#ff6fb5'; big.style.fontSize = '20px';
+    big.addEventListener('pointerdown', function (e) { e.preventDefault(); cut(); }); big.onclick = null;   // fires on touch-down, not release, so it lands where you tapped
+    btn(foot, '↩ Undo', '', function () { if (undo.length) marks = undo.pop(); });
+    btn(foot, '✖ Delete nearest', '', nearestDel);
+    btn(foot, '🧹 Clear', '', function () { undo.push(marks.slice()); marks = []; });
+    var sv = btn(foot, '✅ Save', 'primary', function () {
+      sv.disabled = true; sv.textContent = 'Saving…';
+      api('/api/cuts?order=' + encodeURIComponent(o.id), { method: 'POST', body: JSON.stringify(marks) })
+        .then(function () { if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+        .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
+    });
+    ov.appendChild(el('div', 'muted', 'Play the song and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where you tapped (no snapping to the beat), and uses the part of the song you marked. Save with no marks = automatic cuts again.'));
+    function onKey(e) { var k = (e.key || '').toLowerCase(); if (e.repeat) return; if (k === 'c' || k === 'x' || k === 'enter' || e.code === 'NumpadEnter') { e.preventDefault(); cut(); } else if (k === ' ') { e.preventDefault(); pb.click(); } else if (k === 'backspace' || k === 'delete') { e.preventDefault(); nearestDel(); } else if (k === 'z' && (e.ctrlKey || e.metaKey)) { if (undo.length) marks = undo.pop(); } else if (k === 'escape') close(); }
+    document.addEventListener('keydown', onKey);
+    audio.onended = function () { pb.textContent = '▶ Play'; };
+    tick();
   }
   // ---- 🎚 Sections check: the song's waveform with its calm / medium / hard parts; redo them by ear with 1 2 3 ----
   var LV = { quiet: ['Calm', '#3d7bff'], mid: ['Medium', '#f2c230'], high: ['Hard', '#ff4d5e'] };
@@ -11553,7 +11629,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var t = el('div', 'stTxt'); t.appendChild(el('div', '', (o.priority ? '⚡ ' : '') + (o.custom ? '✨ ' : '') + whoOf(o)));
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '')));
       r.appendChild(t);
-      if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); }
+      if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);

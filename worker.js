@@ -1848,8 +1848,16 @@ async function handle(req, env) {
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
         if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
+      if (path === '/api/cuts' && req.method === 'POST') {   // ✂ your own cut marks (seconds into the song) for one order or your edit; [] = automatic cuts again
+        let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad cuts.', 400); }
+        L = (Array.isArray(L) ? L : []).map(Number).filter(t => isFinite(t) && t > 0).map(t => Math.round(t * 1000) / 1000).sort((a, b) => a - b).slice(0, 3000);
+        const id = url.searchParams.get('order');
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
+        if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+      }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -1886,7 +1894,26 @@ async function handle(req, env) {
         if (st === 'failed' && by && o.claim && o.claim !== by) return json(req, { ok: true });   // not ours to fail
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
         if (st === 'rendering') await say(env, o.chat, `🎬 Making your video now (#${o.id})…`);
-        if (st === 'failed' && /decod/i.test(o.note) && o.song && (o.note.includes(o.song.name || '\u0000') || /song/i.test(o.note))) {   // their song file is unreadable: ask for it again
+        const gone = /wrong file_id|temporarily unavailable|file is too big|could not give the file/i.test(o.note);
+        if (st === 'failed' && gone && /temporarily|wrong file_id/i.test(o.note) && (o.retries || 0) < 2) {   // often a hiccup on Telegram's side: try again in a bit
+          o.retries = (o.retries || 0) + 1; o.status = 'queued'; delete o.claim; o.notBefore = Date.now() + 5 * 60000; await saveOrder(env, o);
+          await sayO(env, o, `🔄 #${o.id}: Telegram couldn't hand over a file (${esc(o.note)}). Trying again in 5 minutes (try ${o.retries} of 2).`);
+          return json(req, { ok: true });
+        }
+        if (st === 'failed' && gone && /^clip (\d+):/.test(o.note)) {   // one photo/video can't be fetched: ask for that one again
+          o.clips = o.clips.filter(c => !c.declined);   // ones declined earlier are already left out
+          const n = Number(o.note.match(/^clip (\d+):/)[1]), ix = o.clips[n - 1] ? n - 1 : undefined;
+          if (ix !== undefined) {
+            o.clips[ix].declined = true; o.status = 'replace'; o.need = 1; delete o.retries; await saveOrder(env, o);
+            await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'replace', replaceFor: o.id }, 7 * 86400);
+            await say(env, o.chat, `🔁 <b>1</b> of your photos/videos for order #${o.id} need replacing (shown below). Please send 1 new one.`);
+            const c = o.clips[ix]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', { chat_id: o.chat, [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: '❌ please replace this one' }); } catch (e) {}
+            await sayO(env, o, `⚠️ #${o.id}: clip ${n} couldn't be downloaded from Telegram (${esc(o.note)}). The customer was asked to send it again.`);
+            return json(req, { ok: true });
+          }
+        }
+        const songGone = st === 'failed' && gone && /^the song:/.test(o.note);   // the song can't be fetched: ask for it again, like an unreadable one
+        if (songGone || st === 'failed' && /decod/i.test(o.note) && o.song && (o.note.includes(o.song.name || '\u0000') || /song/i.test(o.note))) {   // their song file is unreadable: ask for it again
           o.status = 'resong'; await saveOrder(env, o);
           await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'resong', replaceFor: o.id }, 7 * 86400);
           await say(env, o.chat, `⚠️ The song for order #${o.id} couldn't be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.`);
