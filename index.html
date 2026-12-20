@@ -10883,7 +10883,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     return api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
       state.owner = me.owner; if (me.bot) state.bot = me.bot; if (!me.owner) { render(); return; }
       loadStyles();
-      return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { state.orders = d.orders || []; state.mine = d.mine || null; render(); });
+      return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { state.orders = d.orders || []; state.mine = d.mine || null; render(); if (d.promo && !auto.on) runPromoNow(d.promo); });
     }).catch(function (e) { render(); panel.appendChild(el('p', 'err', e.message)); });
   }
   // custom edit: bring the customer's song and files into the full editor; when you export, "Deliver to #id" sends it straight to them
@@ -11182,6 +11182,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
   // ---- before/after promo: ~15 s vertical video. BEFORE: the raw clips, plain, with the song muffled. A flash on the drop.
   // AFTER: the finished edit around its drop, full sound. Then an end card with the bot's name. Recorded live (keep this tab visible).
+  var promoBusy = false;
+  async function runPromoNow(job) {   // the Station view is open but not auto-rendering: make the before/after anyway
+    if (promoBusy || auto.on) return; promoBusy = true;
+    try { await makePromo(job); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(job.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); }
+    promoBusy = false; pollStation();
+  }
   async function makePromo(job) {
     setMsg('🎞 Before/after: getting the clips…');
     var raws = [], i;
@@ -11209,10 +11215,19 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       if (sub) { g.font = '600 34px Inter, "Segoe UI", Arial, sans-serif'; g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 12; g.fillText(sub, W / 2, y + 92); g.shadowBlur = 0; }
     }
     // sound: the finished edit, muffled during BEFORE, opening up on the drop
-    var ac = new (window.AudioContext || window.webkitAudioContext)(); try { await ac.resume(); } catch (e) {}
-    var srcN = ac.createMediaElementSource(R), lp = ac.createBiquadFilter(), gn = ac.createGain(), dst = ac.createMediaStreamDestination();
-    lp.type = 'lowpass'; lp.frequency.value = 500; gn.gain.value = 0.7; srcN.connect(lp); lp.connect(gn); gn.connect(dst);
-    var stream = cv.captureStream(FPS); dst.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    // the browser only lets sound be processed after a tap on the page; without one, the sound is taken straight from the video (not muffled)
+    var ac = new (window.AudioContext || window.webkitAudioContext)();
+    await Promise.race([ac.resume().catch(function () {}), sleep(1500)]);
+    var stream = cv.captureStream(FPS), lp = null, gn = null;
+    if (ac.state === 'running') {
+      var srcN = ac.createMediaElementSource(R), dst = ac.createMediaStreamDestination(); lp = ac.createBiquadFilter(); gn = ac.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 500; gn.gain.value = 0.7; srcN.connect(lp); lp.connect(gn); gn.connect(dst);
+      dst.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    } else {
+      try { ac.close(); } catch (e) {} ac = null; R.muted = true;   // muted playback is always allowed; the recording still gets the sound
+      var rs = R.captureStream ? R.captureStream() : (R.mozCaptureStream ? R.mozCaptureStream() : null);
+      if (rs) rs.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    }
     var mime = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].filter(function (m) { return window.MediaRecorder && MediaRecorder.isTypeSupported(m); })[0];
     if (!mime) throw new Error('this browser cannot record video (use Chrome or Edge)');
     var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 7000000, audioBitsPerSecond: 160000 }), chunks = [];
@@ -11236,7 +11251,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, W, H);
           pill('BEFORE', 'your clips + a song', 170, 'rgba(40,40,48,0.85)');
         } else if (t < BEFORE + FLASH + AFTER) {
-          if (!opened) { opened = true; lp.frequency.setTargetAtTime(20000, ac.currentTime, 0.03); gn.gain.setTargetAtTime(1, ac.currentTime, 0.05); items.forEach(function (x) { if (x.v) x.v.pause(); }); }
+          if (!opened) { opened = true; if (lp) { lp.frequency.setTargetAtTime(20000, ac.currentTime, 0.03); gn.gain.setTargetAtTime(1, ac.currentTime, 0.05); } items.forEach(function (x) { if (x.v) x.v.pause(); }); }
           draw(R, R.videoWidth, R.videoHeight);
           var ft = t - BEFORE;
           if (ft < FLASH) { g.fillStyle = 'rgba(255,255,255,' + (1 - ft / FLASH) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = 1 - ft / FLASH; pill('↓ RhythmGen ↓', '', H / 2, 'rgba(255,60,150,0.95)'); g.globalAlpha = 1; }
@@ -11252,7 +11267,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         setTimeout(frame, 1000 / FPS);
       })();
     });
-    rec.stop(); R.pause(); items.forEach(function (x) { if (x.v) x.v.pause(); }); await done; try { ac.close(); } catch (e) {}
+    rec.stop(); R.pause(); items.forEach(function (x) { if (x.v) x.v.pause(); }); await done; try { if (ac) ac.close(); } catch (e) {}
     var out = new Blob(chunks, { type: mime.split(';')[0] }), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
     [R].concat(items.map(function (x) { return x.v || x.im; })).forEach(function (el) { try { URL.revokeObjectURL(el.src); } catch (e) {} });
     setMsg('🎞 Before/after: sending…');
@@ -11492,7 +11507,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     setTimeout(function () { if (armed === btn) { armed = null; drawStation(); } if (station) { clearInterval(stTimer); stTimer = setInterval(drawStation, 1000); } }, 3500);
   }
   function pollStation() {
-    return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { stOrders = d.orders || []; stMine = d.mine || null; stErr = ''; drawStation(); })
+    return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { stOrders = d.orders || []; stMine = d.mine || null; stErr = ''; drawStation(); if (d.promo && !auto.on) runPromoNow(d.promo); })
       .catch(function (e) { stErr = e.message; drawStation(); });
   }
   function openStation() {
