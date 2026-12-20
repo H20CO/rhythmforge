@@ -667,6 +667,16 @@ async function botName(env) {
 // R2 bucket only when you tap "Send HD link". The customer gets a link like https://pub-….r2.dev/hd/<random>.mp4 (nothing about you in it), deleted after 7 days.
 const hdOn = env => !!(env.HD && env.HD_URL);
 async function hdList(env, k, id, add) { const L = (await getJ(env, k)) || [], i = L.indexOf(id); if (add && i < 0) L.push(id); if (!add && i >= 0) L.splice(i, 1); else if (!add) return L; await putJ(env, k, L.slice(-30)); return L; }
+async function promoJob(env) {   // what the Station needs for the next before/after: the raw clips and the finished video
+  const L = (await getJ(env, 'promoq')) || [];
+  for (const id of L) {
+    const src = id === 'mine' ? await getJ(env, 'mine:last') : await getJ(env, 'order:' + id);
+    if (src && src.result && src.result.file_id && (src.clips || []).length) return { id, clips: src.clips.filter(c => !c.declined).slice(0, 8).map(c => ({ file_id: c.file_id, kind: c.kind })), result: src.result };
+    await hdList(env, 'promoq', id, false);
+    const wh = await getJ(env, 'promo:where:' + id); if (wh) await TG(env, 'sendMessage', Object.assign({ text: `🎞 Can't make the before/after for ${id === 'mine' ? 'your edit' : '#' + id}: its clips or finished video are gone.` }, wh));
+  }
+  return null;
+}
 async function askHd(env, o) {
   return sayO(env, o, `📉 <b>#${o.id}</b>: ${o.seconds || ''} s had to be squeezed to ${(o.hdMbps || 0).toFixed(1)} Mbps to fit Telegram, so it looks softer. The Station also made a <b>full-quality copy</b> (${Math.round(o.hdMb)} MB).\n\nUpload it and send the customer an HD download link? The link shows nothing about you and is deleted after 7 days.`, { reply_markup: { inline_keyboard: [[{ text: '⬆️ Send HD link', callback_data: 'hd:y:' + o.id }, { text: '✖️ No', callback_data: 'hd:n:' + o.id }]] } });
 }
@@ -1148,6 +1158,13 @@ async function onUpdate(env, u) {
       try { await TG(env, 'deleteMessage', { chat_id: q.message.chat.id, message_id: q.message.message_id }); } catch (e) {}
       await say(env, q.message.chat.id, '✅ Language: English');
       return onUpdate(env, { message: { message_id: 0, chat: { id: q.message.chat.id, type: 'private' }, from: q.from, text: '/start' } });
+    }
+    if (q.data.startsWith('ba:') && isOwner(env, q.from.id)) {   // before/after promo: the Station makes it next
+      const id = q.data.slice(3), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
+      const ok = id === 'mine' ? await getJ(env, 'mine:last') : await getJ(env, 'order:' + id);
+      if (!ok) return TG(env, 'sendMessage', Object.assign({ text: id === 'mine' ? 'Your last edit is no longer kept (7 days).' : 'That order no longer exists.' }, wh));
+      await putJ(env, 'promo:where:' + id, wh, 86400); await hdList(env, 'promoq', id, true);
+      return TG(env, 'sendMessage', Object.assign({ text: `🎞 The Station makes a before/after for ${id === 'mine' ? 'your edit' : '#' + id} next (keep it open). About 15 s: your raw clips, then the edit.` }, wh));
     }
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
@@ -1708,7 +1725,7 @@ async function handle(req, env) {
         if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [] });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: await promoJob(env) });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -1744,6 +1761,19 @@ async function handle(req, env) {
         const r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${f.result.file_path}`);
         return new Response(r.body, { headers: cors(req, { 'Content-Type': r.headers.get('Content-Type') || 'audio/mpeg', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(o.song.name) }) });
       }
+      if (path === '/api/promo' && req.method === 'POST') {
+        const id = url.searchParams.get('id') || '', fail = url.searchParams.get('fail'), wh = (await getJ(env, 'promo:where:' + id)) || { chat_id: env.OWNER_ID };
+        await hdList(env, 'promoq', id, false);
+        if (fail) { await TG(env, 'sendMessage', Object.assign({ text: '🎞 The before/after failed: ' + String(fail).slice(0, 300) }, wh)); return json(req, { ok: true }); }
+        const blob = await req.blob(), o = id === 'mine' ? null : await getJ(env, 'order:' + id);
+        const canPost = scOn(env) && (id === 'mine' || (o && (o.share === 'name' || o.share === 'anon')));
+        let kb;
+        if (canPost) { const key = 'p' + Math.random().toString(36).slice(2, 9); await putJ(env, 'post:' + key, { caption: '' }, 7 * 86400); kb = postKb(env, key); }
+        const cap = `🎞 Before/After${id === 'mine' ? '' : ' #' + id}` + (canPost ? '\nPost it to a showcase?' : id === 'mine' ? '' : '\n⚠️ The customer didn\'t agree to sharing their edit: post this only with their OK, or use your own clips.');
+        const r = await sendFile(env, wh.chat_id, blob, (url.searchParams.get('name') || 'before-after.mp4').replace(/[^\w.\- ()]/g, '_'), cap, kb, wh.message_thread_id);
+        if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        return json(req, { ok: true });
+      }
       if (path.startsWith('/api/hd/')) {
         const id = url.searchParams.get('order'), o = id && await getJ(env, 'order:' + id);
         if (path === '/api/hd/lost' || !o) { await hdList(env, 'hdq', id, false); if (o) { o.hdState = 'lost'; await saveOrder(env, o); await sayO(env, o, `⚠️ #${o.id}: the Station no longer has the HD copy (its browser data was cleared, or it was over 2 days old). Nothing was uploaded.`); } return json(req, { ok: true }); }
@@ -1774,10 +1804,11 @@ async function handle(req, env) {
         if (url.searchParams.get('mine') === '1') {   // your own edit: back to where you sent the files, then forget their IDs
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
           let job = null; try { job = JSON.parse(url.searchParams.get('job') || 'null'); } catch (e) {}
-          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }]);
+          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
           const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id);
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
-          if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now() }), 7 * 86400);
+          const rr = r.result || {}, rf = rr.video || rr.document;
+          if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
           await env.ORDERS.delete('mine'); return json(req, { ok: true });
         }
         let o = null;
@@ -1786,7 +1817,7 @@ async function handle(req, env) {
         if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, ''); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
         if (reviewResult(env) && !o.custom) { // you see it first
-          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }]] }, D.message_thread_id);
+          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id);
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
           o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
@@ -1798,7 +1829,7 @@ async function handle(req, env) {
         const res2 = r.result || {}, f2 = res2.video || res2.document;
         if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }
         await onDelivered(env, o);
-        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}` }, await dest(env, o))); } catch (e) {} }
+        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] } }, await dest(env, o))); } catch (e) {} }
         return json(req, { ok: true });
       }
       return text(req, 'Unknown request.', 404);

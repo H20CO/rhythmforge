@@ -11170,6 +11170,86 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function pcMode() { try { var v = localStorage.getItem('rfPc'); if (v !== null) return v === '1'; } catch (e) {} return /tdesktop|macos|weba|webk|^web$|unigram|station/.test(TG.platform || ''); }
   function setPc(on) { try { localStorage.setItem('rfPc', on ? '1' : '0'); } catch (e) {} return api('/api/mode?pc=' + (on ? 1 : 0)).then(function (r) { return r.json(); }).then(function (d) { stErr = ''; stInfo = (on ? '🖥 PC mode: 1080p, customers can send up to ' : '📱 Phone mode: 720p, customers can send up to ') + d.maxClips + ' files.'; drawStation(); }).catch(function (e) { stErr = e.message; drawStation(); }); }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
+  // ---- before/after promo: ~15 s vertical video. BEFORE: the raw clips, plain, with the song muffled. A flash on the drop.
+  // AFTER: the finished edit around its drop, full sound. Then an end card with the bot's name. Recorded live (keep this tab visible).
+  async function makePromo(job) {
+    setMsg('🎞 Before/after: getting the clips…');
+    var raws = [], i;
+    for (i = 0; i < job.clips.length && raws.length < 5; i++) { var c = job.clips[i]; try { raws.push({ kind: c.kind, file: await fetchFile(c.file_id, c.kind, i) }); } catch (e) {} }
+    if (!raws.length) throw new Error('could not download the clips');
+    var resF = await fetchFile(job.result.file_id, 'video', 99);
+    function vid(file, muted) { return new Promise(function (res, rej) { var v = document.createElement('video'); v.muted = !!muted; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file); v.onloadeddata = function () { res(v); }; v.onerror = function () { rej(new Error('a video would not open')); }; }); }
+    function img(file) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('a photo would not open')); }; im.src = URL.createObjectURL(file); }); }
+    var items = []; for (i = 0; i < raws.length; i++) { try { items.push(raws[i].kind === 'photo' ? { im: await img(raws[i].file) } : { v: await vid(raws[i].file, true) }); } catch (e) {} }
+    var R = await vid(resF, false), dur = R.duration || 20;
+    var W = 720, H = 1280, FPS = 30, BEFORE = 5, FLASH = 0.5, AFTER = Math.min(8, Math.max(3, dur - 1)), END = 2, TOTAL = BEFORE + FLASH + AFTER + END;
+    var drop = dur / 2, s0 = Math.max(0, Math.min(dur - (BEFORE + FLASH + AFTER + END), drop - BEFORE - FLASH));   // the edit is cut around its drop, so the middle is the drop
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var g = cv.getContext('2d');
+    var blurCv = document.createElement('canvas'); blurCv.width = 72; blurCv.height = 128; var bg = blurCv.getContext('2d');
+    function draw(el, ew, eh, alpha) {   // fill the frame; if the shapes differ a lot, show it whole on a blurred copy of itself
+      if (!ew || !eh) return; g.globalAlpha = alpha === undefined ? 1 : alpha;
+      var sc = Math.max(W / ew, H / eh), cover = (ew / eh) / (W / H);
+      if (cover > 1.4 || cover < 0.6) { bg.drawImage(el, 0, 0, 72, 128); g.filter = 'blur(18px) brightness(0.6)'; g.drawImage(blurCv, -40, -40, W + 80, H + 80); g.filter = 'none'; sc = Math.min(W / ew, H / eh); }
+      g.drawImage(el, (W - ew * sc) / 2, (H - eh * sc) / 2, ew * sc, eh * sc); g.globalAlpha = 1;
+    }
+    function pill(text, sub, y, col) {
+      g.font = '900 64px Inter, "Segoe UI", Arial, sans-serif'; var tw = g.measureText(text).width;
+      g.fillStyle = col; g.beginPath(); if (g.roundRect) g.roundRect(W / 2 - tw / 2 - 34, y - 52, tw + 68, 104, 52); else g.rect(W / 2 - tw / 2 - 34, y - 52, tw + 68, 104); g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, y + 2);
+      if (sub) { g.font = '600 34px Inter, "Segoe UI", Arial, sans-serif'; g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 12; g.fillText(sub, W / 2, y + 92); g.shadowBlur = 0; }
+    }
+    // sound: the finished edit, muffled during BEFORE, opening up on the drop
+    var ac = new (window.AudioContext || window.webkitAudioContext)(); try { await ac.resume(); } catch (e) {}
+    var srcN = ac.createMediaElementSource(R), lp = ac.createBiquadFilter(), gn = ac.createGain(), dst = ac.createMediaStreamDestination();
+    lp.type = 'lowpass'; lp.frequency.value = 500; gn.gain.value = 0.7; srcN.connect(lp); lp.connect(gn); gn.connect(dst);
+    var stream = cv.captureStream(FPS); dst.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    var mime = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].filter(function (m) { return window.MediaRecorder && MediaRecorder.isTypeSupported(m); })[0];
+    if (!mime) throw new Error('this browser cannot record video (use Chrome or Edge)');
+    var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 7000000, audioBitsPerSecond: 160000 }), chunks = [];
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    var done = new Promise(function (res) { rec.onstop = res; });
+    R.currentTime = s0; await new Promise(function (r2) { R.onseeked = r2; setTimeout(r2, 1500); });
+    var per = BEFORE / Math.max(1, items.length), cur = -1;
+    async function startItem(k) { var it = items[k % items.length]; if (it.v) { var d2 = it.v.duration || 4; it.v.currentTime = Math.max(0, Math.random() * Math.max(0, d2 - per - 0.2)); try { await it.v.play(); } catch (e) {} } }
+    await startItem(0); cur = 0;
+    rec.start(250); try { await R.play(); } catch (e) { throw new Error('the finished video would not play: ' + e.message); }
+    var t0 = performance.now(), opened = false;
+    setMsg('🎞 Before/after: recording (' + Math.round(TOTAL) + ' s, keep this tab visible)…');
+    await new Promise(function (res) {
+      (function frame() {
+        var t = (performance.now() - t0) / 1000;
+        g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        if (t < BEFORE) {
+          var k = Math.min(items.length - 1, Math.floor(t / per));
+          if (k !== cur) { if (items[cur] && items[cur].v) items[cur].v.pause(); cur = k; startItem(k); }
+          var it = items[cur]; if (it.v) draw(it.v, it.v.videoWidth, it.v.videoHeight); else draw(it.im, it.im.naturalWidth, it.im.naturalHeight);
+          g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, W, H);
+          pill('BEFORE', 'your clips + a song', 170, 'rgba(40,40,48,0.85)');
+        } else if (t < BEFORE + FLASH + AFTER) {
+          if (!opened) { opened = true; lp.frequency.setTargetAtTime(20000, ac.currentTime, 0.03); gn.gain.setTargetAtTime(1, ac.currentTime, 0.05); items.forEach(function (x) { if (x.v) x.v.pause(); }); }
+          draw(R, R.videoWidth, R.videoHeight);
+          var ft = t - BEFORE;
+          if (ft < FLASH) { g.fillStyle = 'rgba(255,255,255,' + (1 - ft / FLASH) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = 1 - ft / FLASH; pill('↓ RhythmGen ↓', '', H / 2, 'rgba(255,60,150,0.95)'); g.globalAlpha = 1; }
+          else pill('AFTER', state.bot ? 'made by @' + state.bot : '', 170, 'rgba(255,60,150,0.9)');
+        } else {
+          draw(R, R.videoWidth, R.videoHeight, 1); var et = Math.min(1, (t - BEFORE - FLASH - AFTER) / 0.4);
+          g.fillStyle = 'rgba(0,0,0,' + (0.65 * et) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = et; g.textAlign = 'center'; g.fillStyle = '#fff';
+          g.font = '900 78px Inter, "Segoe UI", Arial, sans-serif'; g.fillText('Make yours', W / 2, H / 2 - 70);
+          g.font = '800 52px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#ff6fb5'; g.fillText(state.bot ? '@' + state.bot : 'RhythmGen', W / 2, H / 2 + 20);
+          g.font = '600 32px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#fff'; g.fillText('your song + your clips → an edit on the beat', W / 2, H / 2 + 100); g.globalAlpha = 1;
+        }
+        if (t >= TOTAL) return res();   // if the edit runs out first, its last frame stays under the end card
+        setTimeout(frame, 1000 / FPS);
+      })();
+    });
+    rec.stop(); R.pause(); items.forEach(function (x) { if (x.v) x.v.pause(); }); await done; try { ac.close(); } catch (e) {}
+    var out = new Blob(chunks, { type: mime.split(';')[0] }), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+    [R].concat(items.map(function (x) { return x.v || x.im; })).forEach(function (el) { try { URL.revokeObjectURL(el.src); } catch (e) {} });
+    setMsg('🎞 Before/after: sending…');
+    var r = await api('/api/promo?id=' + encodeURIComponent(job.id) + '&name=before-after.' + ext, { method: 'POST', body: out });
+    if (!r.ok) throw new Error(await r.text());
+    setMsg('🎞 Before/after sent ✅');
+  }
   // ---- HD copies (kept in this browser until you answer in the bot; anything older than 2 days is removed) ----
   function hdStore(op, key, val) {
     return new Promise(function (res) {
@@ -11240,6 +11320,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var q = await (await api('/api/queue')).json(), L = q.orders || [];
         state.hdOn = !!q.hd;
         for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
+        if (q.promo) { try { await makePromo(q.promo); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(q.promo.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); } continue; }
         if (q.hdq && q.hdq.length) { try { await hdUpload(q.hdq[0]); } catch (e) { setMsg('HD upload problem: ' + e.message + ' (trying again)'); await sleep(5000); } continue; }
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
