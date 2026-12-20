@@ -952,6 +952,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/retry ORDER_ID: put a failed order back in the queue
+/review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
 /helper: a limited Station link for someone you trust (renders, sends to your review; /helper_off ends it)
 /stats: how many people started the bot, got a video, paid; new this week/month
@@ -1445,6 +1447,12 @@ async function onUpdate(env, u) {
   if (t === '/station' && isOwner(env, from.id)) {
     const link = await newStationLink(env);
     return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
+  }
+  if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
+    const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
+    if (!o || o.status === 'done') return say(env, chat, `Use: ${t.startsWith('/retry') ? '/retry' : '/review'} ORDER_ID (an order that isn't delivered yet).`);
+    if (t.startsWith('/retry')) { o.status = 'queued'; delete o.claim; delete o.retries; delete o.notBefore; await saveOrder(env, o); return say(env, chat, `🔄 #${o.id} is back in the queue. If a file still can't be downloaded, the customer is asked for that one automatically.`); }
+    o.clips.forEach(c => delete c.declined); o.status = 'review'; await saveOrder(env, o); return sendForReview(env, o, o.clips.map((c, i) => i));
   }
   if (t.startsWith('/resong') && isOwner(env, from.id)) {   // ask a customer to send their song again
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
