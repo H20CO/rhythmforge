@@ -2603,31 +2603,30 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           if (src === 'double' && i + 1 < an.beats.length && levelAt(st.sections, an.beats[i] + 0.01).level === 'high') bbar.push({ t: (an.beats[i] + an.beats[i + 1]) / 2, strong: false });
         }
       } else if (src === 'patterns') {
-        // x = stroke on the beat, . = pause, d = stroke on the beat and half-way to the next (double time). 8 steps = 2 bars of 4/4.
+        // x = stroke on a beat, . = pause. 8 steps = 2 bars of 4/4. Strokes only ever land on beats (never in between), at most
+        // 4 in a row, except "Every beat", the busiest it gets. A pattern holds for 8 bars (a part change can end it after 4).
         var PAT = {
           quiet: [['x...x...', 'Slow · 1'], ['x.x.x.x.', 'Slow 1 · 2'], ['x.x.x...', 'Slow 1-2-3'], ['x...x.x.', 'Slow 1 · 1-2']],
-          mid: [['x.xxx.x.', '1 · 1-2-3'], ['xx..xx..', '1-2 · 1-2'], ['xxx.xxx.', '1-2-3 · 1-2-3'], ['xxxx....', '1-2-3-4 · hold'], ['x.x.xxxx', '1 · 2 · 1-2-3-4'], ['x.x.x.x.', 'Steady']],
-          high: [['xxxxxxxx', 'Every beat'], ['xxx.xxxx', '1-2-3 · 1-2-3-4'], ['ddddxxxx', 'Double time'], ['xx.xxx.x', '1-2 · 1-2-3 · 1'], ['ddd.ddd.', 'Fast 1-2-3'], ['xxxxdddd', '1-2-3-4 · faster']]
+          mid: [['x.xxx...', '1 · 1-2-3'], ['xx..xx..', '1-2 · 1-2'], ['xxx.xxx.', '1-2-3 · 1-2-3'], ['xxxx....', '1-2-3-4 · hold'], ['x.x.xxxx', '1 · 2 · 1-2-3-4'], ['x.x.x.x.', 'Steady']],
+          high: [['xxxxxxxx', 'Every beat'], ['xxxx.xx.', '1-2-3-4 · 1-2'], ['xxx.xxx.', '1-2-3 · 1-2-3'], ['xx.xxx..', '1-2 · 1-2-3'], ['xxxx..x.', '1-2-3-4 · 1'], ['xxxx....', '1-2-3-4 · hold']]
         };
-        var pr = rng(S.seed * 13 + 5), lastPat = '', patLabels = [], bpbP = st.beatsPerBar || 4;
+        var pr = rng(S.seed * 13 + 5), lastPat = '', patLabels = [], bpbP = st.beatsPerBar || 4, runP = 0;
         var bi = 0; while (bi < an.beats.length && ((bi - st.downbeatPhase) % bpbP + bpbP) % bpbP !== 0) bi++;   // start on a downbeat
         while (bi < an.beats.length) {
           var t0p = an.beats[bi], lvP = levelAt(st.sections, t0p + 0.01).level, Lp = PAT[lvP] || PAT.mid;
-          var restP = lvP === 'quiet' && BB.heroRests !== false && pr() < 0.25 && t0p > beatLen * 8;   // breaks: now and then a rest
+          var restP = lvP === 'quiet' && BB.heroRests !== false && pr() < 0.2 && t0p > beatLen * 8;   // breaks: now and then a rest
           var pick = Lp[Math.floor(pr() * Lp.length)]; if (pick[0] === lastPat && Lp.length > 1) pick = Lp[(Lp.indexOf(pick) + 1) % Lp.length];
           lastPat = pick[0];
-          var steps = 16;   // the 8-step pattern twice = 4 bars, unless the part of the song changes first
-          if (!restP) patLabels.push({ t: t0p, label: pick[1] }); else patLabels.push({ t: t0p, label: 'Rest' });
+          var every = pick[1] === 'Every beat', steps = 32;   // 8 bars, unless the part of the song changes after at least 4
+          patLabels.push({ t: t0p, label: restP ? 'Rest' : pick[1] });
           for (var k = 0; k < steps && bi + k < an.beats.length; k++) {
-            var bt = an.beats[bi + k];
-            if (k > 0 && levelAt(st.sections, bt + 0.01).level !== lvP && ((bi + k - st.downbeatPhase) % bpbP + bpbP) % bpbP === 0) { steps = k; break; }   // a new part starts on this bar: new pattern
-            if (restP) continue;
+            var bt = an.beats[bi + k], relP = ((bi + k - st.downbeatPhase) % bpbP + bpbP) % bpbP;
+            if (k >= 16 && relP === 0 && k % 8 === 0 && levelAt(st.sections, bt + 0.01).level !== lvP) { steps = k; break; }   // new part: new pattern, at a phrase start
+            if (restP) { runP = 0; continue; }
             var nd = null; for (var dq = 0; dq < st.drops.length; dq++) if (st.drops[dq] > bt + 0.01) { nd = st.drops[dq]; break; }
-            if (BB.heroEdge !== false && nd !== null && nd - bt < beatLen * bpbP - 0.02 && nd - bt > 0.02) continue;   // edge: hold still for the bar before a drop
-            var ch = pick[0][k % pick[0].length], relP = ((bi + k - st.downbeatPhase) % bpbP + bpbP) % bpbP;
-            if (ch === '.') continue;
-            bbar.push({ t: bt, strong: relP === 0 });
-            if (ch === 'd' && bi + k + 1 < an.beats.length) bbar.push({ t: (bt + an.beats[bi + k + 1]) / 2, strong: false });
+            if (BB.heroEdge !== false && nd !== null && nd - bt < beatLen * bpbP - 0.02 && nd - bt > 0.02) { runP = 0; continue; }   // edge: hold still for the bar before a drop
+            if (pick[0][k % pick[0].length] === '.' || (!every && runP >= 4)) { runP = 0; continue; }   // never more than 4 in a row (except "Every beat")
+            bbar.push({ t: bt, strong: relP === 0 }); runP++;
           }
           bi += Math.max(1, steps);
         }
@@ -2918,14 +2917,14 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       }
     },
     'Cock Hero': {
-      about: 'Cock Hero, rebuilt from a NoodleDude cock-hero PMV: a beat bar of soft pink dots that glide into a white ring on the beat, playing stroke patterns that change every few bars (slow ones when calm, busy ones when loud: 1 · 1-2-3, 1-2 · 1-2, double time…), each named for a moment above the bar; the bar before a drop holds still; no tick sound; mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
+      about: 'Cock Hero, rebuilt from a NoodleDude cock-hero PMV: a beat bar of soft pink dots that glide into a white ring on the beat, playing stroke patterns that change every few bars (slow ones when calm, busier when loud: 1 · 1-2-3, 1-2 · 1-2, 1-2-3-4 · hold… never more than 4 strokes in a row except every-beat runs), holding each for about 8 bars, each named for a moment above the bar; the bar before a drop holds still; no tick sound; mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
       settings: {
         timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 2, burst: 0.08, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: false, pushAmount: 0, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1 },
         layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'fill', focus: true },
         select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: false, colorMatch: true, colorStrength: 0.7, autoColor: 0.5 },
         audio: { bar: { mode: 'off', vol: 0.6, strong: true } },
         text: { on: false },
-        fx: { beatbar: { on: true, style: 'dots', source: 'patterns', follow: true, heroEdge: true, heroRests: true, pos: 'bottom', color: '#f7b3d4', accentOn: false, accent: '#ffffff', size: 0.5, lead: 4.4, plate: 0, glow: 0.2, shadow: 0.35, hitX: 0.4, margin: 0.035, opacity: 1 }, intensity: 1, flash: { on: false, amt: 0.25, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
+        fx: { beatbar: { on: true, style: 'dots', source: 'patterns', follow: true, heroEdge: true, heroRests: true, pos: 'bottom', color: '#ff6fc0', accentOn: false, accent: '#ffffff', size: 0.62, lead: 4.4, plate: 0, glow: 0.75, shadow: 0.7, hitX: 0.4, margin: 0.035, opacity: 1 }, intensity: 1, flash: { on: false, amt: 0.25, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
           glow: { on: true, amt: 0.22, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0 }, blur: { on: true }, drift: 0.08, react: 0.3, look: 'pinkpop', vignette: 0.08, grain: 0.03, letterbox: 0,
           pulse: 0, pulseShape: 'build', bounceY: 0, barAccent: 0, beatLift: 0, chromaBase: 0, tilt: 0, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
           cine: { bars: 'off', dof: false, beat: 0 },
@@ -7768,6 +7767,16 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       ext = Math.max(ext, rT * 1.9);
     } else if (B.style === 'dots') {   // NoodleDude: no track, no plate; dots fade as they reach the ring
       var bbLabel = null;
+      th = H * 0.03 * ((B.size || 0.5) / 0.5);   // dots: a wider glow and outline, so the bar stands out on any shot
+      (function () {   // a soft dark band behind the row and a pink halo behind every dot, so the bar reads on bright and busy shots
+        var kz0 = (B.size || 0.5) / 0.5, rr0 = H * 0.024 * kz0, yD0 = H * (1 - (B.margin === undefined ? 0.035 : B.margin)) - rr0, xT0 = W * (B.hitX === undefined ? 0.4 : B.hitX), xE0 = W + rr0;
+        var band = g.createLinearGradient(0, yD0 - rr0 * 4, 0, H); band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(0.55, 'rgba(0,0,0,0.32)'); band.addColorStop(1, 'rgba(0,0,0,0.45)');
+        g.fillStyle = band; g.fillRect(0, yD0 - rr0 * 4, W, H - (yD0 - rr0 * 4));
+        function halo(x, y, r, a) { var gr = g.createRadialGradient(x, y, r * 0.3, x, y, r * 2.6); gr.addColorStop(0, 'rgba(255,111,192,' + (0.6 * a) + ')'); gr.addColorStop(1, 'rgba(255,111,192,0)'); g.fillStyle = gr; g.fillRect(x - r * 2.6, y - r * 2.6, r * 5.2, r * 5.2); }
+        bb.hits.forEach(function (h) { if (h.dt <= 0) return; var x = xT0 + (xE0 - xT0) * h.dt / lead; if (x - rr0 > W) return; halo(x, yD0, H * 0.0155 * kz0, Math.max(0, Math.min(1, (x - xT0) / (rr0 * 1.2)))); });
+        var lst = bb.last, fa = lst ? (lst.age < bl * 0.45 ? 1 : Math.max(0, 1 - (lst.age - bl * 0.45) / 0.06)) : 0;
+        halo(xT0, yD0, rr0 * (1 + 0.5 * fa), 0.45 + 0.55 * fa);
+      })();
       var kz = (B.size || 0.5) / 0.5, rr = H * 0.024 * kz, rd = H * 0.0155 * kz, xT = W * (B.hitX === undefined ? 0.4 : B.hitX), yD = H * (1 - (B.margin === undefined ? 0.035 : B.margin)) - rr, xE = W + rd * 2;
       bb.hits.forEach(function (h) {
         if (h.dt <= 0) return;
@@ -7825,7 +7834,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (typeof bbLabel !== 'undefined' && bbLabel) {   // the pattern's name, small and slanted, like a caption
       g.save(); g.globalAlpha = bbLabel.a; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = 'italic 700 ' + Math.round(bbLabel.size) + 'px Inter, "Segoe UI", Arial, sans-serif';
-      g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = bbLabel.size * 0.35; g.fillStyle = '#ffffff'; g.fillText(bbLabel.text, bbLabel.x, bbLabel.y);
+      g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = bbLabel.size * 0.5; g.fillStyle = '#ffffff'; g.fillText(bbLabel.text, bbLabel.x, bbLabel.y);
+      g.shadowColor = 'rgba(255,90,180,0.9)'; g.shadowBlur = bbLabel.size * 0.8; g.fillText(bbLabel.text, bbLabel.x, bbLabel.y);
       g.restore();
     }
     renderer.setBar(barCv);
