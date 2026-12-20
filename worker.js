@@ -1543,12 +1543,14 @@ async function startOrder(env, chat, from, custom) {
   return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
 }
 
-async function sendFile(env, chat, blob, name, caption, markup, thread) {
+// the video's real size and length (sent by the Station): without them Telegram guesses the shape and shows it squashed or stretched
+const vmeta = url => { const w = Math.round(Number(url.searchParams.get('w')) || 0), h = Math.round(Number(url.searchParams.get('h')) || 0), d = Math.round(Number(url.searchParams.get('d')) || 0); return w > 0 && h > 0 ? { width: w, height: h, duration: d } : null; };
+async function sendFile(env, chat, blob, name, caption, markup, thread, meta) {
   if (Number(chat) > 0 && (caption || markup)) { const l0 = await localize(env, 'sendVideo', { chat_id: chat, caption, reply_markup: markup }); caption = l0.caption; markup = l0.reply_markup; }
   const send = async asVideo => {
     const fd = new FormData();
     fd.append('chat_id', String(chat)); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
-    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); } else fd.append('document', blob, name);
+    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); if (meta) { fd.append('width', String(meta.width)); fd.append('height', String(meta.height)); if (meta.duration) fd.append('duration', String(meta.duration)); } } else fd.append('document', blob, name);
     return (await fetch(`https://api.telegram.org/bot${tok(env)}/${asVideo ? 'sendVideo' : 'sendDocument'}`, { method: 'POST', body: fd })).json();
   };
   if (/\.(mp4|mov)$/i.test(name)) { const r = await send(true); if (r.ok) return r; }   // MOV usually works as a video too; if not, it goes as a file
@@ -1770,7 +1772,7 @@ async function handle(req, env) {
         let kb;
         if (canPost) { const key = 'p' + Math.random().toString(36).slice(2, 9); await putJ(env, 'post:' + key, { caption: '' }, 7 * 86400); kb = postKb(env, key); }
         const cap = `🎞 Before/After${id === 'mine' ? '' : ' #' + id}` + (canPost ? '\nPost it to a showcase?' : id === 'mine' ? '' : '\n⚠️ The customer didn\'t agree to sharing their edit: post this only with their OK, or use your own clips.');
-        const r = await sendFile(env, wh.chat_id, blob, (url.searchParams.get('name') || 'before-after.mp4').replace(/[^\w.\- ()]/g, '_'), cap, kb, wh.message_thread_id);
+        const r = await sendFile(env, wh.chat_id, blob, (url.searchParams.get('name') || 'before-after.mp4').replace(/[^\w.\- ()]/g, '_'), cap, kb, wh.message_thread_id, vmeta(url));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
         return json(req, { ok: true });
       }
@@ -1805,7 +1807,7 @@ async function handle(req, env) {
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
           let job = null; try { job = JSON.parse(url.searchParams.get('job') || 'null'); } catch (e) {}
           const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
-          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id);
+          const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id, vmeta(url));
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
           const rr = r.result || {}, rf = rr.video || rr.document;
           if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
@@ -1815,15 +1817,15 @@ async function handle(req, env) {
         if (oid) { o = await getJ(env, 'order:' + oid); if (!o) return text(req, 'No such order.', 404); }
         const hdMb = Number(url.searchParams.get('hd') || 0);
         if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
-        if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, ''); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
+        if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, '', undefined, undefined, vmeta(url)); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
         if (reviewResult(env) && !o.custom) { // you see it first
-          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id);
+          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id, vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
           o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
           return json(req, { ok: true, review: true });
         }
-        const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o));
+        const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o), undefined, vmeta(url));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
         const res2 = r.result || {}, f2 = res2.video || res2.document;

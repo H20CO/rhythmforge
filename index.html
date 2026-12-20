@@ -11246,7 +11246,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var out = new Blob(chunks, { type: mime.split(';')[0] }), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
     [R].concat(items.map(function (x) { return x.v || x.im; })).forEach(function (el) { try { URL.revokeObjectURL(el.src); } catch (e) {} });
     setMsg('🎞 Before/after: sending…');
-    var r = await api('/api/promo?id=' + encodeURIComponent(job.id) + '&name=before-after.' + ext, { method: 'POST', body: out });
+    var r = await api('/api/promo?id=' + encodeURIComponent(job.id) + '&name=before-after.' + ext + '&w=' + W + '&h=' + H + '&d=' + Math.round(TOTAL), { method: 'POST', body: out });
     if (!r.ok) throw new Error(await r.text());
     setMsg('🎞 Before/after sent ✅');
   }
@@ -11334,7 +11334,21 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function stopAuto() { auto.on = false; clearInterval(auto.ping); api('/api/ping?on=0').catch(function () {}); try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg('Auto-render stopped.'); }
 
   // ---- exports: Telegram can't save downloads, so finished files are sent through the bot ----
+  // the finished video's real size and length, read from the file itself, so Telegram shows it in the right shape
+  function videoMeta(blob) {
+    return new Promise(function (res) {
+      try {
+        var v = document.createElement('video'), u = URL.createObjectURL(blob), done = function (m) { try { URL.revokeObjectURL(u); } catch (e) {} res(m); };
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = function () { done(v.videoWidth && v.videoHeight ? '&w=' + v.videoWidth + '&h=' + v.videoHeight + '&d=' + Math.round(v.duration || 0) : ''); };
+        v.onerror = function () { done(''); }; setTimeout(function () { done(''); }, 8000); v.src = u;
+      } catch (e) { res(''); }
+    });
+  }
   function sendBlob(blob, name, orderId, btns, extraQ) {
+    return videoMeta(blob).then(function (mq) { return sendBlob0(blob, name, orderId, btns, (extraQ || '') + mq); });
+  }
+  function sendBlob0(blob, name, orderId, btns, extraQ) {
     btns.forEach(function (b) { b.disabled = true; });
     note('Sending ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB) to Telegram…');
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
