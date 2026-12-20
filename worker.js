@@ -272,6 +272,7 @@ const I18N = [
   ['Invited so far: {1} · your credits: {2}', 'Invitados hasta ahora: {1} · tus créditos: {2}', 'Приглашено: {1} · ваши кредиты: {2}', 'Convidados até agora: {1} · seus créditos: {2}'],
   ['🎉 {1} bought their first video: +{2} credits for inviting them! You have <b>{3}</b> now (/credits).', '🎉 {1} compró su primer video: ¡+{2} créditos por invitarle! Ahora tienes <b>{3}</b> (/credits).', '🎉 {1} купил(а) первое видео: +{2} кредитов за приглашение! Теперь у вас <b>{3}</b> (/credits).', '🎉 {1} comprou o primeiro vídeo: +{2} créditos pelo convite! Agora você tem <b>{3}</b> (/credits).'],
   ['👋 {1} joined with your link! You get <b>{2} credits</b> as soon as they buy their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>{2} créditos</b> en cuanto compre su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>{2} кредитов</b>, когда он(а) купит первое видео.', '👋 {1} entrou pelo seu link! Você ganha <b>{2} créditos</b> assim que comprar o primeiro vídeo.'],
+  ['🎁 Thanks for being one of the first {1} people on RhythmGen! Here are {2} credits. You have <b>{3}</b> now.', '🎁 ¡Gracias por ser una de las primeras {1} personas en RhythmGen! Aquí tienes {2} créditos. Ahora tienes <b>{3}</b>.', '🎁 Спасибо, что вы среди первых {1} пользователей RhythmGen! Вот {2} кредитов. Теперь у вас <b>{3}</b>.', '🎁 Obrigado por ser uma das primeiras {1} pessoas no RhythmGen! Aqui estão {2} créditos. Agora você tem <b>{3}</b>.'],
   ['🎁 RhythmGen gave you {1} credit{s}! You have <b>{2}</b> now.', '🎁 ¡RhythmGen te dio {1} crédito(s)! Ahora tienes <b>{2}</b>.', '🎁 RhythmGen подарил вам кредиты: {1}! Теперь у вас <b>{2}</b>.', '🎁 O RhythmGen te deu {1} crédito(s)! Agora você tem <b>{2}</b>.'],
   // sharing
   ['🎉 Like it? Want it featured in our showcase channel?', '🎉 ¿Te gustó? ¿Quieres que aparezca en nuestro canal de galería?', '🎉 Нравится? Хотите, чтобы видео попало в наш канал-витрину?', '🎉 Gostou? Quer que ele apareça no nosso canal de vitrine?'],
@@ -543,7 +544,7 @@ function cors(req, extra) {
   h.set('Access-Control-Allow-Origin', req.headers.get('Origin') || '*');
   h.set('Access-Control-Allow-Headers', 'Content-Type, X-Init-Data, X-Station-Key');
   h.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  h.set('Access-Control-Expose-Headers', 'X-File-Name');
+  h.set('Access-Control-Expose-Headers', 'X-File-Name, Content-Length');
   return h;
 }
 const text = (req, s, status) => new Response(s, { status: status || 200, headers: cors(req, { 'Content-Type': 'text/plain; charset=utf-8' }) });
@@ -803,7 +804,7 @@ async function showUser(env, chat, extra, uid) {
   const st = u.st || {}, os = orderStats(await listOrders(env), u.id), iv = invitees(users, u.id), inv = u.invitedBy ? users.find(x => String(x.id) === String(u.invitedBy)) : null;
   const blocked = await env.ORDERS.get('block:' + u.id);
   const lines = [
-    `👤 <b>${uName(u)}</b> · id <code>${u.id}</code>${u.lang || u.lc ? ' · ' + esc(u.lang || u.lc) : ''} · joined ${fmtD(u.joined)}${blocked ? ' · 🚫 blocked' : ''}`,
+    `👤 <b>${uName(u)}</b> · id <code>${u.id}</code>${' · ' + langLine(u)} · joined ${fmtD(u.joined)}${blocked ? ' · 🚫 blocked' : ''}`,
     `🎁 Credits now: <b>${u.credits || 0}</b>`,
     `Earned: daily ${st.daily || 0} · invites ${st.invite || 0} · showcase ${st.feat || 0} · from you ${st.gift || 0} · spent ${st.spent || 0}${st.since ? ` <i>(counted since ${fmtD(st.since)})</i>` : ' <i>(nothing counted yet)</i>'}`,
     `⭐ Stars paid: <b>${Math.max(st.stars || 0, os.stars)}</b> · videos: ${Math.max(st.vids || 0, os.n)} (${Math.max(st.paidVids || 0, os.paid)} paid, ${Math.max(st.trialVids || 0, os.trial)} free trial, ${Math.max(st.creditVids || 0, os.credits)} with credits)`,
@@ -814,6 +815,60 @@ async function showUser(env, chat, extra, uid) {
   if (iv.L.length) lines.push(iv.L.slice(0, 15).map(x => `   • ${uName(x)} <code>${x.id}</code>: ${x.st && x.st.stars ? '⭐ ' + x.st.stars : x.trialUsed ? 'free trial only' : 'no video'}, joined ${fmtD(x.joined)}`).join('\n'));
   if (iv.sus) lines.push(`⚠️ Most people they invited only used the free trial. Could be extra accounts. /give ${u.id} -N takes credits back, /block works in an order topic.`);
   return say(env, chat, lines.join('\n'), extra);
+}
+// which language the bot talks to them in, and where that came from
+function langLine(u) {
+  const l = u.lang || autoLang(u.lc), from = u.lang ? 'picked with /language' : u.lc ? 'from Telegram: ' + u.lc : 'no language set, so English';
+  return `${LANGS[l] || LANGS.en} (${esc(from)})`;
+}
+// ---- how many people started the bot, got a video, paid
+async function showStats(env, chat, extra) {
+  const users = (await allUsers(env)).filter(u => !isOwner(env, u.id)), orders = await listOrders(env), now = Date.now(), D = 86400000;
+  const since = ms => users.filter(u => u.joined && now - u.joined < ms).length;
+  const vids = u => Math.max((u.st && u.st.vids) || 0, orderStats(orders, u.id).n), stars = u => Math.max((u.st && u.st.stars) || 0, orderStats(orders, u.id).stars);
+  const made = users.filter(u => vids(u) > 0 || u.trialUsed).length, paid = users.filter(u => stars(u) > 0).length;
+  const totalVids = users.reduce((a, u) => a + vids(u), 0), totalStars = users.reduce((a, u) => a + stars(u), 0), invited = users.filter(u => u.invitedBy).length;
+  const pct = n => users.length ? ` (${Math.round(n * 100 / users.length)}%)` : '';
+  const L = [
+    `📈 <b>RhythmGen in numbers</b>${env.ORDERS.getMany ? '' : ' (first 40 only on KV storage)'}`, '',
+    `👥 Started the bot: <b>${users.length}</b>`,
+    `   new: ${since(D)} today · ${since(7 * D)} this week · ${since(30 * D)} this month`,
+    `🎬 Got at least one video: <b>${made}</b>${pct(made)}`,
+    `⭐ Paid at least once: <b>${paid}</b>${pct(paid)}`,
+    `🤝 Came through an invite link: <b>${invited}</b>${pct(invited)}`, '',
+    `Videos delivered: ${totalVids} · Stars received: ${totalStars}⭐`,
+    `Waiting now: ${orders.filter(o => o.status === 'queued').length} in the queue, ${orders.filter(o => o.status === 'review').length} to review`,
+  ];
+  return say(env, chat, L.join('\n'), extra);
+}
+// ---- early users: who joined first, and a one-time thank-you gift (each person gets it once, ever)
+async function earlyList(env) {
+  const users = (await allUsers(env)).filter(u => !isOwner(env, u.id));
+  return users.sort((a, b) => (a.joined || 0) - (b.joined || 0));   // no join date = joined before dates were kept, so first
+}
+async function showEarly(env, chat, extra, n, give, go) {
+  n = Math.max(1, Math.min(200, n || 30)); give = Math.max(0, Math.min(100, give || 0));
+  const all = await earlyList(env), first = all.slice(0, n), orders = await listOrders(env);
+  if (!first.length) return say(env, chat, 'Nobody has joined yet.', extra);
+  if (!give) {
+    const L = [`🌱 <b>First ${first.length} people</b> (of ${all.length}), oldest first: joined · videos · ⭐ spent`];
+    first.forEach((u, i) => { const os = orderStats(orders, u.id); L.push(`${i + 1}. ${uName(u)} <code>${u.id}</code> · ${u.joined ? fmtD(u.joined) : 'early'} · ${(u.st && u.st.vids) || os.n || 0} · ${Math.max((u.st && u.st.stars) || 0, os.stars)}⭐${u.earlyGift ? ' · 🎁 got ' + u.earlyGift : ''}`); });
+    L.push('', `To thank them: <code>/early ${first.length} 10</code> gives 10 credits to each of these ${first.length} (10 credits = a free 10 s video). Each person can only get this gift once.`);
+    return say(env, chat, L.join('\n').slice(0, 4000), extra);
+  }
+  const todo = [];
+  for (const u of first) if (!u.earlyGift && !(await env.ORDERS.get('block:' + u.id))) todo.push(u);
+  if (!todo.length) return say(env, chat, `✅ Everyone in the first ${first.length} already got their early gift (or is blocked).`, extra);
+  if (!go) return say(env, chat, `🎁 Give <b>${give}</b> credits to each of the first ${first.length} people? <b>${todo.length}</b> of them haven't had an early gift yet (blocked people are skipped). Each one gets a thank-you message.`,
+    Object.assign({}, extra || {}, { reply_markup: { inline_keyboard: [[{ text: `🎁 Give ${give} credits to ${todo.length}`, callback_data: `early:${first.length}:${give}` }]] } }));
+  const batch = todo.slice(0, 15);   // a few at a time: the bot can only make so many calls per tap
+  for (const u of batch) {
+    const b0 = u.credits || 0; u.credits = b0 + give; u.earlyGift = give; bump(u, 'gift', give); await putJ(env, 'user:' + u.id, u);
+    try { await say(env, u.id, `🎁 Thanks for being one of the first ${first.length} people on RhythmGen! Here are ${give} credits. You have <b>${u.credits}</b> now.`); } catch (e) {}
+  }
+  const left = todo.length - batch.length;
+  return say(env, chat, `✅ Gave ${give} credits to ${batch.length} ${batch.length === 1 ? 'person' : 'people'}.${left ? ` ${left} still to go:` : ''}`,
+    left ? Object.assign({}, extra || {}, { reply_markup: { inline_keyboard: [[{ text: `🎁 Give the next ${Math.min(15, left)}`, callback_data: `early:${first.length}:${give}` }]] } }) : extra);
 }
 async function showTop(env, chat, extra) {
   const users = await allUsers(env), orders = await listOrders(env);
@@ -827,6 +882,8 @@ async function showTop(env, chat, extra) {
   L.push(ivs.length ? ivs.map((x, i) => `${i + 1}. ${uName(x[0])} <code>${x[0].id}</code>: ${x[1].n} · ${x[1].paidOut} · ${x[1].stars} · ${x[1].trialOnly}${x[1].sus ? ' ⚠️' : ''}`).join('\n') : '   nobody yet');
   L.push('', '🎁 <b>Most credits</b> (now · earned from invites)');
   L.push(cr.length ? cr.map((u, i) => `${i + 1}. ${uName(u)} <code>${u.id}</code>: ${u.credits} · ${(u.st && u.st.invite) || 0}`).join('\n') : '   nobody yet');
+  const lc = {}; users.forEach(u => { const l = u.lang || autoLang(u.lc); lc[l] = (lc[l] || 0) + 1; });
+  L.push('', '🌐 <b>Languages</b>: ' + Object.keys(lc).sort((a, b) => lc[b] - lc[a]).map(l => `${LANGS[l] || l} ${lc[l]}`).join(' · '));
   L.push('', '⚠️ = most of the people they invited only used the free trial. /user ID for the details.');
   return say(env, chat, L.join('\n'), extra);
 }
@@ -892,6 +949,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/stats: how many people started the bot, got a video, paid; new this week/month
+/early [N] [credits]: the first N people who joined; add a number of credits to thank them (once per person)
 /payinvites: pay invite credits that the old rule held back
 /testinvite: check that invites work (a pretend friend joins with your link)
 /tester USER_ID: free automatic edits for them (with the small tag at the bottom) · /tester USER_ID off · /testers: the list
@@ -1171,6 +1230,7 @@ async function onUpdate(env, u) {
       return TG(env, 'sendMessage', Object.assign({ text: `🎞 The Station makes a before/after for ${id === 'mine' ? 'your edit' : '#' + id} next (keep it open). About 15 s: your raw clips, then the edit.` }, wh));
     }
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
+    if (q.data.startsWith('early:') && isOwner(env, q.from.id)) { const [, n, c] = q.data.split(':'); try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return showEarly(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, Number(n), Number(c), true); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
     if (q.data === 'langs') return say(env, q.message.chat.id, '🌐 Choose your language:', { reply_markup: langKb() });
     if (q.data === 'agree:o' || q.data === 'agree:c') {
@@ -1236,8 +1296,10 @@ async function onUpdate(env, u) {
       return say(env, chat, '✅ Orders will open here from now on: one topic per order, named with its status (🔎 review, 🔁 replacements, ⏳ queued, 🎬 rendering, 👀 your OK, ✅ sent). Finished topics close by themselves.\n\nWrite in an order\'s topic and I pass it to that customer; their replies come back to the topic. /here_off goes back to your private chat.');
     }
     const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
-    if (cmd === '/top' || cmd === '/payinvites' || cmd === '/user') {   // also inside the orders group (in an order topic, /user = that customer)
+    if (cmd === '/top' || cmd === '/payinvites' || cmd === '/user' || cmd === '/early' || cmd === '/stats') {   // also inside the orders group (in an order topic, /user = that customer)
       const wh = tid ? { message_thread_id: tid } : null;
+      if (cmd === '/stats') return showStats(env, chat, wh);
+      if (cmd === '/early') { const a = t.split(/\s+/); return showEarly(env, chat, wh, Number(a[1]) || 30, Number(a[2]) || 0, false); }
       if (cmd === '/top') return showTop(env, chat, wh);
       if (cmd === '/payinvites') return payInvites(env, chat, wh, false);
       let uid = (t.split(/\s+/)[1] || '').replace(/\D/g, '');
@@ -1326,7 +1388,9 @@ async function onUpdate(env, u) {
     await say(env, u.id, on ? '🧪 You\'re now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!' : 'Your tester access ended. Thanks for testing!');
     return say(env, chat, `🧪 ${uName(u)} is ${on ? 'now a tester: free automatic edits, with the bottom tag' : 'no longer a tester'}.`);
   }
-  if ((t === '/top' || t === '/payinvites' || t === '/user' || t.startsWith('/user ')) && isOwner(env, from.id)) {
+  if ((t === '/top' || t === '/payinvites' || t === '/user' || t.startsWith('/user ') || t === '/early' || t.startsWith('/early ') || t === '/stats') && isOwner(env, from.id)) {
+    if (t === '/stats') return showStats(env, chat);
+    if (t.startsWith('/early')) { const a = t.split(/\s+/); return showEarly(env, chat, null, Number(a[1]) || 30, Number(a[2]) || 0, false); }
     if (t === '/top') return showTop(env, chat);
     if (t === '/payinvites') return payInvites(env, chat, null, false);
     const uid = (t.split(/\s+/)[1] || '').replace(/\D/g, '');
@@ -1691,7 +1755,7 @@ async function handle(req, env) {
       await env.ORDERS.delete('meta:desc'); await syncDesc(env);
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }, { command: 'language', description: 'Change language' }] });
-      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'top', description: 'Top spenders and inviters' }, { command: 'user', description: 'A customer: /user USER_ID' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
+      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'top', description: 'Top spenders and inviters' }, { command: 'user', description: 'A customer: /user USER_ID' }, { command: 'stats', description: 'How many people use the bot' }, { command: 'early', description: 'First people who joined (+ thank-you credits)' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
       return text(req, (a.ok && b.ok && c.ok) ? '✅ Done. Open your bot in Telegram: the menu button opens RhythmForge.' : 'Something failed: ' + JSON.stringify({ webhook: a, menu: b, commands: c }));
@@ -1755,7 +1819,9 @@ async function handle(req, env) {
       if (path === '/api/file') { // any customer file by its Telegram file id (owner only)
         const f = await TG(env, 'getFile', { file_id: url.searchParams.get('id') }); if (!f.ok) return text(req, 'Telegram could not give the file: ' + (f.description || ''), 502);
         const r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${f.result.file_path}`);
-        return new Response(r.body, { headers: cors(req, { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(f.result.file_path.split('/').pop()) }) });
+        const hh = { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-File-Name': encodeURIComponent(f.result.file_path.split('/').pop()) };
+        if (r.headers.get('Content-Length')) hh['Content-Length'] = r.headers.get('Content-Length');   // lets the Station show download progress
+        return new Response(r.body, { headers: cors(req, hh) });
       }
       if (path === '/api/mark') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return text(req, 'No such order.', 404);
