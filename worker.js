@@ -1013,7 +1013,9 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
   const o = id === 'mine' || pc ? null : await getJ(env, 'order:' + id), bn = await botName(env);
   const by = !o ? '' : o.share === 'name' ? (o.user && o.user.username ? '@' + o.user.username : esc((o.user && o.user.first_name) || 'a fan')) : 'an anonymous fan';
   const caption = `🎬 ${pc && pc.caption ? esc(pc.caption) : by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
-  const r = await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] } });
+  const mk = { inline_keyboard: [[{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] }, cc = await channelCopy(env, q.message);   // no watermark on it? the channel gets the watermarked copy
+  const r = cc ? await TG(env, cc.kind === 'document' ? 'sendDocument' : 'sendVideo', { chat_id: target, [cc.kind === 'document' ? 'document' : 'video']: cc.file_id, caption, parse_mode: 'HTML', supports_streaming: true, reply_markup: mk })
+    : await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: mk });
   if (!r.ok) return TG(env, 'sendMessage', { chat_id: chat, message_thread_id: q.message.message_thread_id, text: 'Could not post it: ' + (r.description || '') + ' (is the bot an admin of that channel, allowed to post?)' });
   await done(where === 's' ? '✅ Posted to public' : '✅ Posted to 18+');
   if (o && o.chat) {
@@ -1547,12 +1549,16 @@ async function startOrder(env, chat, from, custom) {
 
 // the video's real size and length (sent by the Station): without them Telegram guesses the shape and shows it squashed or stretched
 const vmeta = url => { const w = Math.round(Number(url.searchParams.get('w')) || 0), h = Math.round(Number(url.searchParams.get('h')) || 0), d = Math.round(Number(url.searchParams.get('d')) || 0); return w > 0 && h > 0 ? { width: w, height: h, duration: d } : null; };
+// ---- channel copies: a video delivered without the full watermark gets a watermarked twin, used only when it's posted to a channel
+const sentId = r => { const x = r && r.result; const f = x && (x.video || x.document || x.animation); return f && f.file_unique_id; };
+async function noteSent(env, id, r) { const u = sentId(r); if (u) await env.ORDERS.put('bc:last:' + id, u, { expirationTtl: 86400 }); }
+async function channelCopy(env, msg) { const v = msg && (msg.video || msg.document || msg.animation); return v && v.file_unique_id ? await getJ(env, 'bcopy:' + v.file_unique_id) : null; }
 async function sendFile(env, chat, blob, name, caption, markup, thread, meta) {
   if (Number(chat) > 0 && (caption || markup)) { const l0 = await localize(env, 'sendVideo', { chat_id: chat, caption, reply_markup: markup }); caption = l0.caption; markup = l0.reply_markup; }
   const send = async asVideo => {
     const fd = new FormData();
-    fd.append('chat_id', String(chat)); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
-    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); if (meta) { fd.append('width', String(meta.width)); fd.append('height', String(meta.height)); if (meta.duration) fd.append('duration', String(meta.duration)); } } else fd.append('document', blob, name);
+    fd.append('chat_id', String(chat)); if (meta && meta.silent) fd.append('disable_notification', 'true'); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
+    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); if (meta && meta.width) { fd.append('width', String(meta.width)); fd.append('height', String(meta.height)); if (meta.duration) fd.append('duration', String(meta.duration)); } } else fd.append('document', blob, name);
     return (await fetch(`https://api.telegram.org/bot${tok(env)}/${asVideo ? 'sendVideo' : 'sendDocument'}`, { method: 'POST', body: fd })).json();
   };
   if (/\.(mp4|mov)$/i.test(name)) { const r = await send(true); if (r.ok) return r; }   // MOV usually works as a video too; if not, it goes as a file
@@ -1802,6 +1808,16 @@ async function handle(req, env) {
           return json(req, { ok: true });
         }
       }
+      if (path === '/api/brandcopy' && req.method === 'POST') {
+        const id = url.searchParams.get('order') || '', u = await env.ORDERS.get('bc:last:' + id); if (!u) return text(req, 'Nothing to match it to.', 404);
+        const blob = await req.blob(); if (blob.size > 50 * 1024 * 1024) return text(req, 'Too big.', 413);
+        const r = await sendFile(env, env.OWNER_ID, blob, 'edit.mp4', '', undefined, undefined, Object.assign(vmeta(url) || {}, { silent: true }));
+        if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        const x = r.result || {}, f = x.video || x.document;
+        if (f) await putJ(env, 'bcopy:' + u, { file_id: f.file_id, kind: x.video ? 'video' : 'document' }, 60 * 86400);
+        try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: x.message_id }); } catch (e) {}
+        await env.ORDERS.delete('bc:last:' + id); return json(req, { ok: true });
+      }
       if (path === '/api/send' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || 'video.mp4').replace(/[^\w.\- ()]/g, '_').slice(0, 120), oid = url.searchParams.get('order');
         const blob = await req.blob();
@@ -1812,6 +1828,7 @@ async function handle(req, env) {
           const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
           const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id, vmeta(url));
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+          await noteSent(env, 'mine', r);
           const rr = r.result || {}, rf = rr.video || rr.document;
           if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
           await env.ORDERS.put('mine:hold', 'waiting', { expirationTtl: 300 });   // the Station keeps the files for a minute in case you tap Before/After
@@ -1825,12 +1842,14 @@ async function handle(req, env) {
         if (reviewResult(env) && !o.custom) { // you see it first
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id, vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
+          await noteSent(env, o.id, r1);
           const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
           o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
           return json(req, { ok: true, review: true });
         }
         const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o), undefined, vmeta(url));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        await noteSent(env, o.id, r);
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
         const res2 = r.result || {}, f2 = res2.video || res2.document;
         if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }

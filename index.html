@@ -9023,6 +9023,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       }, error: function (e) { encErr = e; }
     });
     enc.configure(cfg);
+    var bcText = !pv && window.RF && RF.tgBrandCopy ? String(RF.tgBrandCopy) : '', mux2 = null, enc2 = null, bcCv = null, enc2Err = null;
+    if (bcText) {
+      mux2 = new RF.mp4.Muxer({ container: container, video: { width: w, height: h, timescale: Math.round(fps * 1000), description: null }, audio: { codec: container === 'mov' ? 'pcm' : 'aac', sampleRate: sr, channels: 2, bitrate: 192000 } });
+      enc2 = new VideoEncoder({ output: function (chunk, m) { if (m && m.decoderConfig && m.decoderConfig.description) { var d = m.decoderConfig.description; mux2.video.description = d.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d); } var u = new Uint8Array(chunk.byteLength); chunk.copyTo(u); mux2.addVideo(u, 1000, chunk.type === 'key'); }, error: function (e) { enc2Err = e; } });
+      enc2.configure(cfg); bcCv = document.createElement('canvas'); bcCv.width = w; bcCv.height = h;
+    }
 
     var wasPlaying = !player.paused; player.pause();
     state.exporting = true; renderer.exporting = true; state.exportSize = [w, h]; clearPool(pool); resizeView();
@@ -9030,7 +9036,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var xp = {}, started = performance.now(), total = f1 - f0, a0 = Math.round(f0 / fps * sr), gop = Math.max(1, Math.round(fps * ((window.RF && RF.gopSec) || 2))), view = $('#view');
     try {
       if (state.x.interp) await prepareInterp(plan, fps);
-      if (container === 'mp4') { status('Encoding audio…'); await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux); }
+      if (container === 'mp4') { status('Encoding audio…'); await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux); if (mux2) await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux2); }
       for (var f = f0; f < f1; f++) {
         if (state.cancel) throw new Error('Render cancelled.');
         if (encErr) throw encErr;
@@ -9087,8 +9093,17 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly, f / fps); frameSrc = wmCv; }
         var vf = new VideoFrame(frameSrc, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
         enc.encode(vf, { keyFrame: (f - f0) % gop === 0 }); vf.close();
-        if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); }
-        while (enc.encodeQueueSize > 6) await tickAsync();
+        if (enc2) {   // the channel copy: the same picture plus the full watermark (bottom tag + end card)
+          if (enc2Err) { try { enc2.close(); } catch (e4) {} enc2 = null; mux2 = null; }
+          else {
+            var bg = bcCv.getContext('2d'), keepTag = RF.tgBrandTagOnly; bg.drawImage(view, 0, 0, w, h); RF.tgBrandTagOnly = false;
+            try { drawBrand(bg, w, h, (f - f0) / fps, (f1 - f0) / fps, bcText, false, f / fps); } finally { RF.tgBrandTagOnly = keepTag; }
+            var vf2 = new VideoFrame(bcCv, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
+            enc2.encode(vf2, { keyFrame: (f - f0) % gop === 0 }); vf2.close();
+          }
+        }
+        if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) { mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); if (mux2) mux2.addAudio(pcmBlock(buf, s0, s1), s1 - s0); } }
+        while (enc.encodeQueueSize > 6 || (enc2 && enc2.encodeQueueSize > 6)) await tickAsync();
         if ((f - f0) % 5 === 0) {
           var done = f - f0 + 1, el = (performance.now() - started) / 1000, eta = el / done * (total - done);
           progress(done / total); status('Rendering frame ' + done + ' / ' + total + ' · about ' + (eta > 90 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' left');
@@ -9099,6 +9114,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       if (encErr) throw encErr;
       if (!mux.video.description) throw new Error('The encoder did not return its configuration.');
       var blob = mux.finish(), name = (state.audio.name.replace(/\.[^.]+$/, '') || 'RhythmForge') + (pv ? '_preview.' : '_edit.') + container;
+      if (window.RF) RF.lastBrandCopy = null;
+      if (enc2) { try { await enc2.flush(); if (!enc2Err && mux2.video.description) RF.lastBrandCopy = { main: blob, blob: mux2.finish() }; } catch (e5) {} }
       download(blob, name);
       if (cfg._cbrFallback) note += ' This browser\'s encoder cannot do constant bitrate at this size, so it used variable.';
       else if (cfg.bitrateMode === 'constant') note += ' Video at a constant ' + (bitrate / 1e6).toFixed(1) + ' Mbps.';
@@ -9107,6 +9124,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       try { var shf = new File([blob], name, { type: container === 'mp4' ? 'video/mp4' : 'video/quicktime' }); if (navigator.canShare && navigator.canShare({ files: [shf] })) { $('#shareBtn').classList.remove('hidden'); state.lastExport.file = shf; } } catch (eS) {}
     } finally {
       try { enc.close(); } catch (e3) {}
+      if (enc2) { try { enc2.close(); } catch (e6) {} }
       clearPool(xp); dropInterp(); state.exporting = false; renderer.exporting = false; state.exportSize = null; textKey = ''; resizeView();
       if (wasPlaying) player.play().catch(function () {});
     }
@@ -10869,6 +10887,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   async function openMine(btn) {
     var b = state.mine; btn.disabled = true; armed = btn;   // pause Station redraws while loading
     window.RF.tgBrand = '';   // your own edits never get the tag
+    window.RF.tgBrandCopy = state.bot ? 'made with @' + state.bot : '';   // …but the copy for channel posts does
     try {
       var A = window.RF.app, clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var files = [];
@@ -10899,6 +10918,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
+    window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -10931,6 +10951,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
+    window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     if (!o.mine) await api('/api/mark?order=' + o.id + '&status=rendering');
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
@@ -11329,7 +11350,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   }
   async function wipeOrder() {
     try { if (window.RF.app.setLutText) window.RF.app.setLutText(null); } catch (e) {}
-    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false; window.RF.tgBrandTagOnly = false;
+    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false; window.RF.tgBrandTagOnly = false; window.RF.tgBrandCopy = '';
     try {
       var clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var S = window.RF.app.state; if (S.audio) { try { S.audio.buffer = null; } catch (e) {} }
@@ -11403,6 +11424,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
     return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (extraQ || ''), { method: 'POST', body: blob })
       .then(function () {
+        var bcp = window.RF.lastBrandCopy;   // the watermarked copy goes to the bot too, used only if this is posted to a channel
+        if (orderId && bcp && bcp.main === blob) { window.RF.lastBrandCopy = null; api('/api/brandcopy?order=' + encodeURIComponent(orderId) + ((extraQ || '').match(/&[whd]=[^&]*/g) || []).join(''), { method: 'POST', body: bcp.blob }).catch(function () {}); }
         if (orderId === 'mine' && auto.holdFiles) { startHold(blob, auto.holdFiles); auto.holdFiles = null; }
         haptic(); closeSheet();
         if (orderId === 'mine') { state.mine = null; state.active = null; wipeOrder().then(function () { note('Sent to Telegram. Your files were cleared from this device.'); }); }
