@@ -1126,7 +1126,7 @@ async function onUpdate(env, u) {
     const q = u.callback_query; await TG(env, 'answerCallbackQuery', { callback_query_id: q.id });
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
-    if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); return showcasePost(env, q, w, id); }
+    if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 }); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
     if (q.data.startsWith('stdel:') && isOwner(env, q.from.id)) {
       const st = await myStyles(env), n = Object.keys(st)[Number(q.data.slice(6))]; if (!n) return;
@@ -1134,6 +1134,7 @@ async function onUpdate(env, u) {
       return TG(env, 'sendMessage', { chat_id: q.message.chat.id, text: `🗑 Deleted the style "${n}".` });
     }
     if (q.data === 'mine:redo' && isOwner(env, q.from.id)) {
+      if (await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 });
       const last = await getJ(env, 'mine:last'), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
       if (!last) return TG(env, 'sendMessage', Object.assign({ text: 'Nothing to redo: the last edit is kept for 7 days.' }, wh));
       const cur = await getJ(env, 'mine'); if (cur && (cur.song || (cur.clips || []).length)) return TG(env, 'sendMessage', Object.assign({ text: 'You have another edit in progress. Send /newedit first, then tap Redo again.' }, wh));
@@ -1164,6 +1165,7 @@ async function onUpdate(env, u) {
       const ok = id === 'mine' ? await getJ(env, 'mine:last') : await getJ(env, 'order:' + id);
       if (!ok) return TG(env, 'sendMessage', Object.assign({ text: id === 'mine' ? 'Your last edit is no longer kept (7 days).' : 'That order no longer exists.' }, wh));
       await putJ(env, 'promo:where:' + id, wh, 86400); await hdList(env, 'promoq', id, true);
+      if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'ba', { expirationTtl: 300 });
       return TG(env, 'sendMessage', Object.assign({ text: `🎞 The Station makes a before/after for ${id === 'mine' ? 'your edit' : '#' + id} next (keep it open). About 15 s: your raw clips, then the edit.` }, wh));
     }
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
@@ -1706,6 +1708,7 @@ async function handle(req, env) {
       const owner = isOwner(env, user.id);
       if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
+      if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env) : null }); }
       if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine'), promo: (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null });
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
@@ -1811,6 +1814,7 @@ async function handle(req, env) {
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
           const rr = r.result || {}, rf = rr.video || rr.document;
           if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
+          await env.ORDERS.put('mine:hold', 'waiting', { expirationTtl: 300 });   // the Station keeps the files for a minute in case you tap Before/After
           await env.ORDERS.delete('mine'); return json(req, { ok: true });
         }
         let o = null;

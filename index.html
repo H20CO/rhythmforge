@@ -10875,6 +10875,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       btn.textContent = 'Song…'; var song = await fetchFile(b.song.file_id, 'song', 0);
       for (var i = 0; i < b.clips.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + b.clips.length + '…'; files.push(await fetchFile(b.clips[i].file_id, b.clips[i].kind, i)); }
       await A.loadAudio(song); await A.addFiles(files);
+      auto.holdFiles = files.map(function (f, k) { return { file: f, kind: b.clips[k].kind }; });   // kept a minute after sending, for a Before/After
       armed = null; state.active = { id: 'mine', mine: true, song: b.song }; render(); panel.classList.add('hidden'); if (station) closeStation(); haptic();
       note('My edit loaded: ' + b.clips.length + ' files. Make it, export, then tap "Send to Telegram".');
     } catch (e) { armed = null; btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -10935,6 +10936,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     var song = await fetchFile(o.song.file_id, 'song', 0), files = [];
     for (var i = 0; i < o.clips.length; i++) { setMsg('#' + o.id + ': downloading clip ' + (i + 1) + ' / ' + o.clips.length + '…'); files.push(await fetchFile(o.clips[i].file_id, o.clips[i].kind, i)); }
+    auto.holdFiles = o.mine ? files.map(function (f, k) { return { file: f, kind: o.clips[k].kind }; }) : null;   // your edit: kept a minute after sending, for a Before/After
     setMsg('#' + o.id + ': reading the song…'); await A.loadAudio(song);
     await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
     if (A.setSections) A.setSections(o.sections && o.sections.length ? o.sections : []);   // your hand-set sections, if any
@@ -11182,18 +11184,38 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   /** Remove every trace of a customer's files from this device: clips and their memory, the song, the finished video, and the small preview pictures the app caches. */
   // ---- before/after promo: ~15 s vertical video. BEFORE: the raw clips, plain, with the song muffled. A flash on the drop.
   // AFTER: the finished edit around its drop, full sound. Then an end card with the bot's name. Recorded live (keep this tab visible).
+  // after your edit is sent: keep its files in memory for 1 minute. Tap 🎞 Before/After → made from these (no downloads, no 20 MB limit).
+  // Tap anything else on that message, or wait a minute → they're let go.
+  async function startHold(blob, clips) {
+    var h = auto.hold = { blob: blob, clips: clips, until: Date.now() + 60000 };
+    while (auto.hold === h && Date.now() < h.until) {
+      await sleep(3000);
+      var r; try { r = await (await api('/api/hold')).json(); } catch (e) { continue; }
+      if (r.state === 'drop' || r.state === 'none') break;
+      if (r.state === 'ba' && r.job) {
+        auto.promoBusy = true;
+        try { await makePromo(r.job, h); } catch (e) { try { await api('/api/promo?id=mine&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); }
+        auto.promoBusy = false; break;
+      }
+    }
+    if (auto.hold === h) auto.hold = null;   // let go of the files
+  }
   var promoBusy = false;
   async function runPromoNow(job) {   // the Station view is open but not auto-rendering: make the before/after anyway
-    if (promoBusy || auto.on) return; promoBusy = true;
+    if (promoBusy || auto.on || auto.promoBusy || (job.id === 'mine' && auto.hold)) return; promoBusy = true;
     try { await makePromo(job); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(job.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); }
     promoBusy = false; pollStation();
   }
-  async function makePromo(job) {
+  async function makePromo(job, local) {
     setMsg('🎞 Before/after: getting the clips…');
     var raws = [], i;
-    for (i = 0; i < job.clips.length && raws.length < 5; i++) { var c = job.clips[i]; try { raws.push({ kind: c.kind, file: await fetchFile(c.file_id, c.kind, i) }); } catch (e) {} }
+    if (local) raws = local.clips.slice(0, 5);   // still in memory from the render
+    else for (i = 0; i < job.clips.length && raws.length < 5; i++) { var c = job.clips[i]; try { raws.push({ kind: c.kind, file: await fetchFile(c.file_id, c.kind, i) }); } catch (e) {} }
     if (!raws.length) throw new Error('could not download the clips');
-    var resF = await fetchFile(job.result.file_id, 'video', 99);
+    var resF;
+    if (local) resF = new File([local.blob], 'result.mp4', { type: local.blob.type || 'video/mp4' });
+    else try { resF = await fetchFile(job.result.file_id, 'video', 99); }
+    catch (e) { if (/too big/i.test(e.message)) throw new Error('the finished video is over 20 MB, and bots can\'t download files that big back from Telegram. Before/After works for edits under 20 MB (shorter, or phone mode 720p).'); throw e; }
     function vid(file, muted) { return new Promise(function (res, rej) { var v = document.createElement('video'); v.muted = !!muted; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file); v.onloadeddata = function () { res(v); }; v.onerror = function () { rej(new Error('a video would not open')); }; }); }
     function img(file) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('a photo would not open')); }; im.src = URL.createObjectURL(file); }); }
     var items = []; for (i = 0; i < raws.length; i++) { try { items.push(raws[i].kind === 'photo' ? { im: await img(raws[i].file) } : { v: await vid(raws[i].file, true) }); } catch (e) {} }
@@ -11276,10 +11298,11 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     setMsg('🎞 Before/after sent ✅');
   }
   // ---- HD copies (kept in this browser until you answer in the bot; anything older than 2 days is removed) ----
-  function hdStore(op, key, val) {
+  function hdStore(op, key, val) { return idbStore('rf-hd', op, key, val); }
+  function idbStore(dbName, op, key, val) {
     return new Promise(function (res) {
       try {
-        var rq = indexedDB.open('rf-hd', 1);
+        var rq = indexedDB.open(dbName, 1);
         rq.onupgradeneeded = function () { rq.result.createObjectStore('v'); };
         rq.onsuccess = function () {
           var db = rq.result, tx = db.transaction('v', op === 'get' || op === 'keys' ? 'readonly' : 'readwrite'), st = tx.objectStore('v');
@@ -11345,7 +11368,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var q = await (await api('/api/queue')).json(), L = q.orders || [];
         state.hdOn = !!q.hd;
         for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
-        if (q.promo) { try { await makePromo(q.promo); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(q.promo.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); } continue; }
+        while (auto.promoBusy && auto.on) await sleep(500);
+        if (q.promo && !(q.promo.id === 'mine' && auto.hold)) { try { await makePromo(q.promo); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(q.promo.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); } continue; }
         if (q.hdq && q.hdq.length) { try { await hdUpload(q.hdq[0]); } catch (e) { setMsg('HD upload problem: ' + e.message + ' (trying again)'); await sleep(5000); } continue; }
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
@@ -11379,6 +11403,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
     return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (extraQ || ''), { method: 'POST', body: blob })
       .then(function () {
+        if (orderId === 'mine' && auto.holdFiles) { startHold(blob, auto.holdFiles); auto.holdFiles = null; }
         haptic(); closeSheet();
         if (orderId === 'mine') { state.mine = null; state.active = null; wipeOrder().then(function () { note('Sent to Telegram. Your files were cleared from this device.'); }); }
         else if (orderId) { note(auto.on ? 'Sent (#' + orderId + ').' : 'Delivered (#' + orderId + ').'); state.orders.forEach(function (o) { if (o.id === orderId) o.status = 'done'; }); state.active = null;
