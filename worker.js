@@ -272,6 +272,9 @@ const I18N = [
   ['Invited so far: {1} · your credits: {2}', 'Invitados hasta ahora: {1} · tus créditos: {2}', 'Приглашено: {1} · ваши кредиты: {2}', 'Convidados até agora: {1} · seus créditos: {2}'],
   ['🎉 {1} bought their first video: +{2} credits for inviting them! You have <b>{3}</b> now (/credits).', '🎉 {1} compró su primer video: ¡+{2} créditos por invitarle! Ahora tienes <b>{3}</b> (/credits).', '🎉 {1} купил(а) первое видео: +{2} кредитов за приглашение! Теперь у вас <b>{3}</b> (/credits).', '🎉 {1} comprou o primeiro vídeo: +{2} créditos pelo convite! Agora você tem <b>{3}</b> (/credits).'],
   ['👋 {1} joined with your link! You get <b>{2} credits</b> as soon as they buy their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>{2} créditos</b> en cuanto compre su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>{2} кредитов</b>, когда он(а) купит первое видео.', '👋 {1} entrou pelo seu link! Você ganha <b>{2} créditos</b> assim que comprar o primeiro vídeo.'],
+  ['⚠️ The song for order #{1} couldn\'t be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.', '⚠️ No se pudo abrir la canción del pedido #{1} (el archivo parece dañado o tiene un formato poco común).\n\nPor favor <b>envía la canción otra vez</b>, en MP3 o M4A, o un video con el sonido. Tu pedido conserva su lugar en la fila.', '⚠️ Не удалось открыть песню для заказа #{1} (файл повреждён или в необычном формате).\n\nПожалуйста, <b>отправьте песню ещё раз</b> в MP3 или M4A, или видео со звуком. Заказ сохраняет место в очереди.', '⚠️ Não foi possível abrir a música do pedido #{1} (o arquivo parece danificado ou em um formato incomum).\n\nPor favor, <b>envie a música de novo</b>, em MP3 ou M4A, ou um vídeo com o som. Seu pedido mantém o lugar na fila.'],
+  ['Please send the song as an MP3 or M4A file, or a video with the sound.', 'Envía la canción como archivo MP3 o M4A, o un video con el sonido.', 'Отправьте песню файлом MP3 или M4A или видео со звуком.', 'Envie a música como arquivo MP3 ou M4A, ou um vídeo com o som.'],
+  ['✅ Got the new song. Order #{1} is back in the queue.', '✅ Recibí la nueva canción. El pedido #{1} volvió a la fila.', '✅ Новая песня получена. Заказ #{1} снова в очереди.', '✅ Recebi a nova música. O pedido #{1} voltou para a fila.'],
   ['🎁 Thanks for being one of the first {1} people on RhythmGen! Here are {2} credits. You have <b>{3}</b> now.', '🎁 ¡Gracias por ser una de las primeras {1} personas en RhythmGen! Aquí tienes {2} créditos. Ahora tienes <b>{3}</b>.', '🎁 Спасибо, что вы среди первых {1} пользователей RhythmGen! Вот {2} кредитов. Теперь у вас <b>{3}</b>.', '🎁 Obrigado por ser uma das primeiras {1} pessoas no RhythmGen! Aqui estão {2} créditos. Agora você tem <b>{3}</b>.'],
   ['🎁 RhythmGen gave you {1} credit{s}! You have <b>{2}</b> now.', '🎁 ¡RhythmGen te dio {1} crédito(s)! Ahora tienes <b>{2}</b>.', '🎁 RhythmGen подарил вам кредиты: {1}! Теперь у вас <b>{2}</b>.', '🎁 O RhythmGen te deu {1} crédito(s)! Agora você tem <b>{2}</b>.'],
   // sharing
@@ -949,6 +952,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
 /helper: a limited Station link for someone you trust (renders, sends to your review; /helper_off ends it)
 /stats: how many people started the bot, got a video, paid; new this week/month
 /early [N] [credits]: the first N people who joined; add a number of credits to thank them (once per person)
@@ -1419,7 +1423,7 @@ async function onUpdate(env, u) {
   if (t === '/status') {
     const mine = (await listOrders(env)).filter(o => String(o.chat) === String(chat)).slice(0, 5);
     const all = await listOrders(env), queue = all.filter(o => o.status === 'queued').sort(queueSort), waiting = mine.some(o => o.status === 'queued'), away = waiting && !(await stationOn(env));
-    return say(env, chat, mine.length ? mine.map(o => `#${o.id}: ${o.status === 'done' ? '✅ delivered' : o.status === 'rendering' ? '🎬 rendering now' : o.status === 'failed' ? '⚠️ problem, it is being checked' : o.status === 'review' ? '🔎 RhythmGen is reviewing your media' : o.status === 'replace' ? `🔁 waiting for ${o.need} replacement${o.need === 1 ? '' : 's'} from you` : o.status === 'check' ? '🎬 finished, final check' : o.status === 'quote' ? (o.quote ? `💰 price ${o.quote}⭐, pay with the button I sent` : '💬 RhythmGen is looking at it and will send you a price') : o.status === 'custom' ? '🛠 being made by hand' : `⏳ #${queue.findIndex(x => x.id === o.id) + 1} in the queue`} (${esc(o.song.name)})`).join('\n') + (away ? '\n\n' + AWAY : '') : 'No orders yet. Send /order.');
+    return say(env, chat, mine.length ? mine.map(o => `#${o.id}: ${o.status === 'done' ? '✅ delivered' : o.status === 'rendering' ? '🎬 rendering now' : o.status === 'resong' ? '🎵 waiting for you to send the song again' : o.status === 'failed' ? '⚠️ problem, it is being checked' : o.status === 'review' ? '🔎 RhythmGen is reviewing your media' : o.status === 'replace' ? `🔁 waiting for ${o.need} replacement${o.need === 1 ? '' : 's'} from you` : o.status === 'check' ? '🎬 finished, final check' : o.status === 'quote' ? (o.quote ? `💰 price ${o.quote}⭐, pay with the button I sent` : '💬 RhythmGen is looking at it and will send you a price') : o.status === 'custom' ? '🛠 being made by hand' : `⏳ #${queue.findIndex(x => x.id === o.id) + 1} in the queue`} (${esc(o.song.name)})`).join('\n') + (away ? '\n\n' + AWAY : '') : 'No orders yet. Send /order.');
   }
   if (isOwner(env, from.id) && /^\/(price|deny|block|unblock|done|blocked)\b/.test(t) && t !== '/done') {   // bare /done = your own edit is ready
     const a = t.split(/\s+/), cmd = a[0];
@@ -1441,6 +1445,14 @@ async function onUpdate(env, u) {
   if (t === '/station' && isOwner(env, from.id)) {
     const link = await newStationLink(env);
     return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
+  }
+  if (t.startsWith('/resong') && isOwner(env, from.id)) {   // ask a customer to send their song again
+    const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
+    if (!o || o.status === 'done') return say(env, chat, 'Use: /resong ORDER_ID (an order that isn\'t delivered yet).');
+    o.status = 'resong'; await saveOrder(env, o);
+    await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'resong', replaceFor: o.id }, 7 * 86400);
+    await say(env, o.chat, `⚠️ The song for order #${o.id} couldn't be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.`);
+    return say(env, chat, `#${o.id}: asked the customer for the song again. It goes back in the queue by itself when they send it.`);
   }
   if (t === '/helper' && isOwner(env, from.id)) {   // a limited Station link for someone you trust
     const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -1478,6 +1490,16 @@ async function onUpdate(env, u) {
     const r = await TG(env, 'copyMessage', Object.assign({ from_chat_id: chat, message_id: m.message_id }, D));
     if (r.ok) try { await TG(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {}
     return;
+  }
+  if (d.step === 'resong') {   // a new copy of a song that couldn't be read
+    const o = await getJ(env, 'order:' + d.replaceFor); if (!o || o.status !== 'resong') { await env.ORDERS.delete('draft:' + chat); return; }
+    const f = m.audio || m.voice || m.video || m.video_note || (m.document && /audio|video|octet/.test(m.document.mime_type || '') ? m.document : null);
+    if (!f) return say(env, chat, 'Please send the song as an MP3 or M4A file, or a video with the sound.');
+    if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
+    o.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
+    o.status = 'queued'; delete o.claim; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
+    await say(env, chat, `✅ Got the new song. Order #${o.id} is back in the queue.`);
+    return sayO(env, o, `🎵 #${o.id}: new song arrived, back in the queue.`);
   }
   if (d.step === 'replace') {
     const o = await getJ(env, 'order:' + d.replaceFor); if (!o || o.status !== 'replace') { await env.ORDERS.delete('draft:' + chat); return; }
@@ -1864,7 +1886,13 @@ async function handle(req, env) {
         if (st === 'failed' && by && o.claim && o.claim !== by) return json(req, { ok: true });   // not ours to fail
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
         if (st === 'rendering') await say(env, o.chat, `🎬 Making your video now (#${o.id})…`);
-        if (st === 'failed') { await say(env, o.chat, `⚠️ Something went wrong with #${o.id}. It has been reported and will be sorted out.`); await sayO(env, o, `⚠️ #${o.id} failed: ${esc(o.note)}`); }
+        if (st === 'failed' && /decod/i.test(o.note) && o.song && (o.note.includes(o.song.name || '\u0000') || /song/i.test(o.note))) {   // their song file is unreadable: ask for it again
+          o.status = 'resong'; await saveOrder(env, o);
+          await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'resong', replaceFor: o.id }, 7 * 86400);
+          await say(env, o.chat, `⚠️ The song for order #${o.id} couldn't be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.`);
+          await sayO(env, o, `⚠️ #${o.id}: the song couldn't be read (${esc(o.note)}). The customer was asked to send it again; it re-queues by itself when they do.`);
+        }
+        else if (st === 'failed') { await say(env, o.chat, `⚠️ Something went wrong with #${o.id}. It has been reported and will be sorted out.`); await sayO(env, o, `⚠️ #${o.id} failed: ${esc(o.note)}`); }
         return json(req, { ok: true });
       }
       if (path === '/api/song') {
