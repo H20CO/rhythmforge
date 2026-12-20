@@ -949,6 +949,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/helper: a limited Station link for someone you trust (renders, sends to your review; /helper_off ends it)
 /stats: how many people started the bot, got a video, paid; new this week/month
 /early [N] [credits]: the first N people who joined; add a number of credits to thank them (once per person)
 /payinvites: pay invite credits that the old rule held back
@@ -1012,9 +1013,13 @@ async function takeMine(env, m, where) {
   await putJ(env, 'mine', b, 7 * 86400);
   const liked = await react(env, m.chat.id, m.message_id);
   if (!liked && x.role !== 'song' && b.clips.length % 10 === 0) said = (said ? said + '\n' : '') + `✅ ${b.clips.length} files saved so far (Telegram limits 👍 reactions, so I'm counting instead).`;
+  // a video while there's no song yet: it might be the song — offer a button to use its sound
+  let kb;
+  if (x.role !== 'song' && x.video && !b.song && !b.askedSong) { b.askedSong = true; await putJ(env, 'mine', b, 7 * 86400); kb = { inline_keyboard: [[{ text: '🎵 Use this video\'s sound as the song', callback_data: 'minesong:' + (x.f.file_unique_id || '').slice(0, 40) }]] }; }
   if (x.role === 'song') said += b.clips.length ? '' : `\n\n<b>Step 2:</b> send your photos and videos (up to 20 MB each). Each one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, send /done.`;
   else if (fresh) said = `🎬 <b>New edit started.</b> Don't forget the song 🎵: send it too. Each file gets a 👍 when it's saved; when all have one, send /done.`;
-  if (said) await TG(env, 'sendMessage', Object.assign({ text: said, parse_mode: 'HTML' }, where));
+  if (kb) said = (said ? said + '\n\n' : '') + `🎵 Was that video meant to be the song? Tap below to use its sound. (Next time you can also write <b>song</b> as its caption.)`;
+  if (said) await TG(env, 'sendMessage', Object.assign({ text: said, parse_mode: 'HTML' }, kb ? { reply_markup: kb, reply_to_message_id: m.message_id } : {}, where));
   return true;
 }
 async function mineDone(env, where) {   // /done: check it's complete and say what's next
@@ -1202,6 +1207,12 @@ async function onUpdate(env, u) {
       const back = Object.assign({}, last, { redoJob: last.job || null, where: wh }); delete back.job; delete back.sentAt;
       await putJ(env, 'mine', back, 7 * 86400);
       return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: back.redoJob ? `🔁 Ready to redo: ${esc(back.redoJob.preset || '')}${back.redoJob.look ? ' · look ' + esc(back.redoJob.look) : ''}. Open the Station → 🎬 My edit → <b>🔁 Redo (same settings)</b>.` : '🔁 The files are back. Open RhythmForge → 🎬 My edit → ✨ Open in editor or ⚡ Auto-generate.' }, wh));
+    }
+    if (q.data.startsWith('minesong:') && isOwner(env, q.from.id)) {   // that video is the song, not a clip
+      const uid = q.data.slice(9), b = await getJ(env, 'mine'), ix = b ? b.clips.findIndex(c => c.uid === uid) : -1;
+      if (ix < 0) return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: 'That edit is gone (already made or cleared).' });
+      const c = b.clips.splice(ix, 1)[0]; b.song = { file_id: c.file_id, name: c.name || 'song.mp4', video: true, dur: 0 }; await putJ(env, 'mine', b, 7 * 86400);
+      return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, parse_mode: 'HTML', text: `🎵 Song set: that video's sound.${b.clips.length ? ` ${b.clips.length} clip${b.clips.length === 1 ? '' : 's'} so far.` : ''}\n\nNow send your photos and videos; when all have a 👍, send /done.` });
     }
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
@@ -1431,6 +1442,13 @@ async function onUpdate(env, u) {
     const link = await newStationLink(env);
     return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
   }
+  if (t === '/helper' && isOwner(env, from.id)) {   // a limited Station link for someone you trust
+    const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    await env.ORDERS.put('station:helper', await sha(key));
+    const link = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
+    return say(env, chat, '🤝 <b>Helper Station link</b>\nThey can render orders, and every finished video comes to you first to approve. They can\'t cancel or clear orders, change your styles, or see your own edits. Your own /station link keeps working.\n\nSending /helper again makes a new link and the old one stops working; /helper_off switches it off.\n<code>' + esc(link) + '</code>');
+  }
+  if (t === '/helper_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station:helper'); return say(env, chat, '🤝 Helper link switched off. It no longer works.'); }
   if (t === '/station_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station'); return say(env, chat, 'Station link switched off.'); }
   if (t === '/clearqueue' && isOwner(env, from.id)) {
     const L = (await listOrders(env)).filter(o => o.status !== 'done');
@@ -1773,13 +1791,22 @@ async function handle(req, env) {
     if (path.startsWith('/api/')) {
       let user = await checkInit(env, req.headers.get('X-Init-Data'));
       const sk = req.headers.get('X-Station-Key');
-      if (!user && sk) { const h = await env.ORDERS.get('station'); if (h && h === await sha(sk)) user = { id: Number(env.OWNER_ID), first_name: 'Station' }; else return text(req, 'This Station link is no longer valid. Send /station to the bot for a new one.', 401); }
+      let helper = false;
+      if (!user && sk) {
+        const h = await env.ORDERS.get('station'), hh = await env.ORDERS.get('station:helper'), ks = await sha(sk);
+        if (h && h === ks) user = { id: Number(env.OWNER_ID), first_name: 'Station' };
+        else if (hh && hh === ks) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; }
+        else return text(req, 'This Station link is no longer valid. Ask the bot\'s owner for a new one.', 401);
+      }
+      // a helper link renders orders and sends them to your review; it can't cancel, clear, change styles or touch your own edits
+      if (helper && (['/api/cancel', '/api/clear', '/api/styles/save', '/api/styles/del', '/api/sections', '/api/mine/clear', '/api/hold'].includes(path) || (path === '/api/send' && url.searchParams.get('mine')) || (url.searchParams.get('order') === 'mine') || (url.searchParams.get('id') === 'mine' && path !== '/api/file')))
+        return text(req, 'A helper link can\'t do this. Only the owner can.', 403);
       if (!user) return text(req, 'Open RhythmForge from the bot again (sign-in expired).', 401);
       const owner = isOwner(env, user.id);
       if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env) : null }); }
-      if (path === '/api/orders') return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: await getJ(env, 'mine'), promo: (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null });
+      if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
@@ -1800,7 +1827,7 @@ async function handle(req, env) {
         if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: await promoJob(env) });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued').sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -1827,6 +1854,14 @@ async function handle(req, env) {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return text(req, 'No such order.', 404);
         const st = url.searchParams.get('status');
         if (!['queued', 'rendering', 'failed'].includes(st)) return text(req, 'Bad status.', 400);
+        const by = (url.searchParams.get('by') || '').slice(0, 40);
+        if (st === 'rendering' && by) {   // two Stations at once: only one gets each order
+          if (o.status !== 'queued' && o.claim !== by) return text(req, 'taken', 409);
+          o.claim = by; await saveOrder(env, o);
+          await new Promise(r => setTimeout(r, 700));   // if another Station claimed it in the same instant, the last one written wins
+          const o2 = await getJ(env, 'order:' + o.id); if (!o2 || o2.claim !== by) return text(req, 'taken', 409);
+        }
+        if (st === 'failed' && by && o.claim && o.claim !== by) return json(req, { ok: true });   // not ours to fail
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
         if (st === 'rendering') await say(env, o.chat, `🎬 Making your video now (#${o.id})…`);
         if (st === 'failed') { await say(env, o.chat, `⚠️ Something went wrong with #${o.id}. It has been reported and will be sorted out.`); await sayO(env, o, `⚠️ #${o.id} failed: ${esc(o.note)}`); }
@@ -1905,7 +1940,7 @@ async function handle(req, env) {
         const hdMb = Number(url.searchParams.get('hd') || 0);
         if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, '', undefined, undefined, vmeta(url)); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
-        if (reviewResult(env) && !o.custom) { // you see it first
+        if ((reviewResult(env) && !o.custom) || helper) { // you see it first (always, when a helper made it)
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id, vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1);

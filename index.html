@@ -10938,6 +10938,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 
 
   // ---- auto-render: build every queued order with its style and send it, one after another ----
+  var STATION_ID = Math.random().toString(36).slice(2, 12);   // this browser, so two Stations never take the same order
   var auto = { on: false, target: null, sent: null, msg: '', lock: null, cur: null, log: [] };
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function setMsg(t) { auto.msg = t; note(t); if (station) drawStation(); var a = panel.querySelector('.tgActive'); if (a && auto.on) a.textContent = t; }
@@ -10975,7 +10976,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
-    var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering');
+    var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     // the song and the clips download at the same time (3 at once) instead of one after another
     var nDone = 0, songMb = '', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
@@ -11427,7 +11428,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
         try { await renderOrder(o, q.maxSeconds); auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: true }); setMsg('#' + o.id + ' sent ✅'); }
-        catch (e) { auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
+        catch (e) { if (e.taken) { auto.cur = null; setMsg('#' + o.id + ' is being made by your other Station; taking the next one.'); await wipeOrder(); continue; } auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&by=' + STATION_ID + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
         await wipeOrder();
         await sleep(1500);
       } catch (e) { setMsg('Connection problem: ' + e.message + ' (retrying)'); await sleep(15000); }
