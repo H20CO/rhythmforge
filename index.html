@@ -8783,6 +8783,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (err) throw err;
   }
 
+  window.RF = window.RF || {}; RF.encodeAAC = encodeAAC; RF.pickCodec = pickCodec; RF.pcmBlock = pcmBlock;   // used by the Station's before/after
   /** Frame-exact render: every source frame is sought, drawn and encoded; nothing depends on real-time playback. */
   /** Where the RhythmForge AI setup's server is: on this PC, or (opened from the phone through Tailscale) on the PC's HTTPS address. */
   function joyUrl() { return location.protocol === 'https:' && /\.ts\.net$/.test(location.hostname) ? 'https://' + location.hostname + ':8443/v1' : 'http://127.0.0.1:8080/v1'; }
@@ -10941,8 +10942,29 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function setMsg(t) { auto.msg = t; note(t); if (station) drawStation(); var a = panel.querySelector('.tgActive'); if (a && auto.on) a.textContent = t; }
   async function until(fn, ms, what) { var t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('Timed out waiting for ' + what + '.'); await sleep(400); } }
-  async function fetchFile(id, kind, i) {
-    var r = await api('/api/file?id=' + encodeURIComponent(id), { cache: 'no-store' }), b = await r.blob();
+  // downloads: the next order's files are fetched ahead while the current one renders, so it starts right away
+  var dlCache = {};
+  function fetchFile(id, kind, i, onMb) {
+    var k = id + '|' + kind + '|' + i, c = dlCache[k];
+    if (c) { delete dlCache[k]; return c.p; }
+    return fetchFile0(id, kind, i, onMb);
+  }
+  function prefetchOrder(o) {
+    if (!o || !o.song || !o.clips || o.clips.length > 15) return;
+    var todo = [[o.song.file_id, 'song', 0]].concat(o.clips.map(function (c, i) { return [c.file_id, c.kind, i]; })), at = Date.now();
+    Object.keys(dlCache).forEach(function (k) { if (Date.now() - dlCache[k].at > 1800000) delete dlCache[k]; });   // forget stale ones (30 min)
+    (async function () { for (var j = 0; j < todo.length; j++) { var t = todo[j], k = t[0] + '|' + t[1] + '|' + t[2]; if (dlCache[k]) continue; var p = fetchFile0(t[0], t[1], t[2]); p.catch(function () {}); dlCache[k] = { p: p, at: at }; try { await p; } catch (e) { delete dlCache[k]; } } })();
+  }
+  async function prefetchNext(curId) {
+    try { var q = await (await api('/api/queue')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
+  }
+  async function fetchFile0(id, kind, i, onMb) {
+    var r = await api('/api/file?id=' + encodeURIComponent(id), { cache: 'no-store' }), b;
+    if (onMb && r.body && r.body.getReader) {   // shows how much has arrived
+      var rd = r.body.getReader(), parts = [], got = 0, tot = Number(r.headers.get('Content-Length')) || 0, last = 0;
+      for (;;) { var x = await rd.read(); if (x.done) break; parts.push(x.value); got += x.value.length; if (Date.now() - last > 400) { last = Date.now(); onMb(got / 1048576, tot / 1048576); } }
+      b = new Blob(parts, { type: r.headers.get('Content-Type') || '' });
+    } else b = await r.blob();
     var nm = decodeURIComponent(r.headers.get('X-File-Name') || ''), ext = (nm.match(/\.([a-z0-9]{2,4})$/i) || [0, kind === 'photo' ? 'jpg' : 'mp4'])[1];
     return new File([b], (kind === 'song' ? 'song' : 'clip' + (i + 1)) + '.' + ext, { type: b.type && b.type !== 'application/octet-stream' ? b.type : (kind === 'photo' ? 'image/jpeg' : kind === 'song' ? 'audio/mpeg' : 'video/mp4') });
   }
@@ -10953,10 +10975,16 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
-    if (!o.mine) await api('/api/mark?order=' + o.id + '&status=rendering');
+    var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering');
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
-    var song = await fetchFile(o.song.file_id, 'song', 0), files = [];
-    for (var i = 0; i < o.clips.length; i++) { setMsg('#' + o.id + ': downloading clip ' + (i + 1) + ' / ' + o.clips.length + '…'); files.push(await fetchFile(o.clips[i].file_id, o.clips[i].kind, i)); }
+    // the song and the clips download at the same time (3 at once) instead of one after another
+    var nDone = 0, songMb = '', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
+    var songP = fetchFile(o.song.file_id, 'song', 0, function (g, t) { songMb = '(' + g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB)'; show(); });
+    songP.then(function () { songMb = ''; show(); }, function () {});
+    var files = new Array(o.clips.length), next = 0;
+    var worker = async function () { while (next < o.clips.length) { var i = next++; files[i] = await fetchFile(o.clips[i].file_id, o.clips[i].kind, i); nDone++; show(); } };
+    var song = (await Promise.all([songP, worker(), worker(), worker(), marked]))[0];
+    if (auto.on) prefetchNext(o.id);   // meanwhile, start on the next order's files
     auto.holdFiles = o.mine ? files.map(function (f, k) { return { file: f, kind: o.clips[k].kind }; }) : null;   // your edit: kept a minute after sending, for a Before/After
     setMsg('#' + o.id + ': reading the song…'); await A.loadAudio(song);
     await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
@@ -11257,61 +11285,65 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, y + 2);
       if (sub) { g.font = '600 34px Inter, "Segoe UI", Arial, sans-serif'; g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 12; g.fillText(sub, W / 2, y + 92); g.shadowBlur = 0; }
     }
-    // sound: the finished edit, muffled during BEFORE, opening up on the drop
-    // the browser only lets sound be processed after a tap on the page; without one, the sound is taken straight from the video (not muffled)
-    var ac = new (window.AudioContext || window.webkitAudioContext)();
-    await Promise.race([ac.resume().catch(function () {}), sleep(1500)]);
-    var stream = cv.captureStream(FPS), lp = null, gn = null;
-    if (ac.state === 'running') {
-      var srcN = ac.createMediaElementSource(R), dst = ac.createMediaStreamDestination(); lp = ac.createBiquadFilter(); gn = ac.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 500; gn.gain.value = 0.7; srcN.connect(lp); lp.connect(gn); gn.connect(dst);
-      dst.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
-    } else {
-      try { ac.close(); } catch (e) {} ac = null; R.muted = true;   // muted playback is always allowed; the recording still gets the sound
-      var rs = R.captureStream ? R.captureStream() : (R.mozCaptureStream ? R.mozCaptureStream() : null);
-      if (rs) rs.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
-    }
-    var mime = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].filter(function (m) { return window.MediaRecorder && MediaRecorder.isTypeSupported(m); })[0];
-    if (!mime) throw new Error('this browser cannot record video (use Chrome or Edge)');
-    var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 7000000, audioBitsPerSecond: 160000 }), chunks = [];
-    rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-    var done = new Promise(function (res) { rec.onstop = res; });
-    R.currentTime = s0; await new Promise(function (r2) { R.onseeked = r2; setTimeout(r2, 1500); });
-    var per = BEFORE / Math.max(1, items.length), cur = -1;
-    async function startItem(k) { var it = items[k % items.length]; if (it.v) { var d2 = it.v.duration || 4; it.v.currentTime = Math.max(0, Math.random() * Math.max(0, d2 - per - 0.2)); try { await it.v.play(); } catch (e) {} } }
-    await startItem(0); cur = 0;
-    rec.start(250); try { await R.play(); } catch (e) { throw new Error('the finished video would not play: ' + e.message); }
-    var t0 = performance.now(), opened = false;
-    setMsg('🎞 Before/after: recording (' + Math.round(TOTAL) + ' s, keep this tab visible)…');
-    await new Promise(function (res) {
-      (function frame() {
-        var t = (performance.now() - t0) / 1000;
+    // Made frame by frame, not recorded live: every frame is sought exactly, drawn and encoded, so it never stutters,
+    // even while the computer is busy rendering the next order.
+    if (typeof VideoEncoder === 'undefined' || !window.RF.pickCodec) throw new Error('this browser cannot encode video (use current Chrome or Edge)');
+    R.muted = true;
+    function seekTo(v, t) { return new Promise(function (res) { t = Math.max(0, Math.min(t, (v.duration || 1e9) - 0.04)); if (Math.abs(v.currentTime - t) < 0.0005 && v.readyState >= 2) return res(); var ok = false, fin = function () { if (!ok) { ok = true; res(); } }; v.addEventListener('seeked', fin, { once: true }); setTimeout(fin, 2500); v.currentTime = t; }); }
+    // sound: the finished edit from s0, muffled during BEFORE, opening up on the drop, fading out at the very end
+    var abuf = null;
+    try {
+      var dctx = new OfflineAudioContext(2, 44100, 44100), dec = await dctx.decodeAudioData(await resF.arrayBuffer()), sr = dec.sampleRate;
+      var octx = new OfflineAudioContext(2, Math.ceil(TOTAL * sr), sr), src = octx.createBufferSource(), lp = octx.createBiquadFilter(), gn = octx.createGain();
+      src.buffer = dec; lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, 0); lp.frequency.setValueAtTime(500, BEFORE); lp.frequency.exponentialRampToValueAtTime(20000, BEFORE + 0.12);
+      gn.gain.setValueAtTime(0.7, 0); gn.gain.setValueAtTime(0.7, BEFORE); gn.gain.linearRampToValueAtTime(1, BEFORE + 0.12); gn.gain.setValueAtTime(1, TOTAL - 0.7); gn.gain.linearRampToValueAtTime(0, TOTAL);
+      src.connect(lp); lp.connect(gn); gn.connect(octx.destination); src.start(0, s0);
+      abuf = await octx.startRendering();
+    } catch (e) { abuf = null; }
+    var aac = false; try { aac = !!abuf && typeof AudioEncoder !== 'undefined' && (await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: abuf.sampleRate, numberOfChannels: 2, bitrate: 192000 })).supported; } catch (e) {}
+    var box = abuf && !aac ? 'mov' : 'mp4';   // no AAC encoder in this browser: MOV with plain audio
+    var cfg = await window.RF.pickCodec(W, H, FPS, 6000000, 'variable');
+    var mux = new window.RF.mp4.Muxer({ container: box, video: { width: W, height: H, timescale: FPS * 1000, description: null }, audio: abuf ? { codec: aac ? 'aac' : 'pcm', sampleRate: abuf.sampleRate, channels: 2, bitrate: 192000 } : null });
+    var encErr = null, enc = new VideoEncoder({ output: function (chunk, m) { if (m && m.decoderConfig && m.decoderConfig.description) { var d = m.decoderConfig.description; mux.video.description = d.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d); } var u = new Uint8Array(chunk.byteLength); chunk.copyTo(u); mux.addVideo(u, 1000, chunk.type === 'key'); }, error: function (e) { encErr = e; } });
+    enc.configure(cfg);
+    if (abuf && aac) await window.RF.encodeAAC(abuf, 0, abuf.length, mux);
+    var per = BEFORE / Math.max(1, items.length), starts = items.map(function (it) { var d2 = (it.v && it.v.duration) || 4; return Math.random() * Math.max(0, d2 - per - 0.2); });
+    var NF = Math.round(TOTAL * FPS);
+    try {
+      for (var f = 0; f < NF; f++) {
+        if (encErr) throw encErr;
+        var t = f / FPS;
         g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
         if (t < BEFORE) {
-          var k = Math.min(items.length - 1, Math.floor(t / per));
-          if (k !== cur) { if (items[cur] && items[cur].v) items[cur].v.pause(); cur = k; startItem(k); }
-          var it = items[cur]; if (it.v) draw(it.v, it.v.videoWidth, it.v.videoHeight); else draw(it.im, it.im.naturalWidth, it.im.naturalHeight);
+          var k = Math.min(items.length - 1, Math.floor(t / per)), it = items[k];
+          if (it.v) { await seekTo(it.v, starts[k] + (t - k * per) + 0.01); draw(it.v, it.v.videoWidth, it.v.videoHeight); } else draw(it.im, it.im.naturalWidth, it.im.naturalHeight);
           g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, W, H);
           pill('BEFORE', 'your clips + a song', 170, 'rgba(40,40,48,0.85)');
-        } else if (t < BEFORE + FLASH + AFTER) {
-          if (!opened) { opened = true; if (lp) { lp.frequency.setTargetAtTime(20000, ac.currentTime, 0.03); gn.gain.setTargetAtTime(1, ac.currentTime, 0.05); } items.forEach(function (x) { if (x.v) x.v.pause(); }); }
-          draw(R, R.videoWidth, R.videoHeight);
-          var ft = t - BEFORE;
-          if (ft < FLASH) { g.fillStyle = 'rgba(255,255,255,' + (1 - ft / FLASH) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = 1 - ft / FLASH; pill('↓ RhythmGen ↓', '', H / 2, 'rgba(255,60,150,0.95)'); g.globalAlpha = 1; }
-          else pill('AFTER', state.bot ? 'made by @' + state.bot : '', 170, 'rgba(255,60,150,0.9)');
         } else {
-          draw(R, R.videoWidth, R.videoHeight, 1); var et = Math.min(1, (t - BEFORE - FLASH - AFTER) / 0.4);
-          g.fillStyle = 'rgba(0,0,0,' + (0.65 * et) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = et; g.textAlign = 'center'; g.fillStyle = '#fff';
-          g.font = '900 78px Inter, "Segoe UI", Arial, sans-serif'; g.fillText('Make yours', W / 2, H / 2 - 70);
-          g.font = '800 52px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#ff6fb5'; g.fillText(state.bot ? '@' + state.bot : 'RhythmGen', W / 2, H / 2 + 20);
-          g.font = '600 32px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#fff'; g.fillText('your song + your clips → an edit on the beat', W / 2, H / 2 + 100); g.globalAlpha = 1;
+          await seekTo(R, s0 + (t - BEFORE) + 0.5 / FPS);   // half a frame in, so each seek lands on its own frame (not the one before)   // if the edit runs out first, its last frame stays under the end card
+          if (t < BEFORE + FLASH + AFTER) {
+            draw(R, R.videoWidth, R.videoHeight);
+            var ft = t - BEFORE;
+            if (ft < FLASH) { g.fillStyle = 'rgba(255,255,255,' + (1 - ft / FLASH) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = 1 - ft / FLASH; pill('↓ RhythmGen ↓', '', H / 2, 'rgba(255,60,150,0.95)'); g.globalAlpha = 1; }
+            else pill('AFTER', state.bot ? 'made by @' + state.bot : '', 170, 'rgba(255,60,150,0.9)');
+          } else {
+            draw(R, R.videoWidth, R.videoHeight, 1); var et = Math.min(1, (t - BEFORE - FLASH - AFTER) / 0.4);
+            g.fillStyle = 'rgba(0,0,0,' + (0.65 * et) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = et; g.textAlign = 'center'; g.fillStyle = '#fff';
+            g.font = '900 78px Inter, "Segoe UI", Arial, sans-serif'; g.fillText('Make yours', W / 2, H / 2 - 70);
+            g.font = '800 52px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#ff6fb5'; g.fillText(state.bot ? '@' + state.bot : 'RhythmGen', W / 2, H / 2 + 20);
+            g.font = '600 32px Inter, "Segoe UI", Arial, sans-serif'; g.fillStyle = '#fff'; g.fillText('your song + your clips → an edit on the beat', W / 2, H / 2 + 100); g.globalAlpha = 1;
+          }
         }
-        if (t >= TOTAL) return res();   // if the edit runs out first, its last frame stays under the end card
-        setTimeout(frame, 1000 / FPS);
-      })();
-    });
-    rec.stop(); R.pause(); items.forEach(function (x) { if (x.v) x.v.pause(); }); await done; try { if (ac) ac.close(); } catch (e) {}
-    var out = new Blob(chunks, { type: mime.split(';')[0] }), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+        var vf = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        enc.encode(vf, { keyFrame: f % (FPS * 2) === 0 }); vf.close();
+        if (abuf && !aac) { var a0 = Math.round(f / FPS * abuf.sampleRate), a1 = Math.min(abuf.length, Math.round((f + 1) / FPS * abuf.sampleRate)); if (a1 > a0) mux.addAudio(window.RF.pcmBlock(abuf, a0, a1), a1 - a0); }
+        while (enc.encodeQueueSize > 6) await sleep(5);
+        if (f % 15 === 0) setMsg('🎞 Before/after: frame ' + (f + 1) + ' / ' + NF + '…');
+      }
+      await enc.flush(); if (encErr) throw encErr;
+    } finally { try { enc.close(); } catch (e) {} }
+    if (!mux.video.description) throw new Error('the encoder did not return its configuration');
+    var out = mux.finish(), ext = box;
     [R].concat(items.map(function (x) { return x.v || x.im; })).forEach(function (el) { try { URL.revokeObjectURL(el.src); } catch (e) {} });
     setMsg('🎞 Before/after: sending…');
     var r = await api('/api/promo?id=' + encodeURIComponent(job.id) + '&name=before-after.' + ext + '&w=' + W + '&h=' + H + '&d=' + Math.round(TOTAL), { method: 'POST', body: out });
