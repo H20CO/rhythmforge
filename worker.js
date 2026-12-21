@@ -1855,6 +1855,9 @@ async function migrate(env, st) {   // copy everything from KV into D1, once
 }
 
 export default {
+  async scheduled(ev, env, ctx) {   // a Cron Trigger (every 10 min): follow-ups go out even when no Station is open
+    CTX = ctx || null; ctx.waitUntil(followups(env).catch(e => console.log('followups', e && e.message)));
+  },
   async fetch(req, env, ctx) {
     CTX = ctx || null;
     let st = null;
