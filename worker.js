@@ -512,6 +512,9 @@ async function followups(env) {
       kb = [[{ text: '💰 Too expensive', callback_data: 'why:price' }, { text: '⭐ Not sure how to pay', callback_data: 'why:stars' }], [{ text: '👎 Didn\'t love the video', callback_data: 'why:quality' }, { text: '⏳ Maybe later', callback_data: 'why:later' }]];
     }
     if (!msg) continue;
+    if (env.RAW_KV && env.RAW_KV !== env.ORDERS) {   // an earlier timer run saved its "already sent" marks in the old storage: respect them
+      try { const old = JSON.parse((await env.RAW_KV.get('user:' + u.id)) || 'null'); if (old && ((kind === 'nudge' && old.nudged) || (kind === 'deal' && old.dealSent) || (kind === 'survey' && old.surveyed) || (kind === 'remind' && old.deal && old.deal.reminded))) { const f = await getJ(env, 'user:' + u.id); if (f) { for (const k of ['nudged', 'dealSent', 'surveyed']) if (old[k]) f[k] = old[k]; if (old.deal) f.deal = old.deal; await putJ(env, 'user:' + f.id, f); } continue; } } catch (e) {}
+    }
     if (await env.ORDERS.get('block:' + u.id)) continue;
     await putJ(env, 'user:' + u.id, u); sent++; tally[kind]++;
     try { await say(env, u.id, msg, { reply_markup: { inline_keyboard: kb } }); } catch (e) {}
@@ -1856,12 +1859,15 @@ async function migrate(env, st) {   // copy everything from KV into D1, once
 
 export default {
   async scheduled(ev, env, ctx) {   // a Cron Trigger (every 10 min): follow-ups go out even when no Station is open
-    CTX = ctx || null; ctx.waitUntil(followups(env).catch(e => console.log('followups', e && e.message)));
+    const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
+    try { await followups(st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env); }
+    catch (e) { console.log('followups', e && e.message); }
+    finally { if (st) try { await st.flush(); } catch (e) { console.log('save failed', e && e.message); } }
   },
   async fetch(req, env, ctx) {
     CTX = ctx || null;
     let st = null;
-    try { st = await openStore(env); if (st) env = Object.assign({}, env, { ORDERS: st, _store: st.kind }); return await handle(req, env); }
+    try { st = await openStore(env); if (st) env = Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: env.ORDERS }); return await handle(req, env); }
     catch (e) {
       if (isKvLimit(e)) return text(req, `Cloudflare's free daily storage limit is used up. The bot is paused until 00:00 UTC (about ${untilReset()}).`, 503);
       return text(req, 'Error: ' + (e && e.message || e), 500);
@@ -1952,7 +1958,7 @@ async function handle(req, env) {
         if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue' && !helper && CTX) CTX.waitUntil(followups(env).catch(e => console.log('followups', e && e.message)));
+      if (path === '/api/queue' && !helper) { try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
