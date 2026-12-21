@@ -492,7 +492,7 @@ async function offerDeal(env, o) {
 let CTX = null;   // the request's context, so background jobs can finish after the reply
 async function followups(env, force) {
   if (env.FOLLOWUPS === '0') return { off: true };
-  const last = Number(await env.ORDERS.get('fu:last')) || 0; if (!force && Date.now() - last < 600000) return { skipped: true };
+  const last = Number(await env.ORDERS.get('fu:last')) || 0; if (!force && Date.now() - last < 540000) return { skipped: true };   // 9 min, so the 10-minute timer never misses a round by a few seconds
   await env.ORDERS.put('fu:last', String(Date.now()));
   const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester);
   let sent = 0, copied = 0; const tally = { nudge: 0, deal: 0, remind: 0, survey: 0 };
