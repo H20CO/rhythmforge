@@ -490,12 +490,12 @@ async function offerDeal(env, o) {
 }
 // follow-ups, run every ~10 min while the Station is open: a nudge for people who never made their free video, a reminder before the deal ends, then one question
 let CTX = null;   // the request's context, so background jobs can finish after the reply
-async function followups(env) {
-  if (env.FOLLOWUPS === '0') return;
-  const last = Number(await env.ORDERS.get('fu:last')) || 0; if (Date.now() - last < 600000) return;
+async function followups(env, force) {
+  if (env.FOLLOWUPS === '0') return { off: true };
+  const last = Number(await env.ORDERS.get('fu:last')) || 0; if (!force && Date.now() - last < 600000) return { skipped: true };
   await env.ORDERS.put('fu:last', String(Date.now()));
   const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester);
-  let sent = 0; const tally = { nudge: 0, deal: 0, remind: 0, survey: 0 };
+  let sent = 0, copied = 0; const tally = { nudge: 0, deal: 0, remind: 0, survey: 0 };
   for (const u of users) {
     if (sent >= 8) break;   // a few each run, the bot can only make so many calls at once
     let msg = null, kb = null, kind = '';
@@ -513,17 +513,18 @@ async function followups(env) {
     }
     if (!msg) continue;
     if (env.RAW_KV && env.RAW_KV !== env.ORDERS) {   // an earlier timer run saved its "already sent" marks in the old storage: respect them
-      try { const old = JSON.parse((await env.RAW_KV.get('user:' + u.id)) || 'null'); if (old && ((kind === 'nudge' && old.nudged) || (kind === 'deal' && old.dealSent) || (kind === 'survey' && old.surveyed) || (kind === 'remind' && old.deal && old.deal.reminded))) { const f = await getJ(env, 'user:' + u.id); if (f) { for (const k of ['nudged', 'dealSent', 'surveyed']) if (old[k]) f[k] = old[k]; if (old.deal) f.deal = old.deal; await putJ(env, 'user:' + f.id, f); } continue; } } catch (e) {}
+      try { const old = JSON.parse((await env.RAW_KV.get('user:' + u.id)) || 'null'); if (old && ((kind === 'nudge' && old.nudged) || (kind === 'deal' && old.dealSent) || (kind === 'survey' && old.surveyed) || (kind === 'remind' && old.deal && old.deal.reminded))) { const f = await getJ(env, 'user:' + u.id); if (f) { for (const k of ['nudged', 'dealSent', 'surveyed']) if (old[k]) f[k] = old[k]; if (old.deal) f.deal = old.deal; await putJ(env, 'user:' + f.id, f); copied++; } continue; } } catch (e) {}
     }
     if (await env.ORDERS.get('block:' + u.id)) continue;
     await putJ(env, 'user:' + u.id, u); sent++; tally[kind]++;
     try { await say(env, u.id, msg, { reply_markup: { inline_keyboard: kb } }); } catch (e) {}
   }
-  if (sent && env.FOLLOWUP_REPORT !== '0') {   // a quiet note to you: what went out this round
+  if (sent && env.FOLLOWUP_REPORT !== '0' && !force) {   // a quiet note to you: what went out this round
     const L = { nudge: '🎁 free-video reminder', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', survey: '📝 survey' };
     const parts = Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${L[k]}${tally[k] === 1 ? '' : 's'}`);
     try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📬 Sent ${sent} follow-up${sent === 1 ? '' : 's'}: ${parts.join(', ')}. (/stats for totals)`, disable_notification: true }); } catch (e) {}
   }
+  return { sent, copied, tally };
 }
 const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
@@ -1027,6 +1028,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
@@ -1531,6 +1533,13 @@ async function onUpdate(env, u) {
   if (t === '/station' && isOwner(env, from.id)) {
     const link = await newStationLink(env);
     return say(env, chat, '🖥 <b>Your private Station link</b>\nOpen it in Chrome or Edge on your computer. Telegram can stay closed.\n\nTo open it in a different browser, copy this whole link (tap it to copy) and paste it there. Don\'t copy it from the address bar: the key is hidden there once the page opens.\n<code>' + esc(link) + '</code>\nTip: in Chrome, menu ⋮ → Cast, save and share → <b>Install page as app</b> to give it its own small window.\n\nDon\'t share this link: it can see and render your orders. Send /station again any time to make a new one (the old link stops working), or /station_off to switch it off.', { reply_markup: { inline_keyboard: [[{ text: '🖥 Open Station', url: link }]] } });
+  }
+  if (t === '/followups' && isOwner(env, from.id)) {   // run a round of follow-ups now and say what happened
+    const r = await followups(env, true);
+    if (r.off) return say(env, chat, 'Follow-ups are switched off (FOLLOWUPS=0).');
+    const L = { nudge: '🎁 free-video reminder', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', survey: '📝 survey' };
+    const parts = Object.keys(r.tally).filter(k => r.tally[k]).map(k => `${r.tally[k]} ${L[k]}${r.tally[k] === 1 ? '' : 's'}`);
+    return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${parts.join(', ')}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.sent >= 8 ? '\nMore are waiting: they go out 8 at a time, every 10 minutes (or send /followups again).' : '') + '\n/stats shows the totals.');
   }
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
