@@ -707,22 +707,36 @@ async function sendForReview(env, o, idx) {
   return reviewPage(env, o, 0, D);
 }
 // 10 photos/videos per message; a "show more" button posts the next 10 (Telegram limits how many messages a bot can post in a group per minute)
+const waitTG = r => new Promise(z => setTimeout(z, Math.min(15, (r && r.parameters && r.parameters.retry_after) || 5) * 1000));
+async function tgRetry(env, method, body) { let r = await TG(env, method, body); if (!r.ok && r.error_code === 429) { await waitTG(r); r = await TG(env, method, body); } return r; }
+// returns how many of `part` reached the chat (stops early only when Telegram keeps saying slow down)
 async function sendMediaPart(env, o, part, D) {
-  const one = async i => { const c = o.clips[i]; return TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(i + 1) }, D)); };
-  if (part.length === 1) return one(part[0]);
-  let r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D));
-  if (!r.ok && r.error_code === 429) { await new Promise(z => setTimeout(z, Math.min(15, (r.parameters && r.parameters.retry_after) || 5) * 1000)); r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D)); }
-  if (!r.ok && r.error_code !== 429) for (const i of part) { try { await one(i); } catch (e) {} }   // mixed kinds Telegram won't group: one by one
-  return r;
+  const one = async i => {   // a file sent as a document or GIF can't be shown as a photo/video: try the other ways
+    const c = o.clips[i], cap = { caption: String(i + 1) };
+    const ways = c.as === 'document' ? ['sendDocument'] : c.as === 'animation' ? ['sendAnimation', 'sendDocument'] : [c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', 'sendDocument', 'sendAnimation'];
+    let r = null;
+    for (const w of ways) { const key = { sendPhoto: 'photo', sendVideo: 'video', sendDocument: 'document', sendAnimation: 'animation' }[w]; r = await tgRetry(env, w, Object.assign({ [key]: c.file_id }, cap, D)); if (r.ok || r.error_code === 429) break; }
+    return r;
+  };
+  const groupable = part.every(i => !o.clips[i].as);
+  if (part.length > 1 && groupable) {
+    const body = Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D);
+    const r = await tgRetry(env, 'sendMediaGroup', body);
+    if (r.ok) return part.length;
+    if (r.error_code === 429) return 0;
+  }
+  let n = 0;
+  for (const i of part) { const r = await one(i); if (r && !r.ok && r.error_code === 429) break; n++; }   // one by one (files, GIFs, or a group Telegram refused)
+  return n;
 }
 async function reviewPage(env, o, start, D) {
   D = D || await dest(env, o);
   const idx = o.reviewIdx || o.clips.map((c, i) => i), part = idx.slice(start, start + 10);
   if (!part.length) return;
-  const r = await sendMediaPart(env, o, part, D);
-  const next = start + part.length, busy = r && !r.ok && r.error_code === 429;
-  if (busy) return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: Telegram says slow down. Tap in a minute to show ${start + 1}–${Math.min(idx.length, start + 10)}.`, reply_markup: { inline_keyboard: [[{ text: `📎 Show ${start + 1}–${Math.min(idx.length, start + 10)}`, callback_data: `rvp:${o.id}:${start}` }]] } }, D));
-  if (next < idx.length) return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: showing ${next} of ${idx.length}.`, reply_markup: { inline_keyboard: [[{ text: `📎 Show ${next + 1}–${Math.min(idx.length, next + 10)}`, callback_data: `rvp:${o.id}:${next}` }]] } }, D));
+  const n = await sendMediaPart(env, o, part, D), next = start + n;
+  if (next >= idx.length) return;
+  const slow = n < part.length;   // Telegram asked to slow down part-way
+  return tgRetry(env, 'sendMessage', Object.assign({ text: slow ? `#${o.id}: showing ${next} of ${idx.length}. Telegram asked to slow down: tap in a minute for the rest.` : `#${o.id}: showing ${next} of ${idx.length}.`, reply_markup: { inline_keyboard: [[{ text: `📎 Show ${next + 1}–${Math.min(idx.length, next + 10)}`, callback_data: `rvp:${o.id}:${next}` }]] } }, D));
 }
 async function denyOrder(env, o, block) {
   const refunded = await cancelOrder(env, o, false, true);
@@ -1630,7 +1644,7 @@ async function onUpdate(env, u) {
     if (!f) return say(env, chat, `Please send ${o.need} photo${o.need === 1 ? '' : 's'}/video${o.need === 1 ? '' : 's'} to replace the declined ones.`);
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ That file is over 20 MB. Send it as a regular video so Telegram compresses it.');
     const i = o.clips.findIndex(c => c.declined); if (i < 0) return;
-    o.clips[i] = { file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4'), fresh: true }; o.need--;
+    o.clips[i] = { file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4'), fresh: true }; if (m.document) o.clips[i].as = 'document'; else if (m.animation) o.clips[i].as = 'animation'; o.need--;
     if (o.need > 0) { await saveOrder(env, o); if (!m.media_group_id) await say(env, chat, `Got it 👍 ${o.need} more to go.`); return; }
     const fresh = o.clips.map((c, j) => c.fresh ? j : -1).filter(j => j >= 0); o.clips.forEach(c => delete c.fresh);
     o.status = 'review'; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
@@ -1665,7 +1679,7 @@ async function onUpdate(env, u) {
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ One file is over 20 MB and was skipped (bots can only download up to 20 MB). Send it as a regular video so Telegram compresses it.');
     if (d.clips.length >= limitFor(env, d)) return;
     if (d.clips.some(c => (f.file_unique_id && c.uid === f.file_unique_id) || c.file_id === f.file_id)) { await react(env, chat, m.message_id); return; }   // the same file again: keep one
-    d.clips.push({ file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') });
+    d.clips.push({ file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') }); if (m.document) d.clips[d.clips.length - 1].as = 'document'; else if (m.animation) d.clips[d.clips.length - 1].as = 'animation';
     await putJ(env, 'draft:' + chat, d, 86400);
     if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return askPreset(env, d); }
     const liked = await react(env, chat, m.message_id);
