@@ -701,14 +701,28 @@ async function sendForReview(env, o, idx) {
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
   await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
-  for (let k = 0; k < idx.length; k += 10) {
-    const part = idx.slice(k, k + 10);
-    if (part.length === 1) { const c = o.clips[part[0]]; await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(part[0] + 1) }, D)); continue; }
-    const r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D));
-    if (!r.ok) for (const i of part) { const c = o.clips[i]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(i + 1) }, D)); } catch (e) {} }
-  }
   o.reviewIdx = idx; await saveOrder(env, o);
-  return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: tap a number to decline that item (❌), then:`, reply_markup: reviewKb(o) }, D));
+  // the buttons come first, so you can always decide (and set a price) even if the photos/videos are slow to arrive
+  await TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: ${idx.length} item${idx.length === 1 ? '' : 's'}${idx.length > 10 ? ' (shown 10 at a time below)' : ''}. Tap a number to decline that item (❌), then:`, reply_markup: reviewKb(o) }, D));
+  return reviewPage(env, o, 0, D);
+}
+// 10 photos/videos per message; a "show more" button posts the next 10 (Telegram limits how many messages a bot can post in a group per minute)
+async function sendMediaPart(env, o, part, D) {
+  const one = async i => { const c = o.clips[i]; return TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign({ [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: String(i + 1) }, D)); };
+  if (part.length === 1) return one(part[0]);
+  let r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D));
+  if (!r.ok && r.error_code === 429) { await new Promise(z => setTimeout(z, Math.min(15, (r.parameters && r.parameters.retry_after) || 5) * 1000)); r = await TG(env, 'sendMediaGroup', Object.assign({ media: part.map(i => ({ type: o.clips[i].kind === 'photo' ? 'photo' : 'video', media: o.clips[i].file_id, caption: String(i + 1) })) }, D)); }
+  if (!r.ok && r.error_code !== 429) for (const i of part) { try { await one(i); } catch (e) {} }   // mixed kinds Telegram won't group: one by one
+  return r;
+}
+async function reviewPage(env, o, start, D) {
+  D = D || await dest(env, o);
+  const idx = o.reviewIdx || o.clips.map((c, i) => i), part = idx.slice(start, start + 10);
+  if (!part.length) return;
+  const r = await sendMediaPart(env, o, part, D);
+  const next = start + part.length, busy = r && !r.ok && r.error_code === 429;
+  if (busy) return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: Telegram says slow down. Tap in a minute to show ${start + 1}–${Math.min(idx.length, start + 10)}.`, reply_markup: { inline_keyboard: [[{ text: `📎 Show ${start + 1}–${Math.min(idx.length, start + 10)}`, callback_data: `rvp:${o.id}:${start}` }]] } }, D));
+  if (next < idx.length) return TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: showing ${next} of ${idx.length}.`, reply_markup: { inline_keyboard: [[{ text: `📎 Show ${next + 1}–${Math.min(idx.length, next + 10)}`, callback_data: `rvp:${o.id}:${next}` }]] } }, D));
 }
 async function denyOrder(env, o, block) {
   const refunded = await cancelOrder(env, o, false, true);
@@ -1273,6 +1287,11 @@ async function onUpdate(env, u) {
   }
   if (u.callback_query) {
     const q = u.callback_query; await TG(env, 'answerCallbackQuery', { callback_query_id: q.id });
+    if (q.data.startsWith('rvp:') && isOwner(env, q.from.id)) {   // next 10 photos/videos of a review
+      const [, id, st] = q.data.split(':'), o = await getJ(env, 'order:' + id);
+      try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {}
+      if (!o) return; return reviewPage(env, o, Number(st) || 0);
+    }
     if (q.data.startsWith('why:')) {   // the one-question survey
       const why = q.data.slice(4), u = await getJ(env, 'user:' + q.from.id);
       if (u && !u.why) { u.why = why; await putJ(env, 'user:' + u.id, u); const L = { price: '💰 too expensive', stars: '⭐ not sure how to pay', quality: '👎 didn\'t love the video', later: '⏳ maybe later' };
@@ -1545,7 +1564,7 @@ async function onUpdate(env, u) {
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
     if (!o || o.status === 'done') return say(env, chat, `Use: ${t.startsWith('/retry') ? '/retry' : '/review'} ORDER_ID (an order that isn't delivered yet).`);
     if (t.startsWith('/retry')) { o.status = 'queued'; delete o.claim; delete o.retries; delete o.notBefore; await saveOrder(env, o); return say(env, chat, `🔄 #${o.id} is back in the queue. If a file still can't be downloaded, the customer is asked for that one automatically.`); }
-    o.clips.forEach(c => delete c.declined); o.status = 'review'; await saveOrder(env, o); return sendForReview(env, o, o.clips.map((c, i) => i));
+    o.clips.forEach(c => delete c.declined); if (!(o.custom && o.status === 'quote')) o.status = 'review'; await saveOrder(env, o); return sendForReview(env, o, o.clips.map((c, i) => i));
   }
   if (t.startsWith('/resong') && isOwner(env, from.id)) {   // ask a customer to send their song again
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
