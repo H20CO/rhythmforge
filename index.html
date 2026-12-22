@@ -279,6 +279,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 .secCtl { display: flex; gap: 8px; flex-wrap: wrap; } .secCtl button { flex: 1; }
 .secKeys { display: flex; gap: 8px; } .secKey { flex: 1; padding: 14px 6px !important; font-size: 16px !important; font-weight: 700; background: #15151c !important; border: 2px solid; border-radius: 12px; }
 
+.partBox { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; } .partLab { font-size: 15px; } .partStrip { width: 100%; height: 54px; background: #15151c; border-radius: 10px; touch-action: none; cursor: grab; } .partStrip:active { cursor: grabbing; }
+
 </style>
 </head>
 <body>
@@ -553,7 +555,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <label class="row"><span>Custom grid</span><input type="number" data-k="layout.customRows" min="1" max="4" step="1"> × <input type="number" data-k="layout.customCols" min="1" max="4" step="1"></label>
       <label class="row"><span>Gap</span><input type="range" data-k="layout.gap" min="0" max="60" step="1"><output data-unit=" px"></output></label>
       <label class="row" title="Rounded cell corners."><span>Corner radius</span><input type="range" data-k="fx.radius" min="0" max="1" step="0.05"><output></output></label>
-      <label class="row" title="How the cells of a multi-panel layout cut."><span>Panels cut</span><select data-k="layout.multiCut"><option value="centerHold">Centre holds 1-2 bars, sides cut every 2 beats</option><option value="lead">Main leads, others hold</option><option value="stagger">One at a time</option><option value="together">All together</option></select></label>
+      <label class="row" title="How the cells of a multi-panel layout cut."><span>Panels cut</span><select data-k="layout.multiCut"><option value="centerHold">Centre holds 1-2 bars, sides cut (no centre: all together)</option><option value="lead">Centre leads, sides hold (no centre: all together)</option><option value="stagger">One at a time</option><option value="together">All together</option></select></label>
       <label class="row"><span>Side hold</span><input type="range" data-k="layout.sideHold" min="1" max="8" step="1"><output data-unit="×"></output></label>
       <label class="row" title="Frames the panels take to slide into a new layout."><span>Layout morph</span><input type="range" data-k="layout.transFrames" min="0" max="24" step="1"><output data-unit=" f"></output></label>
       <label class="row"><span>Fit</span><select data-k="layout.fit"><option value="smart">Smart</option><option value="fill">Fill (crop)</option><option value="fitBlur">Fit + blurred background</option><option value="fit">Fit (letterbox)</option></select></label>
@@ -2157,16 +2159,21 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var seg = segs[i], cells = seg.cells, nc = cells.length, prevSeg = i > 0 ? segs[i - 1] : null;
       seg.rects = [];
       for (j = 0; j < nc; j++) seg.rects.push(cellRect(cells[j], W, H, nc > 1 ? L.gap : 0));
+      var mainC = cells.filter(function (q) { return q.main; })[0], mainI = cells.indexOf(mainC), centred = false;
+      if (mainC && nc > 2) {   // a real centre: the main panel (or it and its mirror twin) sits in the middle, with other panels around it
+        var twin = cells.filter(function (q) { return q.mirrorOf === mainI; })[0], bx = twin || mainC, mid = function (a, b2, s2) { return Math.abs((Math.min(mainC[a], bx[a]) + Math.max(mainC[a] + mainC[s2], bx[a] + bx[s2])) / 2 - 0.5) < 0.01; };
+        centred = mid('x', 0, 'w') && mid('y', 0, 'h');
+      }
       for (j = 0; j < nc; j++) {
         if (cells[j].mirrorOf >= 0) continue; // filled in after assignment
         var starts = [], lastMainCH = cuts[seg.cut0] ? cuts[seg.cut0].t : 0, beatLenCH = an.beats && an.beats.length > 1 ? (an.beats[an.beats.length - 1] - an.beats[0]) / (an.beats.length - 1) : 0.5;
         for (k = seg.cut0; k < seg.cut1; k++) {
           var rel = k - seg.cut0, take;
-          if (L.multiCut === 'centerHold' && nc > 1 && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
+          if (L.multiCut === 'centerHold' && centred && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
             var holdB = (cuts[k].level === 'high' ? (L.mainBeatsHigh || 4) : (L.mainBeats || 8)) * beatLenCH;
             take = !!cuts[k].bar && cuts[k].t - lastMainCH >= holdB - 0.06;
           }
-          else if (rel === 0 || nc === 1 || L.multiCut === 'together' || L.multiCut === 'centerHold') take = true;
+          else if (rel === 0 || nc === 1 || L.multiCut === 'together' || L.multiCut === 'centerHold' || (!centred && L.multiCut !== 'stagger')) take = true;   // no centre: every panel changes together
           else if (L.multiCut === 'stagger') take = (rel % nc) === j;
           else take = cells[j].main || rel % Math.max(1, L.sideHold) === 0;
           if (take) { starts.push(k); if (cells[j].main) lastMainCH = cuts[k].t; }
@@ -8886,7 +8893,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
    * Diagonal grid of the watermark text over the whole frame. It is hard to clean off: the rows drift in opposite
    * directions, swap between filled and outlined on every beat and pulse with it, so no pixel stays the same.
    */
-  function drawBrand(g, W, H, t, T, text, endOnly, tAbs) {   // "made with @bot": soft see-through text at the bottom that breathes with the beat (unless end card only) + a short end card in the last 2 s
+  function drawBrand(g, W, H, t, T, text, endOnly, tAbs, soft) {   // "made with @bot": soft see-through text at the bottom that breathes with the beat (unless end card only) + a short end card in the last 2 s
     var u = Math.min(W, H) / 720, tagOnly = !!(window.RF && RF.tgBrandTagOnly);
     g.save(); g.textBaseline = 'middle'; g.textAlign = 'center';
     if (!endOnly) {
@@ -8910,6 +8917,15 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       g.globalAlpha = 0.35 + 0.4 * pulse; g.fillStyle = '#ffffff';   // a thin line under it that stretches with the beat
       var lw = (wa + wb) * (0.25 + 0.35 * pulse); g.fillRect(W / 2 - lw / 2, y + big * 0.72, lw, Math.max(1, 2 * u));
       g.textAlign = 'center';
+      if (!tagOnly && !soft) {   // free videos: the bot's name big and see-through from corner to corner, so any crop still has it; it drifts slowly and lifts with the beat
+        var D = Math.hypot(W, H), ang = -Math.atan2(H, W) * (H > W ? 0.86 : 0.8);
+        g.save(); g.translate(W / 2 + W * 0.012 * Math.sin(t * 0.37 + 1), H / 2 + H * 0.012 * Math.sin(t * 0.55)); g.rotate(ang); g.lineJoin = 'round';
+        g.font = '900 100px Inter, "Segoe UI", Arial, sans-serif'; var cf = 100 * D * (H > W ? 0.69 : 0.78) / g.measureText(b).width * (1 + 0.03 * pulse);
+        g.font = '900 ' + Math.round(cf) + 'px Inter, "Segoe UI", Arial, sans-serif';
+        g.globalAlpha = 0.2 + 0.06 * pulse; g.strokeStyle = '#000'; g.lineWidth = Math.max(2, cf * 0.04); g.strokeText(b, 0, 0);   // dark edge: still there on bright shots
+        g.globalAlpha = 0.25 + 0.12 * pulse; g.fillStyle = '#fff'; g.fillText(b, 0, 0);
+        g.restore();
+      }
     }
     var e = tagOnly ? 0 : Math.max(0, Math.min(1, (t - (T - 2)) / 0.4));   // end card fades in over the last 2 s
     if (e > 0) {
@@ -9098,7 +9114,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           if (enc2Err) { try { enc2.close(); } catch (e4) {} enc2 = null; mux2 = null; }
           else {
             var bg = bcCv.getContext('2d'), keepTag = RF.tgBrandTagOnly; bg.drawImage(view, 0, 0, w, h); RF.tgBrandTagOnly = false;
-            try { drawBrand(bg, w, h, (f - f0) / fps, (f1 - f0) / fps, bcText, false, f / fps); } finally { RF.tgBrandTagOnly = keepTag; }
+            try { drawBrand(bg, w, h, (f - f0) / fps, (f1 - f0) / fps, bcText, false, f / fps, true); } finally { RF.tgBrandTagOnly = keepTag; }
             var vf2 = new VideoFrame(bcCv, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
             enc2.encode(vf2, { keyFrame: (f - f0) % gop === 0 }); vf2.close();
           }
@@ -10826,7 +10842,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var br = el('div', 'btnrow');
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
-    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts }); }; br.appendChild(cbm); }
+    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections, cuts: b.cuts, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts, sections: b.sections, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(cbm); }
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
     if (!mineBusy && b.redoJob && b.song && b.clips.length) {
@@ -10861,11 +10877,11 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     lk.onchange = function () { mineOpts.look = lk.value; saveMineOpts(); };
     var r4 = el('div', 'stEncRow'); r4.appendChild(el('span', 'muted', 'Look')); r4.appendChild(lk); f.appendChild(r4);
     var go = el('button', 'primary', '▶ Generate'); go.onclick = function () { startMine(b); }; f.appendChild(go);
-    f.appendChild(el('div', 'muted', 'The best part of the song (drop in the middle) is used. The finished edit is sent back to Telegram, no watermark.'));
+    f.appendChild(el('div', 'muted', (typeof b.from === 'number' ? 'The part of the song you picked is used (from ' + fmtT(b.from) + ').' : 'The best part of the song (drop in the middle) is used; ✂ Cuts or 🎚 Sections shows it and lets you move it.') + ' The finished edit is sent back to Telegram, no watermark.'));
     return f;
   }
   function redoMine(b, newTake) {
-    var rj = b.redoJob, job = { sections: b.sections, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
+    var rj = b.redoJob, job = { from: b.from, sections: b.sections, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: rj.preset, shape: rj.shape || 'v', seconds: b.partLen || rj.seconds || 99999, look: rj.look || '', adv: rj.adv || null, seed: newTake ? Math.floor(Math.random() * 1e6) : rj.seed, user: { first_name: '🎬 My edit' }, watermark: false };
     mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your redo is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10873,7 +10889,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function startMine(b) {
     var __secs = b.sections;
     var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
-    var job = { sections: __secs, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
+    var job = { from: b.from, sections: __secs, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
     mineOpts.open = false; saveMineOpts(); mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
     runMine(job);
@@ -10919,7 +10935,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
+    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -10943,6 +10959,25 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function setMsg(t) { auto.msg = t; note(t); if (station) drawStation(); var a = panel.querySelector('.tgActive'); if (a && auto.on) a.textContent = t; }
   async function until(fn, ms, what) { var t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('Timed out waiting for ' + what + '.'); await sleep(400); } }
+  // MP4/MOV: is there an audio track at all? true / false, or null when it can't tell (not an MP4/MOV)
+  async function hasSound(file) {
+    try {
+      var pos = 0, size = file.size, moov = null;
+      while (pos + 8 <= size) {
+        var h = new DataView(await file.slice(pos, pos + 16).arrayBuffer()), len = h.getUint32(0), typ = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+        if (len === 1) len = h.getUint32(8) * 4294967296 + h.getUint32(12); else if (len === 0) len = size - pos;
+        if (len < 8) return null;
+        if (typ === 'moov') { moov = new Uint8Array(await file.slice(pos, pos + Math.min(len, 64 * 1048576)).arrayBuffer()); break; }
+        if (pos === 0 && typ !== 'ftyp' && typ !== 'wide' && typ !== 'mdat' && typ !== 'free' && typ !== 'skip') return null;
+        pos += len;
+      }
+      if (!moov) return null;
+      for (var i = 0; i + 16 < moov.length; i++) if (moov[i] === 104 && moov[i + 1] === 100 && moov[i + 2] === 108 && moov[i + 3] === 114) {   // 'hdlr'
+        var ht = String.fromCharCode(moov[i + 12], moov[i + 13], moov[i + 14], moov[i + 15]); if (ht === 'soun') return true;
+      }
+      return false;
+    } catch (e) { return null; }
+  }
   // downloads: the next order's files are fetched ahead while the current one renders, so it starts right away
   var dlCache = {};
   function fetchFile(id, kind, i, onMb) {
@@ -10974,7 +11009,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && (o.mine || !o.watermark || o.watermark === 'end') ? 'made with @' + state.bot : '';   // no full watermark on this one: also make a watermarked copy for channel posts
+    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
@@ -10988,7 +11023,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var song = (await Promise.all([songP, worker(), worker(), worker(), marked]))[0];
     if (auto.on) prefetchNext(o.id);   // meanwhile, start on the next order's files
     auto.holdFiles = o.mine ? files.map(function (f, k) { return { file: f, kind: o.clips[k].kind }; }) : null;   // your edit: kept a minute after sending, for a Before/After
-    setMsg('#' + o.id + ': reading the song…'); await A.loadAudio(song);
+    setMsg('#' + o.id + ': reading the song…');
+    try { await A.loadAudio(song); }
+    catch (e) {   // a video sent as the song: say plainly when it simply has no sound in it
+      var snd = await hasSound(song); if (snd === false) throw new Error('the song: the video they sent as the song has no sound in it (no audio track)');
+      throw e;
+    }
     await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
     if (A.setSections) A.setSections(o.sections && o.sections.length ? o.sections : []);   // your hand-set sections, if any
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
@@ -11019,7 +11059,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var c0 = o.cuts[0], c1 = o.cuts[o.cuts.length - 1], mid = c1 - c0 <= L ? (c0 + c1) / 2 - L / 2 : c0 - 0.5;
       win = [Math.max(0, Math.min(dur - L, mid)), 0, false];
     }
+    var chosen = typeof o.from === 'number' && isFinite(o.from) && L < dur;
+    if (chosen) win = [Math.max(0, Math.min(dur - L, o.from)), 0, false];   // 🎯 the part shown in the Cuts / Sections panel
     S.x.from = win[0]; S.x.to = win[0] + L;
+    if (chosen) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (the part you picked)');
     if (win[2]) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (drop at ' + fmtT(win[1]) + ')');
     // long video: Telegram's 50 MB would squeeze it, so first make a full-quality copy and keep it here; it's only uploaded if you tap "Send HD link" in the bot
     var hdMb = 0, pcH = pcMode(), tgRate = ((pcH ? 46.5 : 44) * 8 - 0.2 * L) / L;
@@ -11134,6 +11177,54 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     row.appendChild(ok); row.appendChild(no); box.appendChild(row); box.appendChild(msg);
     sh.appendChild(box); document.body.appendChild(sh); setTimeout(function () { nm.focus(); }, 50);
   }
+  // ---- 🎯 which part of the song the video uses: a strip with the whole song and a box to drag. The big wave below shows only that part. ----
+  function wavePeaks(buf, W, t0, t1, ref) {   // loudness (RMS) per column between t0 and t1; ref = loudest value of the whole song, so parts compare
+    var ch = buf.getChannelData(0), sr = buf.sampleRate, a0 = Math.max(0, Math.floor(t0 * sr)), n = Math.min(ch.length, Math.ceil(t1 * sr)) - a0, step = Math.max(1, n / W), out = new Float32Array(W), mx = 0;
+    for (var i = 0; i < W; i++) { var sm = 0, c = 0, a = a0 + Math.floor(i * step), e = Math.min(ch.length, a + Math.max(1, Math.floor(step))), hop = step > 64 ? 16 : 1; for (var j = a; j < e; j += hop) { sm += ch[j] * ch[j]; c++; } out[i] = Math.sqrt(sm / Math.max(1, c)); if (out[i] > mx) mx = out[i]; }
+    var top = ref || mx || 1; out.max = mx; for (i = 0; i < W; i++) out[i] = Math.pow(Math.min(1, out[i] / top), 1.6); return out;
+  }
+  function songPart(o, buf, getSt, moved) {
+    var dur = buf.duration, P = { dur: dur, from: null, L: Math.min(dur, o.seconds || 90) }, box = el('div', 'partBox'), lab = el('div', 'partLab', ''), cv = document.createElement('canvas'), row = el('div', 'secCtl'), pk = null, grab = null;
+    if (typeof o.from === 'number' && isFinite(o.from)) P.from = o.from;
+    else if (o.cuts && o.cuts.length && P.L < dur) { var c0 = o.cuts[0], c1 = o.cuts[o.cuts.length - 1]; P.from = c1 - c0 <= P.L ? (c0 + c1) / 2 - P.L / 2 : c0 - 0.5; }   // marks saved before this existed: where they were used
+    cv.className = 'partStrip'; box.appendChild(lab); box.appendChild(cv); box.appendChild(row); P.el = box;
+    P.whole = function () { return P.L >= dur - 0.05; };
+    P.a = function () { if (P.whole()) return 0; var f = P.from === null ? pickWindow(getSt(), dur, P.L)[0] : P.from; return Math.max(0, Math.min(dur - P.L, f)); };
+    P.b = function () { return Math.min(dur, P.a() + P.L); };
+    P.inside = function (t) { return t >= P.a() - 0.02 && t < P.b() - 0.02; };
+    P.set = function (t) { P.from = t === null ? null : Math.max(0, Math.min(dur - P.L, Math.round(t * 1000) / 1000)); moved(); };
+    P.query = function () { return '&from=' + P.a().toFixed(3) + '&len=' + (P.whole() ? 99999 : P.L); };
+    P.draw = function (marks, now) {
+      var W = cv.clientWidth || 360, H = 54, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr) || !pk) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); pk = wavePeaks(buf, W, 0, dur); P.ref = pk.max; }
+      var g = cv.getContext('2d'), xa = P.a() / dur * W, xb = P.b() / dur * W, st = getSt() || {}; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      g.fillStyle = 'rgba(42,171,238,0.22)'; g.fillRect(xa, 0, xb - xa, H);
+      for (var i = 0; i < pk.length; i++) { var h = Math.max(1, pk[i] * (H - 14)); g.fillStyle = i >= xa && i <= xb ? '#ffffff' : '#565664'; g.fillRect(i, H / 2 - h / 2, 1, h); }
+      g.fillStyle = '#ffb84d'; (st.drops || []).forEach(function (d) { g.fillRect(d / dur * W - 1, 0, 2, 8); });
+      g.fillStyle = '#ff6fb5'; (marks || []).forEach(function (m) { g.fillRect(m / dur * W - 0.5, H - 9, 1, 9); });
+      if (!P.whole()) { g.strokeStyle = '#2aabee'; g.lineWidth = 3; g.strokeRect(xa + 1.5, 1.5, Math.max(3, xb - xa - 3), H - 3); }
+      g.fillStyle = '#2aabee'; g.fillRect(now / dur * W - 1, 0, 2, H);
+      lab.innerHTML = P.whole() ? '🎯 The video uses <b>the whole song</b> (' + fmtT(dur) + ')' : '🎯 The video uses <b>' + fmtT(P.a()) + ' – ' + fmtT(P.b()) + '</b> · ' + Math.round(P.L) + ' s of ' + fmtT(dur) + (P.from === null ? ' · picked automatically' : '');
+    };
+    function at(e) { var r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * dur; }
+    cv.addEventListener('pointerdown', function (e) { if (P.whole()) return; cv.setPointerCapture(e.pointerId); var t = at(e); grab = t >= P.a() && t <= P.b() ? t - P.a() : P.L / 2; P.set(t - grab); });
+    cv.addEventListener('pointermove', function (e) { if (grab !== null) P.set(at(e) - grab); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { cv.addEventListener(n, function () { grab = null; }); });
+    function b(label, title, fn) { var x = el('button', 'small', label); x.title = title; x.onclick = fn; row.appendChild(x); return x; }
+    function nudge(d) { return function () { if (!P.whole()) P.set(P.a() + d); }; }
+    b('◀ 1 s', 'Move the part 1 second earlier', nudge(-1)); b('1 s ▶', 'Move the part 1 second later', nudge(1)); b('🤖 Best part', 'Back to the part the Station picks (drop in the middle)', function () { P.set(null); });
+    if (o.mine) {   // your own edit: the length is yours to choose here
+      var ls = el('select', ''), cur = String(P.whole() ? 0 : Math.round(P.L)), L0 = [['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min'], ['90', '1.5 min'], ['0', 'Whole song']]; if (!L0.some(function (x) { return x[0] === cur; })) L0.unshift([cur, cur + ' s']);
+      L0.forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === cur) op.selected = true; ls.appendChild(op); });
+      ls.onchange = function () { var a = P.a(), auto0 = P.from === null; P.L = Math.min(dur, Number(ls.value) || dur); P.set(auto0 ? null : a); }; row.appendChild(ls);
+    }
+    return P;
+  }
+  function savedPart(o, P) {   // after saving: remember it here too, without waiting for the next refresh
+    var f = Math.round(P.a() * 1000) / 1000; o.from = f; if (!o.mine) return;
+    if (state.mine) { state.mine.from = f; state.mine.partLen = P.whole() ? 99999 : P.L; }
+    var v = P.whole() ? '0' : String(Math.round(P.L)); if (['15', '30', '45', '60', '90', '0'].indexOf(v) >= 0) { mineOpts.len = v; saveMineOpts(); }
+  }
+  function mineSecs(b) { return b.partLen || (b.redoJob && b.redoJob.seconds) || Number(mineOpts.len) || 99999; }
   // ---- ✂ Cuts: play the song and tap where the edit should cut. Only your marks are used, exactly where you tap (no beat snapping). ----
   async function openCuts(o) {
     var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
@@ -11142,7 +11233,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var info = el('div', 'muted', ''), cv = document.createElement('canvas'), ctl = el('div', 'secCtl'), keys = el('div', 'secKeys'), foot = el('div', 'secCtl');
     cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
     (station || document.body).appendChild(ov);
-    var audio = null, url = null, marks = (o.cuts || []).slice(), undo = [], raf = 0, done = false, peaks = null, buf = null, flash = 0;
+    var audio = null, url = null, marks = (o.cuts || []).slice(), undo = [], raf = 0, done = false, peaks = null, pkey = '', buf = null, flash = 0, P = null;
     function close() { done = true; cancelAnimationFrame(raf); if (audio) audio.pause(); if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
     xb.onclick = close;
     auto.paused = true;
@@ -11150,24 +11241,27 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     info.textContent = 'Loading the song…';
     try {
       var file = await fetchFile(o.song.file_id, 'song', 0);
-      var ac = new (window.AudioContext || window.webkitAudioContext)(); buf = await ac.decodeAudioData(await file.arrayBuffer()); try { ac.close(); } catch (e) {}
+      await A.loadAudio(file); await until(function () { return S.audio && S.audio.st && S.audio.buffer; }, 120000, 'the song'); if (done) return;
+      A.setSections(o.sections && o.sections.length ? o.sections : []); buf = S.audio.buffer;   // same analysis as the render, so the part shown is the part used
       url = URL.createObjectURL(file); audio = new Audio(url); audio.preload = 'auto';
     } catch (e) { info.textContent = '⚠️ The song could not be opened: ' + e.message; return; }
     var dur = buf.duration;
-    function makePeaks(W) { var ch = buf.getChannelData(0), n = ch.length, step = Math.max(1, Math.floor(n / W)), out = new Float32Array(W), mx = 0; for (var i = 0; i < W; i++) { var sm = 0, c = 0, a = i * step, e = Math.min(n, a + step); for (var j = a; j < e; j += 16) { sm += ch[j] * ch[j]; c++; } out[i] = Math.sqrt(sm / Math.max(1, c)); if (out[i] > mx) mx = out[i]; } for (i = 0; i < W; i++) out[i] = Math.pow(out[i] / (mx || 1), 1.6); return out; }
+    P = songPart(o, buf, function () { return S.audio.st; }, function () { if (!audio.paused) { audio.pause(); pb.textContent = '▶ Play'; } audio.currentTime = P.a(); });
+    ov.insertBefore(P.el, info); audio.currentTime = P.a();
     function draw() {
-      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = makePeaks(W); }
-      if (!peaks) peaks = makePeaks(W);
+      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = null; }
+      P.draw(marks, audio.currentTime); var T0 = P.a(), TL = P.b() - T0, key = W + '|' + T0 + '|' + TL; if (!peaks || key !== pkey) { peaks = wavePeaks(buf, W, T0, T0 + TL, P.ref); pkey = key; }
       var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, H / 2 - h / 2, 1, h); }
-      g.fillStyle = '#ff6fb5'; marks.forEach(function (m) { g.fillRect(m / dur * W - 1, 0, 2, H); });
-      var px = (audio ? audio.currentTime : 0) / dur * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
+      g.fillStyle = '#ff6fb5'; var ins = marks.filter(function (m) { return m > T0 && m < T0 + TL; }); ins.forEach(function (m) { g.fillRect((m - T0) / TL * W - 1, 0, 2, H); });
+      var px = (audio.currentTime - T0) / TL * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
       if (flash > 0) { g.fillStyle = 'rgba(255,111,181,' + flash + ')'; g.fillRect(0, 0, W, 6); flash = Math.max(0, flash - 0.08); }
-      var shots = marks.length + 1, avg = marks.length ? (marks[marks.length - 1] - marks[0]) / Math.max(1, marks.length - 1) : 0;
-      info.innerHTML = (marks.length ? '✋ <b>' + marks.length + ' cut' + (marks.length === 1 ? '' : 's') + '</b>' + (marks.length > 1 ? ' · about ' + avg.toFixed(2) + ' s apart' : '') : '🤖 <b>No marks: automatic cuts</b>') + ' · ' + fmtT(audio ? audio.currentTime : 0) + ' / ' + fmtT(dur);
+      var avg = ins.length > 1 ? (ins[ins.length - 1] - ins[0]) / (ins.length - 1) : 0, off = marks.length - ins.length;
+      info.innerHTML = (marks.length ? '✋ <b>' + ins.length + ' cut' + (ins.length === 1 ? '' : 's') + '</b>' + (ins.length > 1 ? ' · about ' + avg.toFixed(2) + ' s apart' : '') + (off ? ' · <span style="color:#ffb84d">' + off + ' outside this part (not used)</span>' : '') : '🤖 <b>No marks: automatic cuts</b>') + ' · video ' + fmtT(Math.max(0, audio.currentTime - T0)) + ' / ' + fmtT(TL);
     }
-    function tick() { if (done) return; draw(); raf = requestAnimationFrame(tick); }
-    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width; audio.currentTime = Math.max(0, Math.min(dur - 0.05, x * dur)); draw(); }
+    function tick() { if (done) return; if (audio.currentTime >= P.b() - 0.03 && !P.whole()) { if (!audio.paused) { audio.pause(); pb.textContent = '▶ Play'; audio.currentTime = P.a(); } } draw(); raf = requestAnimationFrame(tick); }
+    function go(t) { audio.currentTime = Math.max(P.a(), Math.min(P.b() - 0.05, t)); }   // stay inside the part that's used
+    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width; go(P.a() + x * (P.b() - P.a())); draw(); }
     var dragging = false;
     cv.addEventListener('pointerdown', function (e) { dragging = true; cv.setPointerCapture(e.pointerId); seekTo(e); });
     cv.addEventListener('pointermove', function (e) { if (dragging) seekTo(e); });
@@ -11178,10 +11272,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     }
     function nearestDel() { if (!marks.length) return; var t = audio.currentTime, bi = 0; marks.forEach(function (m, i) { if (Math.abs(m - t) < Math.abs(marks[bi] - t)) bi = i; }); undo.push(marks.slice()); marks.splice(bi, 1); }
     function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
-    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
-    btn(ctl, '⏪ 5 s', '', function () { audio.currentTime = Math.max(0, audio.currentTime - 5); });
-    btn(ctl, '5 s ⏩', '', function () { audio.currentTime = Math.min(dur - 0.05, audio.currentTime + 5); });
-    btn(ctl, '⏮', '', function () { audio.currentTime = 0; });
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    btn(ctl, '⏪ 5 s', '', function () { go(audio.currentTime - 5); });
+    btn(ctl, '5 s ⏩', '', function () { go(audio.currentTime + 5); });
+    btn(ctl, '⏮', '', function () { go(P.a()); });
     var big = btn(keys, '✂ CUT', 'secKey', cut); big.style.flex = '1'; big.style.borderColor = '#ff6fb5'; big.style.color = '#ff6fb5'; big.style.fontSize = '20px';
     big.addEventListener('pointerdown', function (e) { e.preventDefault(); cut(); }); big.onclick = null;   // fires on touch-down, not release, so it lands where you tapped
     btn(foot, '↩ Undo', '', function () { if (undo.length) marks = undo.pop(); });
@@ -11189,11 +11283,11 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     btn(foot, '🧹 Clear', '', function () { undo.push(marks.slice()); marks = []; });
     var sv = btn(foot, '✅ Save', 'primary', function () {
       sv.disabled = true; sv.textContent = 'Saving…';
-      api('/api/cuts?order=' + encodeURIComponent(o.id), { method: 'POST', body: JSON.stringify(marks) })
-        .then(function () { if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+      api('/api/cuts?order=' + encodeURIComponent(o.id) + P.query(), { method: 'POST', body: JSON.stringify(marks) })
+        .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
-    ov.appendChild(el('div', 'muted', 'Play the song and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where you tapped (no snapping to the beat), and uses the part of the song you marked. Save with no marks = automatic cuts again.'));
+    ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part, so those are the only cuts you need to make. Play and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where you tapped (no snapping to the beat). Save with no marks = automatic cuts again.'));
     function onKey(e) { var k = (e.key || '').toLowerCase(); if (e.repeat) return; if (k === 'c' || k === 'x' || k === 'enter' || e.code === 'NumpadEnter') { e.preventDefault(); cut(); } else if (k === ' ') { e.preventDefault(); pb.click(); } else if (k === 'backspace' || k === 'delete') { e.preventDefault(); nearestDel(); } else if (k === 'z' && (e.ctrlKey || e.metaKey)) { if (undo.length) marks = undo.pop(); } else if (k === 'escape') close(); }
     document.addEventListener('keydown', onKey);
     audio.onended = function () { pb.textContent = '▶ Play'; };
@@ -11208,7 +11302,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var info = el('div', 'muted', ''), cv = document.createElement('canvas'), ctl = el('div', 'secCtl'), keys = el('div', 'secKeys'), foot = el('div', 'secCtl');
     cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
     (station || document.body).appendChild(ov);
-    var audio = null, url = null, list = null, undo = [], raf = 0, done = false, peaks = null;
+    var audio = null, url = null, list = null, undo = [], raf = 0, done = false, peaks = null, pkey = '', P = null;
     function close(resume) { done = true; cancelAnimationFrame(raf); if (audio) { audio.pause(); } if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); if (resume !== false) auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
     xb.onclick = function () { close(); };
     // wait until nothing is rendering, then hold the queue
@@ -11218,37 +11312,37 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     try {
       var file = await fetchFile(o.song.file_id, 'song', 0); await A.loadAudio(file);
       await until(function () { return S.audio && S.audio.st && S.audio.buffer; }, 120000, 'the song');
-      if (o.sections && o.sections.length) A.setSections(o.sections);
+      A.setSections(o.sections && o.sections.length ? o.sections : []);
       url = URL.createObjectURL(file); audio = new Audio(url); audio.preload = 'auto';
     } catch (e) { info.textContent = '⚠️ ' + e.message; return; }
+    if (done) return;
     var dur = S.audio.buffer.duration;
+    P = songPart(o, S.audio.buffer, function () { return S.audio.st; }, function () { if (!audio.paused) { audio.pause(); pb.textContent = '▶ Play'; } audio.currentTime = P.a(); });
+    ov.insertBefore(P.el, info); audio.currentTime = P.a();
     list = o.sections && o.sections.length ? o.sections.map(function (x) { return { t: x.t, level: x.level }; }) : null;   // null = automatic
     function current() { return S.audio.st.sections.map(function (x) { return { t: x.t0, level: x.level }; }); }
     function apply() { A.setSections(list || []); draw(); }
-    function makePeaks(W) {   // loudness (RMS) per column, scaled so quiet and loud parts look different even on loud masters
-      var ch = S.audio.buffer.getChannelData(0), n = ch.length, step = Math.max(1, Math.floor(n / W)), out = new Float32Array(W), mx = 0;
-      for (var i = 0; i < W; i++) { var sum = 0, c = 0, a = i * step, e = Math.min(n, a + step); for (var j = a; j < e; j += 16) { sum += ch[j] * ch[j]; c++; } out[i] = Math.sqrt(sum / Math.max(1, c)); if (out[i] > mx) mx = out[i]; }
-      for (i = 0; i < W; i++) out[i] = Math.pow(out[i] / (mx || 1), 1.6); return out;
-    }
     function draw() {
-      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = makePeaks(W); }
-      if (!peaks) peaks = makePeaks(W);
+      var W = cv.clientWidth || 360, H = 140, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); peaks = null; }
+      P.draw(null, audio.currentTime); var T0 = P.a(), TL = P.b() - T0, key = W + '|' + T0 + '|' + TL; if (!peaks || key !== pkey) { peaks = wavePeaks(S.audio.buffer, W, T0, T0 + TL, P.ref); pkey = key; }
       var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-      S.audio.st.sections.forEach(function (x) { var a = x.t0 / dur * W, b = x.t1 / dur * W; g.fillStyle = LV[x.level][1]; g.globalAlpha = 0.28; g.fillRect(a, 0, b - a, H); g.globalAlpha = 1; g.fillRect(a, H - 6, b - a, 6); });
+      S.audio.st.sections.forEach(function (x) { var a = (x.t0 - T0) / TL * W, b = (x.t1 - T0) / TL * W; if (b <= 0 || a >= W) return; g.fillStyle = LV[x.level][1]; g.globalAlpha = 0.28; g.fillRect(a, 0, b - a, H); g.globalAlpha = 1; g.fillRect(a, H - 6, b - a, 6); });
       g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, (H - 6) / 2 - h / 2, 1, h); }
-      g.fillStyle = '#fff'; (S.audio.st.drops || []).forEach(function (d) { var x = d / dur * W; g.fillRect(x - 1, 0, 2, 14); });
-      var px = (audio ? audio.currentTime : 0) / dur * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
-      var c = { quiet: 0, mid: 0, high: 0 }; S.audio.st.sections.forEach(function (x) { c[x.level] += x.t1 - x.t0; });
-      info.innerHTML = (list ? '✋ <b>Your sections</b>' : '🤖 <b>Automatic sections</b>') + ' · ' + fmtT(audio ? audio.currentTime : 0) + ' / ' + fmtT(dur) + '<br><span style="color:' + LV.quiet[1] + '">■ Calm ' + Math.round(c.quiet) + ' s</span> · <span style="color:' + LV.mid[1] + '">■ Medium ' + Math.round(c.mid) + ' s</span> · <span style="color:' + LV.high[1] + '">■ Hard ' + Math.round(c.high) + ' s</span> · ▮ drops ' + (S.audio.st.drops || []).length;
+      g.fillStyle = '#fff'; (S.audio.st.drops || []).forEach(function (d) { g.fillRect((d - T0) / TL * W - 1, 0, 2, 14); });
+      var px = (audio.currentTime - T0) / TL * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
+      var c = { quiet: 0, mid: 0, high: 0 }; S.audio.st.sections.forEach(function (x) { c[x.level] += Math.max(0, Math.min(x.t1, T0 + TL) - Math.max(x.t0, T0)); });
+      info.innerHTML = (list ? '✋ <b>Your sections</b>' : '🤖 <b>Automatic sections</b>') + ' · video ' + fmtT(Math.max(0, audio.currentTime - T0)) + ' / ' + fmtT(TL) + '<br><span style="color:' + LV.quiet[1] + '">■ Calm ' + Math.round(c.quiet) + ' s</span> · <span style="color:' + LV.mid[1] + '">■ Medium ' + Math.round(c.mid) + ' s</span> · <span style="color:' + LV.high[1] + '">■ Hard ' + Math.round(c.high) + ' s</span> · ▮ drops in this part ' + (S.audio.st.drops || []).filter(function (d) { return d >= T0 && d < T0 + TL; }).length;
     }
-    function tick() { if (done) return; draw(); raf = requestAnimationFrame(tick); }
-    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width; audio.currentTime = Math.max(0, Math.min(dur - 0.05, x * dur)); draw(); }
+    function tick() { if (done) return; if (audio.currentTime >= P.b() - 0.03 && !P.whole()) { if (!audio.paused) { audio.pause(); pb.textContent = '▶ Play'; audio.currentTime = P.a(); } } draw(); raf = requestAnimationFrame(tick); }
+    function go(t) { audio.currentTime = Math.max(P.a(), Math.min(P.b() - 0.05, t)); }   // stay inside the part that's used
+    function seekTo(ev) { var r = cv.getBoundingClientRect(), x = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width; go(P.a() + x * (P.b() - P.a())); draw(); }
     var dragging = false;
     cv.addEventListener('pointerdown', function (e) { dragging = true; cv.setPointerCapture(e.pointerId); seekTo(e); });
     cv.addEventListener('pointermove', function (e) { if (dragging) seekTo(e); });
     cv.addEventListener('pointerup', function () { dragging = false; });
     function mark(level) {
-      var t = audio.currentTime; undo.push(list ? list.slice() : null);
+      var t = audio.currentTime; if (t < P.a() + 0.4 && t > P.a() - 0.05) t = P.a();   // marking right at the start means the whole beginning
+      undo.push(list ? list.slice() : null);
       if (!list) list = current();
       list = list.filter(function (x) { return Math.abs(x.t - t) > 0.75 && !(t < 0.75 && x.t < 0.75); });
       list.push({ t: t < 0.75 ? 0 : t, level: level }); list.sort(function (a, b) { return a.t - b.t; });
@@ -11256,22 +11350,22 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       apply();
     }
     function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
-    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
-    btn(ctl, '⏪ 5 s', '', function () { audio.currentTime = Math.max(0, audio.currentTime - 5); });
-    btn(ctl, '5 s ⏩', '', function () { audio.currentTime = Math.min(dur - 0.05, audio.currentTime + 5); });
-    btn(ctl, '⏮', '', function () { audio.currentTime = 0; });
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    btn(ctl, '⏪ 5 s', '', function () { go(audio.currentTime - 5); });
+    btn(ctl, '5 s ⏩', '', function () { go(audio.currentTime + 5); });
+    btn(ctl, '⏮', '', function () { go(P.a()); });
     ['quiet', 'mid', 'high'].forEach(function (lv, i) { var b = btn(keys, (i + 1) + ' · ' + LV[lv][0], 'secKey', function () { mark(lv); }); b.style.borderColor = LV[lv][1]; b.style.color = LV[lv][1]; });
     btn(foot, '🧹 Clear', '', function () { undo.push(list ? list.slice() : null); list = [{ t: 0, level: 'mid' }]; apply(); });
     btn(foot, '↩ Undo', '', function () { if (!undo.length) return; list = undo.pop(); apply(); });
     btn(foot, '🤖 Automatic', '', function () { undo.push(list ? list.slice() : null); list = null; apply(); });
     var sv = btn(foot, '✅ Save', 'primary', function () {
       sv.disabled = true; sv.textContent = 'Saving…';
-      api('/api/sections?order=' + encodeURIComponent(o.id), { method: 'POST', body: JSON.stringify(list || []) })
+      api('/api/sections?order=' + encodeURIComponent(o.id) + P.query(), { method: 'POST', body: JSON.stringify(list || []) })
         .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); })
-        .then(function () { if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+        .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
-    ov.appendChild(el('div', 'muted', 'Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
+    ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
     function onKey(e) { var k = e.key, c = e.code; if (k === '1' || c === 'Numpad1') mark('quiet'); else if (k === '2' || c === 'Numpad2') mark('mid'); else if (k === '3' || c === 'Numpad3') mark('high'); else if (e.key === ' ') { e.preventDefault(); pb.click(); } else if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     audio.onended = function () { pb.textContent = '▶ Play'; };
@@ -11627,7 +11721,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var r = el('div', 'stItem');
       r.appendChild(el('span', 'stNum', o.status === 'queued' ? String(i + 1) : '·'));
       var t = el('div', 'stTxt'); t.appendChild(el('div', '', (o.priority ? '⚡ ' : '') + (o.custom ? '✨ ' : '') + whoOf(o)));
-      t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '')));
+      t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '') + (o.custom || !o.seconds ? '' : ' · ' + o.seconds + ' s' + (typeof o.from === 'number' ? ' 🎯 ' + fmtT(o.from) + '–' + fmtT(o.from + o.seconds) : ''))));
       r.appendChild(t);
       if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
