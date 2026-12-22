@@ -12,6 +12,8 @@
 //   SETUP_KEY   (secret)  any password you make up; used once to connect the bot
 //   MIN_PAID_SECONDS      shortest paid video (default 15 s, priced per second like the rest; 0 = 30 s minimum like before)
 //   DEAL_PCT / DEAL_HOURS first-order deal offered right after someone's free video (default 40% off for 24 h; DEAL_PCT=0 = off)
+//   QUICK=0               asks every question for the free video too (default: song + files, then one tap)
+//   UNLOCK_STARS          price to get a free video again without the watermark, per 30 s (default 99; 0 = off)
 //   FOLLOWUP_REPORT=0     no note to you after each round of follow-ups
 //   FOLLOWUPS=0           turns off the follow-up messages (free-video reminder, deal reminder, the one-question survey)
 //   PRICE_STARS           price in Telegram Stars for every 30 s of video (200 → 30 s = 200⭐, 60 s = 400⭐; 0 = free, no payment step)
@@ -294,6 +296,56 @@ const I18N = [
   ['Thanks for being honest! Try another style, or send clips with more movement: it makes a big difference.', '¡Gracias por tu sinceridad! Prueba otro estilo o envía clips con más movimiento: hace una gran diferencia.', 'Спасибо за честность! Попробуйте другой стиль или пришлите клипы с большим движением: это сильно меняет результат.', 'Obrigado pela sinceridade! Tente outro estilo ou envie clipes com mais movimento: faz muita diferença.'],
   ['No problem! Whenever you\'re ready, send /order.', '¡Sin problema! Cuando quieras, envía /order.', 'Без проблем! Когда будете готовы, отправьте /order.', 'Sem problema! Quando quiser, envie /order.'],
   ['🔥 First-order deal: <b>{1}% off</b> (already in the prices below).', '🔥 Oferta de primer pedido: <b>{1}% de descuento</b> (ya incluido en los precios).', '🔥 Скидка на первый заказ: <b>{1}%</b> (уже учтена в ценах ниже).', '🔥 Oferta do primeiro pedido: <b>{1}% de desconto</b> (já incluído nos preços abaixo).'],
+  ['🎉 <b>Ready to go!</b> Files: {1} · Song: ✔️', '🎉 <b>¡Todo listo!</b> Archivos: {1} · Canción: ✔️', '🎉 <b>Всё готово!</b> Файлы: {1} · Песня: ✔️', '🎉 <b>Tudo pronto!</b> Arquivos: {1} · Música: ✔️'],
+  ['Your free video: <b>{1} s</b>, style <b>{2}</b>, {3}.\nOne tap and I start. You can also pick everything yourself.', 'Tu video gratis: <b>{1} s</b>, estilo <b>{2}</b>, {3}.\nUn toque y empiezo. También puedes elegir todo tú.', 'Ваше бесплатное видео: <b>{1} с</b>, стиль <b>{2}</b>, {3}.\nОдно нажатие, и я начинаю. Можно и выбрать всё самому.', 'Seu vídeo grátis: <b>{1} s</b>, estilo <b>{2}</b>, {3}.\nUm toque e eu começo. Você também pode escolher tudo.'],
+  ['⚡ Make my free video now', '⚡ Hacer mi video gratis ya', '⚡ Сделать бесплатное видео', '⚡ Fazer meu vídeo grátis agora'],
+  ['🎛 Let me choose the style', '🎛 Quiero elegir el estilo', '🎛 Выбрать стиль самому', '🎛 Quero escolher o estilo'],
+  ['📸 Got it, your files are saved. Now I need a song: send an MP3, or any video with the music in it.', '📸 Listo, tus archivos están guardados. Ahora necesito una canción: envía un MP3 o cualquier video que tenga la música.', '📸 Файлы сохранены. Теперь нужна песня: отправьте MP3 или любое видео с этой музыкой.', '📸 Pronto, seus arquivos estão salvos. Agora preciso de uma música: envie um MP3 ou qualquer vídeo que tenha a música.'],
+  ['🔊 Use the sound of my video', '🔊 Usar el sonido de mi video', '🔊 Взять звук из моего видео', '🔊 Usar o som do meu vídeo'],
+  ['🎶 No song? Pick one here', '🎶 ¿Sin canción? Elige una aquí', '🎶 Нет песни? Выберите здесь', '🎶 Sem música? Escolha uma aqui'],
+  ['🎶 Pick a song for your video:', '🎶 Elige una canción para tu video:', '🎶 Выберите песню для видео:', '🎶 Escolha uma música para o seu vídeo:'],
+  ['That video is no longer available. Send /order to make a new one.', 'Ese video ya no está disponible. Envía /order para hacer uno nuevo.', 'Это видео больше недоступно. Отправьте /order, чтобы сделать новое.', 'Esse vídeo não está mais disponível. Envie /order para fazer um novo.'],
+  ['Video without the watermark', 'Video sin la marca de agua', 'Видео без водяного знака', 'Vídeo sem a marca d\'água'],
+  ['Your video made again with the same song, files and style, without the watermark.', 'Tu video hecho otra vez con la misma canción, archivos y estilo, sin la marca de agua.', 'Ваше видео ещё раз: та же песня, файлы и стиль, но без водяного знака.', 'Seu vídeo feito de novo com a mesma música, arquivos e estilo, sem a marca d\'água.'],
+  ['💎 No watermark · {1}⭐', '💎 Sin marca de agua · {1}⭐', '💎 Без водяного знака · {1}⭐', '💎 Sem marca d\'água · {1}⭐'],
+  ['^No watermark$', 'Sin marca de agua', 'Без водяного знака', 'Sem marca d\'água'],
+  ['🔁 Same files, new style', '🔁 Mismos archivos, otro estilo', '🔁 Те же файлы, новый стиль', '🔁 Mesmos arquivos, outro estilo'],
+  ['✨ <b>Want more from this one?</b> Your song and files are still here, nothing to send again.', '✨ <b>¿Quieres más de este?</b> Tu canción y tus archivos siguen aquí, no tienes que enviar nada otra vez.', '✨ <b>Хотите ещё?</b> Песня и файлы сохранены, ничего не нужно отправлять снова.', '✨ <b>Quer mais deste?</b> Sua música e seus arquivos ainda estão aqui, não precisa enviar nada de novo.'],
+  ['💎 Paid, thank you! Your video is being made again without the watermark.', '💎 ¡Pagado, gracias! Tu video se está haciendo otra vez sin la marca de agua.', '💎 Оплачено, спасибо! Делаю ваше видео ещё раз без водяного знака.', '💎 Pago, obrigado! Seu vídeo está sendo feito de novo sem a marca d\'água.'],
+  ['🎬 <b>Your clips + a song = an edit cut to the beat.</b>', '🎬 <b>Tus clips + una canción = un edit al ritmo.</b>', '🎬 <b>Ваши клипы + песня = эдит в ритм.</b>', '🎬 <b>Seus clipes + uma música = um edit no ritmo.</b>'],
+  ['🎁 <b>YOUR FIRST VIDEO IS FREE!</b> {1} s, up to {2} photos or videos, no payment.', '🎁 <b>¡TU PRIMER VIDEO ES GRATIS!</b> {1} s, hasta {2} fotos o videos, sin pagar.', '🎁 <b>ПЕРВОЕ ВИДЕО БЕСПЛАТНО!</b> {1} с, до {2} фото или видео, без оплаты.', '🎁 <b>SEU PRIMEIRO VÍDEO É GRÁTIS!</b> {1} s, até {2} fotos ou vídeos, sem pagar.'],
+  ['1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it\'s made', '1️⃣ Envía una canción (o un video con música)\n2️⃣ Envía tus fotos o videos\n3️⃣ Un toque y se hace', '1️⃣ Отправьте песню (или видео с музыкой)\n2️⃣ Отправьте фото или видео\n3️⃣ Одно нажатие, и всё готово', '1️⃣ Envie uma música (ou um vídeo com música)\n2️⃣ Envie suas fotos ou vídeos\n3️⃣ Um toque e está feito'],
+  ['🟢 Online now: your video usually takes minutes.', '🟢 En línea ahora: tu video suele tardar minutos.', '🟢 Сейчас онлайн: видео обычно готово за несколько минут.', '🟢 Online agora: seu vídeo costuma levar minutos.'],
+  ['🌙 The bot is away: you can order now and your video is made as soon as it is back.', '🌙 El bot está ausente: puedes pedir ahora y tu video se hace en cuanto vuelva.', '🌙 Бот сейчас отошёл: заказывайте, и видео будет сделано, как только он вернётся.', '🌙 O bot está ausente: você pode pedir agora e seu vídeo é feito assim que ele voltar.'],
+  ['🎉 <b>HAPPY HOUR!</b> Free {1} s videos for the next {2} min. Spots left: <b>{3}</b>. One per person.', '🎉 <b>¡HAPPY HOUR!</b> Videos gratis de {1} s durante los próximos {2} min. Lugares: <b>{3}</b>. Uno por persona.', '🎉 <b>СЧАСТЛИВЫЙ ЧАС!</b> Бесплатные видео {1} с ещё {2} мин. Осталось мест: <b>{3}</b>. Одно на человека.', '🎉 <b>HAPPY HOUR!</b> Vídeos grátis de {1} s pelos próximos {2} min. Vagas: <b>{3}</b>. Um por pessoa.'],
+  ['🎉 Get my free video', '🎉 Quiero mi video gratis', '🎉 Получить бесплатное видео', '🎉 Quero meu vídeo grátis'],
+  ['🎉 <b>Happy hour:</b> this one can be free ({1} s).', '🎉 <b>Happy hour:</b> este puede ser gratis ({1} s).', '🎉 <b>Счастливый час:</b> это видео может быть бесплатным ({1} с).', '🎉 <b>Happy hour:</b> este pode ser grátis ({1} s).'],
+  ['🎉 {1} s · happy hour, free', '🎉 {1} s · happy hour, gratis', '🎉 {1} с · счастливый час, бесплатно', '🎉 {1} s · happy hour, grátis'],
+  ['🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.', '🎉 El happy hour acaba de terminar o se acabaron los lugares. Tus archivos están guardados: aún puedes hacer este video.', '🎉 Счастливый час закончился, или места разобрали. Файлы сохранены: это видео всё ещё можно сделать.', '🎉 O happy hour acabou de terminar ou as vagas esgotaram. Seus arquivos estão salvos: você ainda pode fazer este vídeo.'],
+  ['🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', '🎵 <b>Envíame la canción</b>\n• un MP3 o archivo de audio\n• o un video con música: también sirve una grabación de pantalla, uso su sonido\n• o reenvía una canción de cualquier chat de Telegram\n\nLas fotos y videos pueden llegar antes o después, en cualquier orden. /cancel para parar.', '🎵 <b>Отправьте песню</b>\n• MP3 или аудиофайл\n• или видео с музыкой: подойдёт и запись экрана, я возьму звук\n• или перешлите песню из любого чата Telegram\n\nФото и видео можно отправить до или после, в любом порядке. /cancel, чтобы остановить.', '🎵 <b>Me envie a música</b>\n• um MP3 ou arquivo de áudio\n• ou um vídeo com música: gravação de tela também serve, eu uso o som\n• ou encaminhe uma música de qualquer chat do Telegram\n\nFotos e vídeos podem vir antes ou depois, em qualquer ordem. /cancel para parar.'],
+  ['🎬 Use that video as my clip too', '🎬 Usar ese video también como clip', '🎬 Взять это видео и как клип', '🎬 Usar esse vídeo também como clipe'],
+  ['✅ Got the song 🎵 Files saved so far: <b>{1}</b>. Send more, or tap <b>Done</b>.', '✅ Recibí la canción 🎵 Archivos guardados: <b>{1}</b>. Envía más o toca <b>Listo</b>.', '✅ Песня получена 🎵 Файлов сохранено: <b>{1}</b>. Отправьте ещё или нажмите <b>Готово</b>.', '✅ Recebi a música 🎵 Arquivos salvos: <b>{1}</b>. Envie mais ou toque em <b>Pronto</b>.'],
+  ['📸 <b>Now send your photos or videos</b> (up to {1}, several at once is fine). Even one video is enough.\nEach one gets a 👍 when it\'s saved. Then tap <b>Done</b>.', '📸 <b>Ahora envía tus fotos o videos</b> (hasta {1}, puedes enviar varios a la vez). Con un solo video basta.\nCada uno recibe un 👍 cuando se guarda. Luego toca <b>Listo</b>.', '📸 <b>Теперь отправьте фото или видео</b> (до {1}, можно сразу несколько). Хватит и одного видео.\nКаждый файл получит 👍, когда сохранится. Затем нажмите <b>Готово</b>.', '📸 <b>Agora envie suas fotos ou vídeos</b> (até {1}, pode enviar vários de uma vez). Um só vídeo já basta.\nCada um recebe um 👍 quando é salvo. Depois toque em <b>Pronto</b>.'],
+  ['I need the song first: send an MP3 or a video with the music in it. Can\'t find a file? Screen-record the song for a few seconds and send me that video.', 'Primero necesito la canción: envía un MP3 o un video que tenga la música. ¿No tienes el archivo? Graba la pantalla con la canción unos segundos y envíame ese video.', 'Сначала нужна песня: отправьте MP3 или видео с музыкой. Нет файла? Запишите экран с песней и отправьте мне это видео.', 'Primeiro preciso da música: envie um MP3 ou um vídeo que tenha a música. Não tem o arquivo? Grave a tela com a música por alguns segundos e me envie esse vídeo.'],
+  ['Send me a song and your photos or videos, and I make the edit. Or tap the button 👇', 'Envíame una canción y tus fotos o videos, y yo hago el edit. O toca el botón 👇', 'Отправьте песню и свои фото или видео, и я сделаю эдит. Или нажмите кнопку 👇', 'Me envie uma música e suas fotos ou vídeos, e eu faço o edit. Ou toque no botão 👇'],
+  ['Please accept the rules first (the button above).', 'Primero acepta las reglas (el botón de arriba).', 'Сначала примите правила (кнопка выше).', 'Primeiro aceite as regras (o botão acima).'],
+  ['🔕 OK, no more reminders. /order whenever you want a video.', '🔕 OK, no más recordatorios. /order cuando quieras un video.', '🔕 Хорошо, больше никаких напоминаний. /order, когда захотите видео.', '🔕 OK, sem mais lembretes. /order quando quiser um vídeo.'],
+  ['🔕 No more reminders', '🔕 No más recordatorios', '🔕 Без напоминаний', '🔕 Sem mais lembretes'],
+  ['👋 Your files are saved. Accept the rules and I can start on your video.', '👋 Tus archivos están guardados. Acepta las reglas y puedo empezar tu video.', '👋 Файлы сохранены. Примите правила, и я начну делать видео.', '👋 Seus arquivos estão salvos. Aceite as regras e eu posso começar seu vídeo.'],
+  ['👋 Your video is waiting for a song. An MP3, a video with music or even a screen recording of the song works.', '👋 Tu video está esperando una canción. Sirve un MP3, un video con música o hasta una grabación de pantalla de la canción.', '👋 Вашему видео не хватает песни. Подойдёт MP3, видео с музыкой или даже запись экрана с песней.', '👋 Seu vídeo está esperando uma música. Serve um MP3, um vídeo com música ou até uma gravação de tela da música.'],
+  ['👋 Your video is almost ready: your song and files are saved. Want to finish it?', '👋 Tu video está casi listo: tu canción y tus archivos están guardados. ¿Lo terminamos?', '👋 Видео почти готово: песня и файлы сохранены. Закончим?', '👋 Seu vídeo está quase pronto: sua música e seus arquivos estão salvos. Vamos terminar?'],
+  ['▶ Finish my video', '▶ Terminar mi video', '▶ Закончить видео', '▶ Terminar meu vídeo'],
+  ['✖ Start over', '✖ Empezar de nuevo', '✖ Начать заново', '✖ Começar de novo'],
+  ['Quick question: what stopped you from making your free video? One tap helps me fix it 🙏', 'Una pregunta rápida: ¿qué te detuvo de hacer tu video gratis? Un toque me ayuda a arreglarlo 🙏', 'Короткий вопрос: что помешало сделать бесплатное видео? Одно нажатие поможет мне это исправить 🙏', 'Uma pergunta rápida: o que te impediu de fazer seu vídeo grátis? Um toque me ajuda a melhorar 🙏'],
+  ['🎵 I don\'t have the song file', '🎵 No tengo el archivo de la canción', '🎵 Нет файла песни', '🎵 Não tenho o arquivo da música'],
+  ['📁 I don\'t have clips', '📁 No tengo clips', '📁 Нет клипов', '📁 Não tenho clipes'],
+  ['🤔 It was confusing', '🤔 Fue confuso', '🤔 Было непонятно', '🤔 Achei confuso'],
+  ['👀 I was just looking', '👀 Solo estaba viendo', '👀 Просто смотрю', '👀 Só estava olhando'],
+  ['🎵 You don\'t need an MP3! Screen-record the song for a few seconds, or save any video that has it, and send me that video. I use its sound.', '🎵 ¡No necesitas un MP3! Graba la pantalla con la canción unos segundos, o guarda cualquier video que la tenga, y envíame ese video. Uso su sonido.', '🎵 MP3 не нужен! Запишите экран с песней или сохраните любое видео с ней и отправьте мне. Я возьму звук.', '🎵 Você não precisa de um MP3! Grave a tela com a música por alguns segundos, ou salve qualquer vídeo que a tenha, e me envie esse vídeo. Eu uso o som.'],
+  ['📸 Any photos or videos from your phone work: selfies, a trip, your pet, gaming clips. Even one video is enough.', '📸 Sirve cualquier foto o video de tu teléfono: selfies, un viaje, tu mascota, clips de juegos. Con un solo video basta.', '📸 Подойдут любые фото и видео с телефона: селфи, поездка, питомец, игровые клипы. Хватит и одного видео.', '📸 Qualquer foto ou vídeo do seu celular serve: selfies, uma viagem, seu pet, clipes de jogos. Um só vídeo já basta.'],
+  ['👌 The easy way: send me ONE video with music. Tap "Use that video as my clip too", then "Make my free video now". That\'s it.', '👌 Lo más fácil: envíame UN video con música. Toca "Usar ese video también como clip" y luego "Hacer mi video gratis ya". Eso es todo.', '👌 Проще всего: отправьте ОДНО видео с музыкой. Нажмите «Взять это видео и как клип», затем «Сделать бесплатное видео». И всё.', '👌 O jeito fácil: me envie UM vídeo com música. Toque em "Usar esse vídeo também como clipe" e depois em "Fazer meu vídeo grátis agora". Só isso.'],
+  ['No problem! Your free video doesn\'t expire. Whenever you feel like it, just send me a song.', '¡Sin problema! Tu video gratis no caduca. Cuando quieras, solo envíame una canción.', 'Без проблем! Бесплатное видео не сгорает. Когда захочется, просто отправьте песню.', 'Sem problema! Seu vídeo grátis não expira. Quando quiser, é só me enviar uma música.'],
+  ['💎 Want your last video <b>without the watermark</b>? I still have your song and files: one tap, {1}⭐, nothing to send again.', '💎 ¿Quieres tu último video <b>sin la marca de agua</b>? Aún tengo tu canción y tus archivos: un toque, {1}⭐, sin enviar nada otra vez.', '💎 Хотите последнее видео <b>без водяного знака</b>? Песня и файлы у меня сохранены: одно нажатие, {1}⭐, ничего отправлять не нужно.', '💎 Quer seu último vídeo <b>sem a marca d\'água</b>? Ainda tenho sua música e seus arquivos: um toque, {1}⭐, sem enviar nada de novo.'],
   ['🎁 Thanks for being one of the first {1} people on RhythmGen! Here are {2} credits. You have <b>{3}</b> now.', '🎁 ¡Gracias por ser una de las primeras {1} personas en RhythmGen! Aquí tienes {2} créditos. Ahora tienes <b>{3}</b>.', '🎁 Спасибо, что вы среди первых {1} пользователей RhythmGen! Вот {2} кредитов. Теперь у вас <b>{3}</b>.', '🎁 Obrigado por ser uma das primeiras {1} pessoas no RhythmGen! Aqui estão {2} créditos. Agora você tem <b>{3}</b>.'],
   ['🎁 RhythmGen gave you {1} credit{s}! You have <b>{2}</b> now.', '🎁 ¡RhythmGen te dio {1} crédito(s)! Ahora tienes <b>{2}</b>.', '🎁 RhythmGen подарил вам кредиты: {1}! Теперь у вас <b>{2}</b>.', '🎁 O RhythmGen te deu {1} crédito(s)! Agora você tem <b>{2}</b>.'],
   // sharing
@@ -482,49 +534,203 @@ const everPaid = u => !!(u && ((u.st && u.st.stars) > 0 || u.paidOnce));
 const dealFor = u => u && !everPaid(u) && u.deal && u.deal.until > Date.now() ? u.deal.pct : 0;
 const fromPrice = (env, u) => withDeal(priceFor(env, minPaid(env)), dealFor(u));
 const STARS_HELP = '⭐ <b>Paying with Stars</b>\nWhen you pick a length, tap <b>Pay</b>. If you have no Stars yet, Telegram lets you buy them right there with a card, Apple Pay or Google Pay; it takes a few seconds.';
+async function offerNext(env, o) {   // after every automatic video; the first-order deal rides along when it applies
+  if (!o || o.custom || !o.user || isOwner(env, o.user.id) || o.unlockOf) return;
+  if (await offerDeal(env, o)) return;
+  const kb = afterKb(env, o); if (kb.length) return say(env, o.chat, '✨ <b>Want more from this one?</b> Your song and files are still here, nothing to send again.', { reply_markup: { inline_keyboard: kb } });
+}
 async function offerDeal(env, o) {
   if (!dealPct(env) || !per30(env) || !o.user || isOwner(env, o.user.id) || o.paid > 0) return;
   const u = await getJ(env, 'user:' + o.user.id); if (!u || u.tester || everPaid(u) || u.dealSent) return;
   u.dealSent = Date.now(); u.deal = { pct: dealPct(env), until: Date.now() + dealHours(env) * 3600000 }; bump(u, 'deals', 1); await putJ(env, 'user:' + u.id, u);
-  await say(env, o.chat, `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my next video', callback_data: 'order' }]] } });
+  await say(env, o.chat, `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`, { reply_markup: { inline_keyboard: afterKb(env, o).concat([[{ text: '🎬 Make my next video', callback_data: 'order' }]]) } });
+  return true;
+}
+// ---- where people drop off: the first time each customer reaches a step (shown in /stats)
+const FN = ['open', 'song', 'clips', 'placed'];
+async function fnStep(env, id, k) { if (!id || isOwner(env, id)) return; const u = await getJ(env, 'user:' + id); if (!u || (u.fn && u.fn[k])) return; u.fn = u.fn || {}; u.fn[k] = Date.now(); await putJ(env, 'user:' + u.id, u); }
+// ---- where people come from: t.me/bot?start=s_NAME (/source NAME makes the link, /sources shows how each one does)
+const srcOf = p => /^r\d+$/.test(p) ? 'invite' : /^s_[\w-]+$/.test(p) ? p.slice(2).toLowerCase() : /^(sc$|y)/.test(p) ? 'channel' : 'direct';
+const styleLink = n => { const x = 'y' + b64u(n); return x.length <= 64 ? x : 'sc'; };   // opens the bot with that style already picked
+const b64u = x => btoa(String.fromCharCode(...new TextEncoder().encode(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = x => { try { return new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); } catch (e) { return ''; } };
+// ---- happy hour: free 15 s videos, one per person, limited spots, full watermark (/happyhour MINUTES SPOTS)
+const HAPPY_SECS = 15;
+async function happyNow(env) { const h = await getJ(env, 'happy'); return h && h.until > Date.now() && h.left > 0 ? h : null; }
+async function happyFor(env, u) { const h = await happyNow(env); return h && u && !u.tester && u.happyUsed !== h.id ? h : null; }
+const minsLeft = h => Math.max(1, Math.round((h.until - Date.now()) / 60000));
+// ---- the quick way: after the song and files, one tap makes the free video with the recommended style and format
+const quickOn = env => String(env.QUICK ?? '1') !== '0';
+async function quickPick(env, u) {
+  const L = await allPresets(env), find = n => n && L.find(x => normName(x) === normName(n));
+  return { preset: find(u && u.wantStyle) || find(recStyle(env)) || L[0], shape: recShape(env) || 'v' };
+}
+async function afterClips(env, d) {
+  if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
+  if (!d.song) return askSong(env, d);
+  await fnStep(env, d.user && d.user.id, 'clips');
+  if (d.custom || d.tester || !quickOn(env)) return askPreset(env, d);
+  const u = await getJ(env, 'user:' + d.user.id), trial = d.trial && !(u && u.trialUsed), h = trial ? null : await happyFor(env, u);
+  if (!trial && !h) return askPreset(env, d);
+  const q = await quickPick(env, u), most = trial ? trialFor(env, u) : HAPPY_SECS, sec = d.song.dur ? Math.min(most, Math.floor(d.song.dur)) : most;
+  d.step = 'quick'; d.at = Date.now(); await putJ(env, 'draft:' + d.chat, d, 86400);
+  return say(env, d.chat, `🎉 <b>Ready to go!</b> Files: ${d.clips.length} · Song: ✔️\n\nYour free video: <b>${sec} s</b>, style <b>${esc(q.preset)}</b>, ${SHAPES[q.shape][0]}.\nOne tap and I start. You can also pick everything yourself.`,
+    { reply_markup: { inline_keyboard: [[{ text: '⚡ Make my free video now', callback_data: 'quick:go' }], [{ text: '🎛 Let me choose the style', callback_data: 'quick:more' }]] } });
+}
+async function askSong(env, d) {   // we have photos/videos but no song yet
+  d.step = 'song'; d.at = Date.now(); await putJ(env, 'draft:' + d.chat, d, 86400);
+  return say(env, d.chat, '📸 Got it, your files are saved. Now I need a song: send an MP3, or any video with the music in it.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
+}
+async function songKb(env, d) {
+  const rows = [];
+  if ((d.clips || []).some(c => c.kind === 'video' && c.as !== 'animation')) rows.push([{ text: '🔊 Use the sound of my video', callback_data: 'soundclip' }]);
+  if (((await getJ(env, 'songs')) || []).length) rows.push([{ text: '🎶 No song? Pick one here', callback_data: 'shelf' }]);
+  return rows;
+}
+function clipFrom(m) {
+  let f = null, kind = 'video', as;
+  if (m.photo && m.photo.length) { f = m.photo[m.photo.length - 1]; kind = 'photo'; }
+  else if (m.animation) { f = m.animation; as = 'animation'; }
+  else if (m.video) f = m.video;
+  else if (m.document && /^(image|video)\//.test(m.document.mime_type || '')) { f = m.document; as = 'document'; if (/^image/.test(m.document.mime_type)) kind = 'photo'; }
+  return f && { f, c: Object.assign({ file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') }, as ? { as } : {}) };
+}
+// a song or photos/videos sent out of the blue: that's someone trying to order, so start the order with it
+async function autoStart(env, m, from, chat) {
+  const u = await onStart(env, from, '');
+  const tester = !!u.tester, trial = !tester && trialOn(env) && !u.trialUsed;
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: false, trial, tester };
+  if (!u.agreed) d.held = true;   // nothing goes further until they accept the rules
+  await putJ(env, 'draft:' + chat, d, 86400); await fnStep(env, from.id, 'open');
+  if (d.held) await say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: 'agree:o' }]] } });
+  return d;
+}
+// ---- buy the free video again without the watermark: same song, clips and style, nothing to send again
+const unlockBase = env => Math.max(0, Math.round(Number(env.UNLOCK_STARS ?? 99) || 0));
+const unlockPrice = (env, o) => { const s2 = Math.max(30, o.seconds || 30); return Math.min(Math.ceil(unlockBase(env) * s2 / 30), Math.ceil(per30(env) * s2 / 30)); };
+const canUnlock = (env, o) => !!(o && unlockBase(env) && per30(env) && !o.custom && !(o.paid > 0) && !o.tester && !o.unlocked && o.song && o.clips && o.clips.length && o.status === 'done');
+const afterKb = (env, o) => (canUnlock(env, o) ? [[{ text: `💎 No watermark · ${unlockPrice(env, o)}⭐`, callback_data: 'unl:' + o.id }]] : []).concat(o.custom ? [] : [[{ text: '🔁 Same files, new style', callback_data: 'rem:' + o.id }]]);
+async function askUnlock(env, chat, from, id) {
+  const o = await getJ(env, 'order:' + id);
+  if (!o || String(o.user && o.user.id) !== String(from.id) || !canUnlock(env, o)) return say(env, chat, 'That video is no longer available. Send /order to make a new one.');
+  const u = await getJ(env, 'user:' + from.id); if (u && !everPaid(u) && !u.starsHelp) { u.starsHelp = Date.now(); await putJ(env, 'user:' + u.id, u); await say(env, chat, STARS_HELP); }
+  return TG(env, 'sendInvoice', { chat_id: chat, title: 'Video without the watermark', description: 'Your video made again with the same song, files and style, without the watermark.', payload: 'u:' + o.id, currency: 'XTR', prices: [{ label: 'No watermark', amount: unlockPrice(env, o) }] });
+}
+async function remix(env, chat, from, id) {   // same song and files, another style: goes straight to picking the style
+  const o = await getJ(env, 'order:' + id);
+  if (!o || String(o.user && o.user.id) !== String(from.id) || !o.song || !(o.clips || []).length) return say(env, chat, 'That video is no longer available. Send /order to make a new one.');
+  const u = await onStart(env, from, '');
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, song: o.song, clips: o.clips.filter(c => !c.declined), created: Date.now(), at: Date.now(), custom: false, trial: false, tester: !!u.tester, remixOf: o.id };
+  return askPreset(env, d);
 }
 // follow-ups, run every ~10 min while the Station is open: a nudge for people who never made their free video, a reminder before the deal ends, then one question
 let CTX = null;   // the request's context, so background jobs can finish after the reply
+const FU = { cart: '🛒 unfinished order', nudge: '🎁 free-video reminder', ask0: '❓ "what stopped you?"', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', unlock: '💎 no-watermark offer', survey: '📝 survey' };
+const fuParts = tally => Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${FU[k]}${tally[k] === 1 || k === 'ask0' ? '' : 's'}`).join(', ');
 async function followups(env, force) {
   if (env.FOLLOWUPS === '0') return { off: true };
-  const last = Number(await env.ORDERS.get('fu:last')) || 0; if (!force && Date.now() - last < 540000) return { skipped: true };   // 9 min, so the 10-minute timer never misses a round by a few seconds
-  await env.ORDERS.put('fu:last', String(Date.now()));
-  const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester);
-  let sent = 0, copied = 0; const tally = { nudge: 0, deal: 0, remind: 0, survey: 0 };
-  for (const u of users) {
-    if (sent >= 8) break;   // a few each run, the bot can only make so many calls at once
-    let msg = null, kb = null, kind = '';
-    const vids = (u.st && u.st.vids) || 0;
-    if (trialOn(env) && !u.trialUsed && !vids && !u.nudged && u.joined && now - u.joined > 2 * H && now - u.joined < 7 * 24 * H) {
-      kind = 'nudge'; u.nudged = now; msg = '🎁 Your <b>free video</b> is still waiting! Send a song and a few photos or videos and I\'ll cut them to the beat.'; kb = [[{ text: '🎬 Make my video', callback_data: 'order' }]];
-    } else if (dealPct(env) && per30(env) && (vids || u.trialUsed) && !everPaid(u) && !u.dealSent && !(await env.ORDERS.get('block:' + u.id))) {   // got free videos before deals existed: offer it once now
-      kind = 'deal'; u.dealSent = now; u.deal = { pct: dealPct(env), until: now + dealHours(env) * H }; bump(u, 'deals', 1);
-      msg = `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`; kb = [[{ text: '🎬 Make my next video', callback_data: 'order' }]];
-    } else if (dealFor(u) && u.deal.until - now < 4 * H && !u.deal.reminded) {
-      kind = 'remind'; u.deal.reminded = now; msg = `⏳ Your ${u.deal.pct}% off ends in about ${Math.max(1, Math.round((u.deal.until - now) / H))} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>.`; kb = [[{ text: '🎬 Make my next video', callback_data: 'order' }]];
-    } else if (u.deal && u.deal.until < now && !everPaid(u) && !u.surveyed && now - u.deal.until < 7 * 24 * H) {
-      kind = 'survey'; u.surveyed = now; msg = 'Quick question: what stopped you from getting another video?';
-      kb = [[{ text: '💰 Too expensive', callback_data: 'why:price' }, { text: '⭐ Not sure how to pay', callback_data: 'why:stars' }], [{ text: '👎 Didn\'t love the video', callback_data: 'why:quality' }, { text: '⏳ Maybe later', callback_data: 'why:later' }]];
+  const S = env.ORDERS, fresh = async k => { try { return JSON.parse((S.fresh ? await S.fresh(k) : await S.get(k)) || 'null'); } catch (e) { return null; } };
+  const last = Number(await S.get('fu:last')) || 0; if (!force && Date.now() - last < 540000) return { skipped: true };   // 9 min, so the 10-minute timer never misses a round by a few seconds
+  await S.put('fu:last', String(Date.now())); if (S.flush) await S.flush();
+  const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester && !u.hush && !u.gone);
+  const drafts = new Set((await S.list({ prefix: 'draft:' })).keys.map(k => k.name.slice(6)));
+  const byUser = {}; for (const o of await listOrders(env)) if (o.user) (byUser[o.user.id] = byUser[o.user.id] || []).push(o);
+  const making = [[{ text: '🎬 Make my video', callback_data: 'order' }]], next = [[{ text: '🎬 Make my next video', callback_data: 'order' }]];
+  // what this person should get now, if anything: [kind, text, buttons]; marks it on u
+  const pick = async u => {
+    const mine = byUser[u.id] || [], vids = Math.max((u.st && u.st.vids) || 0, mine.filter(o => o.status === 'done').length), busy = mine.some(o => o.status !== 'done' && o.status !== 'cancelled');
+    if (dealFor(u) && u.deal.until - now < 4 * H && !u.deal.reminded) { u.deal.reminded = now; return ['remind', `⏳ Your ${u.deal.pct}% off ends in about ${Math.max(1, Math.round((u.deal.until - now) / H))} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>.`, next]; }
+    if (now - Math.max(u.lastAuto || 0, u.dealSent || 0, u.nudged || 0, u.surveyed || 0) < 20 * H) return null;   // never more than about one a day
+    if (drafts.has(String(u.id))) {   // started an order and left it
+      const d = await fresh('draft:' + u.id), idle = d ? now - (d.at || d.created || now) : 0;
+      if (d && ['song', 'clips', 'quick', 'preset', 'shape', 'look', 'adv', 'length', 'speed', 'pay'].includes(d.step) && u.cart !== d.id) {
+        if (idle < 0.75 * H) return null;   // probably still at it
+        u.cart = d.id;
+        if (d.held) return ['cart', '👋 Your files are saved. Accept the rules and I can start on your video.', [[{ text: '✅ I agree', callback_data: 'agree:o' }]]];
+        if (d.step === 'song') return ['cart', '👋 Your video is waiting for a song. An MP3, a video with music or even a screen recording of the song works.', [...(await songKb(env, d)), [{ text: '✖ Start over', callback_data: 'order' }]]];
+        return ['cart', '👋 Your video is almost ready: your song and files are saved. Want to finish it?', [[{ text: '▶ Finish my video', callback_data: 'done' }], [{ text: '✖ Start over', callback_data: 'order' }]]];
+      }
     }
-    if (!msg) continue;
-    if (env.RAW_KV && env.RAW_KV !== env.ORDERS) {   // an earlier timer run saved its "already sent" marks in the old storage: respect them
-      try { const old = JSON.parse((await env.RAW_KV.get('user:' + u.id)) || 'null'); if (old && ((kind === 'nudge' && old.nudged) || (kind === 'deal' && old.dealSent) || (kind === 'survey' && old.surveyed) || (kind === 'remind' && old.deal && old.deal.reminded))) { const f = await getJ(env, 'user:' + u.id); if (f) { for (const k of ['nudged', 'dealSent', 'surveyed']) if (old[k]) f[k] = old[k]; if (old.deal) f.deal = old.deal; await putJ(env, 'user:' + f.id, f); copied++; } continue; } } catch (e) {}
+    if (busy) return null;
+    if (trialOn(env) && !u.trialUsed && !vids && !u.nudged && u.joined && now - u.joined > 2 * H && now - u.joined < 14 * 24 * H) { u.nudged = now; return ['nudge', '🎁 Your <b>free video</b> is still waiting! Send a song and a few photos or videos and I\'ll cut them to the beat.', making]; }
+    if (trialOn(env) && !u.trialUsed && !vids && u.nudged && !u.asked0 && now - (u.joined || now) < 30 * 24 * H) { u.asked0 = now; return ['ask0', 'Quick question: what stopped you from making your free video? One tap helps me fix it 🙏', [[{ text: '🎵 I don\'t have the song file', callback_data: 'ask0:song' }], [{ text: '📁 I don\'t have clips', callback_data: 'ask0:clips' }, { text: '🤔 It was confusing', callback_data: 'ask0:how' }], [{ text: '👀 I was just looking', callback_data: 'ask0:look' }]]]; }
+    if (everPaid(u)) return null;
+    if (dealPct(env) && per30(env) && (vids || u.trialUsed) && !u.dealSent) {   // got free videos before deals existed: offer it once now
+      u.dealSent = now; u.deal = { pct: dealPct(env), until: now + dealHours(env) * H }; bump(u, 'deals', 1);
+      return ['deal', `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`, next];
     }
-    if (await env.ORDERS.get('block:' + u.id)) continue;
-    await putJ(env, 'user:' + u.id, u); sent++; tally[kind]++;
-    try { await say(env, u.id, msg, { reply_markup: { inline_keyboard: kb } }); } catch (e) {}
+    if (!u.unlockAsked && !dealFor(u)) { const o = mine.filter(x => canUnlock(env, x) && (x.trialUse || x.free) && !x.unlockSeen).sort((a, b) => (b.delivered || 0) - (a.delivered || 0))[0]; if (o) { u.unlockAsked = now; return ['unlock', `💎 Want your last video <b>without the watermark</b>? I still have your song and files: one tap, ${unlockPrice(env, o)}⭐, nothing to send again.`, afterKb(env, o)]; } }
+    if (u.deal && u.deal.until < now && !u.surveyed && now - u.deal.until < 10 * 24 * H) { u.surveyed = now; return ['survey', 'Quick question: what stopped you from getting another video?', [[{ text: '💰 Too expensive', callback_data: 'why:price' }, { text: '⭐ Not sure how to pay', callback_data: 'why:stars' }], [{ text: '👎 Didn\'t love the video', callback_data: 'why:quality' }, { text: '⏳ Maybe later', callback_data: 'why:later' }]]]; }
+    return null;
+  };
+  let sent = 0, copied = 0; const tally = {}; for (const k of Object.keys(FU)) tally[k] = 0;
+  for (const u0 of users) {
+    if (sent >= 7) break;   // a few each run, the bot can only make so many calls at once
+    if (!(await pick(JSON.parse(JSON.stringify(u0))))) continue;   // nothing for them (checked on a copy, no extra reads)
+    if (env.RAW_KV && env.RAW_KV !== S) {   // an earlier timer run saved its "already sent" marks in the old storage: respect them
+      try { const old = JSON.parse((await env.RAW_KV.get('user:' + u0.id)) || 'null'), f = old && await fresh('user:' + u0.id); let ch = false; if (f) { for (const k of ['nudged', 'dealSent', 'surveyed']) if (old[k] && !f[k]) { f[k] = old[k]; ch = true; } if (old.deal && !f.deal) { f.deal = old.deal; ch = true; } if (ch) { await putJ(env, 'user:' + f.id, f); if (S.flush) await S.flush(); copied++; } } } catch (e) {}
+    }
+    const u = await fresh('user:' + u0.id); if (!u || u.hush) continue;   // read again right now: they may have ordered or paid since
+    const g = await pick(u); if (!g || await S.get('block:' + u.id)) continue;
+    if (g[0] !== 'remind') u.lastAuto = now;
+    await putJ(env, 'user:' + u.id, u); if (S.flush) await S.flush();
+    let r = null; try { r = await say(env, u.id, g[1], { reply_markup: { inline_keyboard: g[2].concat([[{ text: '🔕 No more reminders', callback_data: 'hush' }]]) } }); } catch (e) {}
+    if (r && r.ok === false && r.error_code === 403) { u.gone = now; await putJ(env, 'user:' + u.id, u); if (S.flush) await S.flush(); continue; }   // they blocked the bot: never try again
+    sent++; tally[g[0]]++;
   }
   if (sent && env.FOLLOWUP_REPORT !== '0' && !force) {   // a quiet note to you: what went out this round
-    const L = { nudge: '🎁 free-video reminder', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', survey: '📝 survey' };
-    const parts = Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${L[k]}${tally[k] === 1 ? '' : 's'}`);
-    try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📬 Sent ${sent} follow-up${sent === 1 ? '' : 's'}: ${parts.join(', ')}. (/stats for totals)`, disable_notification: true }); } catch (e) {}
+    try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📬 Sent ${sent} follow-up${sent === 1 ? '' : 's'}: ${fuParts(tally)}. (/stats for totals)`, disable_notification: true }); } catch (e) {}
   }
   return { sent, copied, tally };
+}
+async function ask0Answer(env, q) {   // why someone never made the free video: tell you, and help with exactly that
+  const k = q.data.slice(5), chat = q.message.chat.id, u = await getJ(env, 'user:' + q.from.id), T = { song: '🎵 no song file', clips: '📁 no clips', how: '🤔 confusing', look: '👀 just looking' };
+  if (!T[k]) return;
+  if (u && !u.why0) { u.why0 = k; await putJ(env, 'user:' + u.id, u); try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `❓ ${esc(u.name || q.from.first_name || '')} <code>${u.id}</code> never made the free video: ${T[k]}`, parse_mode: 'HTML', disable_notification: true }); } catch (e) {} }
+  try { await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {}
+  const msg = { song: '🎵 You don\'t need an MP3! Screen-record the song for a few seconds, or save any video that has it, and send me that video. I use its sound.', clips: '📸 Any photos or videos from your phone work: selfies, a trip, your pet, gaming clips. Even one video is enough.', how: '👌 The easy way: send me ONE video with music. Tap "Use that video as my clip too", then "Make my free video now". That\'s it.', look: 'No problem! Your free video doesn\'t expire. Whenever you feel like it, just send me a song.' }[k];
+  return say(env, chat, msg, { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]] } });
+}
+async function happyPost(env, q) {   // announce the happy hour in your channel(s)
+  const h = await happyNow(env), bn = await botName(env), chat = q.message.chat.id; if (!h) return say(env, chat, 'No happy hour is running.');
+  let n = 0; for (const c of [env.SHOWCASE_SFW, env.SHOWCASE_NSFW].filter(Boolean)) { const r = await TG(env, 'sendMessage', { chat_id: c, parse_mode: 'HTML', text: `🎉 <b>HAPPY HOUR!</b>\nFree ${HAPPY_SECS} s edits for the next <b>${minsLeft(h)} minutes</b>. Only <b>${h.left} spots</b>, one per person.\n\nSend your song and clips, and get an edit cut to the beat.`, reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free edit', url: `https://t.me/${bn}?start=s_happyhour` }]] } }); if (r && r.ok) n++; }
+  try { await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {}
+  return say(env, chat, n ? `📣 Announced in ${n} channel${n === 1 ? '' : 's'}.` : 'Could not post it: set SHOWCASE_SFW / SHOWCASE_NSFW and make the bot an admin there.');
+}
+// ---- your growth commands: /happyhour /source /sources /sample /addsong /songs
+async function growthCmd(env, m, chat, t) {
+  const [cmd, ...a] = t.split(/\s+/), R = m.reply_to_message;
+  if (cmd === '/happyhour') {
+    if (/^(off|stop|0)$/i.test(a[0] || '')) { await env.ORDERS.delete('happy'); await say(env, chat, '🎉 Happy hour ended.'); return true; }
+    const cur = await happyNow(env); if (!a.length && cur) { await say(env, chat, `🎉 Happy hour is on: ${minsLeft(cur)} min and ${cur.left} spots left. /happyhour off ends it.`, { reply_markup: { inline_keyboard: [[{ text: '📣 Announce in my channels', callback_data: 'hhpost' }]] } }); return true; }
+    const min = Math.max(5, Math.min(720, Number(a[0]) || 60)), left = Math.max(1, Math.min(200, Number(a[1]) || 20)), h = { id: newId(), at: Date.now(), until: Date.now() + min * 60000, left, spots: left };
+    await putJ(env, 'happy', h, 7 * 86400);
+    await say(env, chat, `🎉 <b>Happy hour is on!</b> ${min} minutes, ${left} spots: one free ${HAPPY_SECS} s video per person, with the full watermark.${(await stationOn(env)) ? '' : '\n⚠️ Your Station is off: start it, or people will wait.'}\n/happyhour off ends it early.`, { reply_markup: { inline_keyboard: [[{ text: '📣 Announce in my channels', callback_data: 'hhpost' }]] } }); return true;
+  }
+  if (cmd === '/source') {
+    const n = (a[0] || '').toLowerCase().replace(/[^\w-]/g, '').slice(0, 40), bn = await botName(env);
+    await say(env, chat, n ? `🔗 Your link for <b>${esc(n)}</b>:\nhttps://t.me/${bn}?start=s_${n}\n\nUse it only there. /sources shows how many people it brings and how many of them make a video or pay.` : 'Use /source NAME, e.g. /source reddit or /source x. You get a link to use only in that place.'); return true;
+  }
+  if (cmd === '/sources') {
+    const G = {}; for (const u of (await allUsers(env)).filter(u => !isOwner(env, u.id))) { const k = u.src || (u.invitedBy ? 'invite' : 'before tracking'), g = G[k] = G[k] || { n: 0, v: 0, p: 0 }; g.n++; if (u.trialUsed || (u.st && u.st.vids)) g.v++; if (everPaid(u)) g.p++; }
+    await say(env, chat, '🧭 <b>Where people come from</b>\nsource: started · made a video · paid\n\n' + (Object.keys(G).sort((x, y) => G[y].n - G[x].n).map(k => `<b>${esc(k)}</b>: ${G[k].n} · ${G[k].v} (${Math.round(G[k].v * 100 / G[k].n)}%) · ${G[k].p}`).join('\n') || 'Nobody yet.') + '\n\n/source NAME makes a new link.'); return true;
+  }
+  const vid = x => x && (x.video || x.animation), aud = x => x && (x.audio || (x.document && /^audio\//.test(x.document.mime_type || '') ? x.document : null));
+  if (cmd === '/sample' || cmd === 'sample') {
+    if (/^off$/i.test(a[0] || '')) { await env.ORDERS.delete('sample'); await say(env, chat, 'Sample video removed. New people see the picture again.'); return true; }
+    const v = vid(m) || vid(R); if (!v) { await say(env, chat, 'Reply /sample to a video (or send one with the caption "sample"). New people see it the moment they press Start. Use one that is OK for someone who hasn\'t confirmed they are 18.'); return true; }
+    await putJ(env, 'sample', { file_id: v.file_id }); await say(env, chat, '✅ That video is now the first thing new people see. /sample off removes it.'); return true;
+  }
+  if (cmd === '/addsong' || cmd === 'addsong') {
+    const f = aud(m) || aud(R); if (!f) { await say(env, chat, 'Reply /addsong to an audio file (or send one with the caption "addsong"). Customers without a song can pick it. Only add music you made or have the rights to (royalty-free).'); return true; }
+    const L = (await getJ(env, 'songs')) || [], name = (a.join(' ') || [f.performer, f.title].filter(Boolean).join(' - ') || (f.file_name || 'Song').replace(/\.[^.]+$/, '')).slice(0, 50);
+    L.push({ file_id: f.file_id, name, dur: f.duration || 0 }); await putJ(env, 'songs', L.slice(-20)); await say(env, chat, `🎶 Added: <b>${esc(name)}</b> (${Math.min(20, L.length)} in the list). /songs shows them.`); return true;
+  }
+  if (cmd === '/songs' || cmd === '/delsong') {
+    const L = (await getJ(env, 'songs')) || []; if (cmd === '/delsong') { const k = Number(a[0]) - 1; if (L[k]) { L.splice(k, 1); await putJ(env, 'songs', L); } }
+    await say(env, chat, L.length ? '🎶 <b>Songs customers can pick</b>\n' + L.map((x, k) => `${k + 1}. ${esc(x.name)}`).join('\n') + '\n\n/delsong NUMBER removes one.' : 'No songs yet. Reply /addsong to an audio file you have the rights to.'); return true;
+  }
+  return false;
 }
 const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
@@ -551,7 +757,7 @@ const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
 const needsMark = (env, o) => !!o && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
-const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
+const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
 const queueSort = (a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
@@ -661,12 +867,18 @@ async function idxAdd(env, id) { const ids = (await getJ(env, 'idx')) || []; if 
 async function idxDel(env, id) { const ids = (await getJ(env, 'idx')) || []; if (ids.includes(id)) await putJ(env, 'idx', ids.filter(x => x !== id)); }
 
 async function placeOrder(env, o) {
-  o.created = Date.now(); delete o.step;
+  o.created = Date.now(); delete o.step; delete o.at; if (!o.seed) o.seed = 1 + Math.floor(Math.random() * 999983);   // kept, so a copy without the watermark comes out the same
+  if (o.happyUse) {   // take a happy-hour spot
+    const h = await happyNow(env), u = await getJ(env, 'user:' + o.user.id);
+    if (!h || h.id !== o.happyUse || !u || u.happyUsed === h.id) { delete o.happyUse; delete o.free; await say(env, o.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, o); }
+    h.left--; await putJ(env, 'happy', h, 7 * 86400); u.happyUsed = h.id; await putJ(env, 'user:' + u.id, u);
+  }
+  await fnStep(env, o.user && o.user.id, 'placed');
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
   if (reviewMedia(env)) {
     o.status = 'review'; await saveOrder(env, o);
-    await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! RhythmGen is reviewing your media; then it goes into the queue. /status shows where it is.`);
+    await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! RhythmGen is reviewing your media; then it goes into the queue. /status shows where it is.`, (kb => kb ? { reply_markup: kb } : undefined)(await shareKb(env, o)));
     return sendForReview(env, o, o.clips.map((c, i) => i));
   }
   return queueOrder(env, o);
@@ -785,10 +997,12 @@ async function askHd(env, o) {
   return sayO(env, o, `📉 <b>#${o.id}</b>: ${o.seconds || ''} s had to be squeezed to ${(o.hdMbps || 0).toFixed(1)} Mbps to fit Telegram, so it looks softer. The Station also made a <b>full-quality copy</b> (${Math.round(o.hdMb)} MB).\n\nUpload it and send the customer an HD download link? The link shows nothing about you and is deleted after 7 days.`, { reply_markup: { inline_keyboard: [[{ text: '⬆️ Send HD link', callback_data: 'hd:y:' + o.id }, { text: '✖️ No', callback_data: 'hd:n:' + o.id }]] } });
 }
 const SHARE_TXT = { en: 'Get a music video cut to the beat of your song 🎬', es: 'Consigue un video musical cortado al ritmo de tu canción 🎬', ru: 'Музыкальное видео в ритм твоей песни 🎬', pt: 'Ganhe um videoclipe cortado no ritmo da sua música 🎬' };
+const SHARE_FREE = { en: 'Send this bot a song and your clips and it makes an edit cut to the beat 🎬 Your first one is free', es: 'Mándale a este bot una canción y tus clips y te hace un edit al ritmo 🎬 El primero es gratis', ru: 'Отправь этому боту песню и свои клипы, и он сделает эдит в ритм 🎬 Первый бесплатно', pt: 'Manda uma música e seus clipes pra esse bot e ele faz um edit no ritmo 🎬 O primeiro é grátis' };
+const shareTxt = (env, l) => (trialOn(env) ? SHARE_FREE[l] || SHARE_FREE.en : SHARE_TXT[l] || SHARE_TXT.en);
 async function shareKb(env, o) {   // "📤 Send to a friend": Telegram's share screen with the customer's own invite link
   if (!(creditsOn(env) && crInvite(env) && o.user && o.user.id && !isOwner(env, o.user.id))) return null;
   const bn = await botName(env); if (!bn) return null;
-  const link = `https://t.me/${bn}?start=r${o.user.id}`, txt = SHARE_TXT[await langOf(env, o.user.id)] || SHARE_TXT.en;
+  const link = `https://t.me/${bn}?start=r${o.user.id}`, txt = shareTxt(env, await langOf(env, o.user.id));
   return { inline_keyboard: [[{ text: '📤 Send to a friend', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(txt)}` }]] };
 }
 async function readyCap(env, o) {   // the delivery caption; with credits on, the customer's invite link rides along when they forward the video
@@ -818,11 +1032,13 @@ async function onDelivered(env, o) {
     }
   }
   await askShare(env, o);
-  return offerDeal(env, o);
+  return offerNext(env, o);
 }
 async function onStart(env, from, payload) {   // registers the user; a first start through someone's link gives them credits
   const u = await userRec(env, from);
+  if (/^y./.test(payload || '')) { const n = unb64u(payload.slice(1)); if (n && (await allPresets(env)).includes(n)) u.wantStyle = n; }
   if (u.isNew) {
+    u.src = srcOf(payload || '');
     const ref = /^r\d+$/.test(payload || '') ? payload.slice(1) : '';
     if (ref && ref !== String(from.id) && creditsOn(env) && crInvite(env) && !(await env.ORDERS.get('block:' + ref))) {
       const r = await getJ(env, 'user:' + ref);
@@ -930,8 +1146,8 @@ async function showStats(env, chat, extra) {
   const users = (await allUsers(env)).filter(u => !isOwner(env, u.id)), orders = await listOrders(env), now = Date.now(), D = 86400000;
   const since = ms => users.filter(u => u.joined && now - u.joined < ms).length;
   const vids = u => Math.max((u.st && u.st.vids) || 0, orderStats(orders, u.id).n), stars = u => Math.max((u.st && u.st.stars) || 0, orderStats(orders, u.id).stars);
-  const made = users.filter(u => vids(u) > 0 || u.trialUsed).length, paid = users.filter(u => stars(u) > 0).length;
-  const totalVids = users.reduce((a, u) => a + vids(u), 0), totalStars = users.reduce((a, u) => a + stars(u), 0), invited = users.filter(u => u.invitedBy).length;
+  const made = users.filter(u => vids(u) > 0 || u.trialUsed).length, paid = users.filter(u => stars(u) > 0 || everPaid(u)).length;
+  const totalVids = users.reduce((a, u) => a + vids(u), 0), totalStars = users.reduce((a, u) => a + stars(u), 0) + orders.filter(o => o.paid > 0 && o.status !== 'done' && o.status !== 'cancelled' && !(o.user && isOwner(env, o.user.id))).reduce((a, o) => a + o.paid, 0), invited = users.filter(u => u.invitedBy).length;
   const pct = n => users.length ? ` (${Math.round(n * 100 / users.length)}%)` : '';
   const L = [
     `📈 <b>RhythmGen in numbers</b>${env.ORDERS.getMany ? '' : ' (first 40 only on KV storage)'}`, '',
@@ -940,6 +1156,8 @@ async function showStats(env, chat, extra) {
     `🎬 Got at least one video: <b>${made}</b>${pct(made)}`,
     `⭐ Paid at least once: <b>${paid}</b>${pct(paid)}`,
     `🤝 Came through an invite link: <b>${invited}</b>${pct(invited)}`, '',
+    ...(() => { const T = users.filter(u => u.fn), c = k => T.filter(u => u.fn[k]).length, o = c('open'), pc = k => o ? ` (${Math.round(c(k) * 100 / o)}%)` : ''; return [`🪜 <b>Ordering, step by step</b> (since this was added)`, `   opened an order ${o} → sent a song ${c('song')}${pc('song')} → sent files ${c('clips')}${pc('clips')} → ordered ${c('placed')}${pc('placed')}`, `❓ Never made the free video because: 🎵 ${users.filter(u => u.why0 === 'song').length} no song · 📁 ${users.filter(u => u.why0 === 'clips').length} no clips · 🤔 ${users.filter(u => u.why0 === 'how').length} confusing · 👀 ${users.filter(u => u.why0 === 'look').length} just looking`, `🔕 Blocked the bot or muted reminders: ${users.filter(u => u.gone || u.hush).length}`, '']; })(),
+    `💎 Bought "no watermark": ${orders.filter(o => o.unlockOf).length} · 🛒 ${users.filter(u => u.cart).length} unfinished-order reminders`,
     `📬 Follow-ups sent: 🎁 ${users.filter(u => u.nudged).length} free-video reminders · 🔥 ${users.filter(u => u.dealSent).length} first-order deals · ⏳ ${users.filter(u => u.deal && u.deal.reminded).length} deal-ending reminders · 📝 ${users.filter(u => u.surveyed).length} surveys`,
     `🔥 Deals used: ${users.filter(u => u.dealSent && everPaid(u)).length} of ${users.filter(u => u.dealSent).length} bought after getting the deal`,
     `📝 Survey: ${['price', 'stars', 'quality', 'later'].map(k => ({ price: '💰', stars: '⭐', quality: '👎', later: '⏳' })[k] + ' ' + users.filter(u => u.why === k).length).join(' · ')} (💰 too expensive · ⭐ how to pay · 👎 video · ⏳ later)`, '',
@@ -1040,6 +1258,7 @@ async function testInviteVideo(env, chat, extra, fid) {
   await env.ORDERS.delete('user:' + fid);
   return say(env, chat, '👆 If the "+credits for inviting them" message arrived, rewards work too. ✅ The pretend user and the test credits were removed.\n\nIf both work here but real friends give nothing, they probably opened the bot before (only a first-ever start counts) or didn\'t start it through your link.', extra);
 }
+async function sayAdmin(env, chat) { const i = ADMIN.indexOf('<b>Rendering</b>'); await say(env, chat, ADMIN.slice(0, i).trim()); return say(env, chat, ADMIN.slice(i)); }   // two messages: Telegram allows 4096 characters each
 const ADMIN = `<b>Your commands</b> (only you can use these)
 
 <b>Orders</b>
@@ -1056,6 +1275,10 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /give USER_ID N: give credits (a negative N takes them away)
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/happyhour [MINUTES] [SPOTS]: free 15 s videos for a while, one per person, full watermark (default 60 min, 20 spots) · /happyhour off
+/sample: reply to a video and new people see it when they press Start · /sample off
+/addsong: reply to an audio you have the rights to; customers without a song can pick it · /songs · /delsong N
+/source NAME: a link to use in one place (reddit, x, a creator…) · /sources: which places bring people who order and pay
 /followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
@@ -1188,7 +1411,8 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
   const o = id === 'mine' || pc ? null : await getJ(env, 'order:' + id), bn = await botName(env);
   const by = !o ? '' : o.share === 'name' ? (o.user && o.user.username ? '@' + o.user.username : esc((o.user && o.user.first_name) || 'a fan')) : 'an anonymous fan';
   const caption = `🎬 ${pc && pc.caption ? esc(pc.caption) : by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
-  const mk = { inline_keyboard: [[{ text: '🎬 Make yours', url: `https://t.me/${bn}?start=sc` }]] }, cc = await channelCopy(env, q.message);   // no watermark on it? the channel gets the watermarked copy
+  const styled = o && o.preset && !o.custom ? styleLink(o.preset) : 'sc';
+  const mk = { inline_keyboard: [[{ text: styled === 'sc' ? '🎬 Make yours' : '🎬 Make one like this', url: `https://t.me/${bn}?start=${styled}` }]] }, cc = await channelCopy(env, q.message);   // no watermark on it? the channel gets the watermarked copy
   const r = cc ? await TG(env, cc.kind === 'document' ? 'sendDocument' : 'sendVideo', { chat_id: target, [cc.kind === 'document' ? 'document' : 'video']: cc.file_id, caption, parse_mode: 'HTML', supports_streaming: true, reply_markup: mk })
     : await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: mk });
   if (!r.ok) return TG(env, 'sendMessage', { chat_id: chat, message_thread_id: q.message.message_thread_id, text: 'Could not post it: ' + (r.description || '') + ' (is the bot an admin of that channel, allowed to post?)' });
@@ -1296,6 +1520,10 @@ async function onUpdate(env, u) {
       const ok = !blocked && o && o.status === 'quote' && o.quote === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
       return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This price is no longer valid. Ask for a new one by writing in this chat.' });
     }
+    if (pq.invoice_payload.startsWith('u:')) {
+      const o = await getJ(env, 'order:' + pq.invoice_payload.slice(2)), ok = !blocked && canUnlock(env, o) && unlockPrice(env, o) === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
+      return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This order expired. Send /order to start again.' });
+    }
     const d = await getJ(env, 'draft:' + pq.from.id);
     return TG(env, 'answerPreCheckoutQuery', !blocked && d && d.id === pq.invoice_payload && pq.total_amount === totalFor(env, d) ? { pre_checkout_query_id: u.pre_checkout_query.id, ok: true } : { pre_checkout_query_id: u.pre_checkout_query.id, ok: false, error_message: 'This order expired. Send /order to start again.' });
   }
@@ -1371,12 +1599,36 @@ async function onUpdate(env, u) {
     if (q.data === 'agree:o' || q.data === 'agree:c') {
       const u = await userRec(env, q.from); u.agreed = Date.now(); await saveUser(env, u);
       try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Agreed', callback_data: 'noop' }]] } }); } catch (e) {}
+      { const hd = await getJ(env, 'draft:' + q.message.chat.id);
+        if (hd && hd.held) { delete hd.held; hd.at = Date.now(); await putJ(env, 'draft:' + hd.chat, hd, 86400);
+          if (hd.song) return askClips(env, hd); if ((hd.clips || []).length) return askSong(env, hd); } }
       return startOrder(env, q.message.chat.id, q.from, q.data === 'agree:c');
     }
+    if (q.data.startsWith('unl:')) return askUnlock(env, q.message.chat.id, q.from, q.data.slice(4));
+    if (q.data.startsWith('rem:')) return remix(env, q.message.chat.id, q.from, q.data.slice(4));
+    if (q.data === 'hush') { const u = await getJ(env, 'user:' + q.from.id); if (u) { u.hush = Date.now(); await putJ(env, 'user:' + u.id, u); } return say(env, q.message.chat.id, '🔕 OK, no more reminders. /order whenever you want a video.'); }
+    if (q.data === 'hhpost' && isOwner(env, q.from.id)) return happyPost(env, q);
+    if (q.data.startsWith('ask0:')) return ask0Answer(env, q);
     if (q.data === 'daily' && creditsOn(env)) return claimDaily(env, q.message.chat.id, q.from);
     if (q.data === 'invite' && creditsOn(env)) return showInvite(env, q.message.chat.id, q.from);
     const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
-    if (q.data === 'done') return askPreset(env, cd);
+    if (cd.held) return say(env, cd.chat, 'Please accept the rules first (the button above).');
+    if (q.data === 'done') return cd.step === 'song' && !cd.song ? askSong(env, cd) : afterClips(env, cd);
+    if (q.data === 'clipsong' && cd.song && cd.song.video) {   // one video is enough: its sound is the song, its picture is the clip
+      cd.clips = cd.clips || []; if (!cd.clips.some(c => c.file_id === cd.song.file_id)) cd.clips.push({ file_id: cd.song.file_id, uid: cd.song.uid, kind: 'video', name: cd.song.name || 'clip.mp4' });
+      return afterClips(env, cd);
+    }
+    if (q.data === 'soundclip' && !cd.song) { const c = (cd.clips || []).find(x => x.kind === 'video' && x.as !== 'animation'); if (!c) return; cd.song = { file_id: c.file_id, uid: c.uid, name: c.name || 'video.mp4', video: true, dur: 0 }; return askClips(env, cd); }
+    if (q.data === 'shelf' && !cd.song) { const L = (await getJ(env, 'songs')) || []; if (!L.length) return; return say(env, cd.chat, '🎶 Pick a song for your video:', { reply_markup: { inline_keyboard: L.slice(0, 20).map((x, i) => [{ text: '🎵 ' + x.name, callback_data: 'sg:' + i }]) } }); }
+    if (q.data.startsWith('sg:') && !cd.song) { const x = ((await getJ(env, 'songs')) || [])[Number(q.data.slice(3))]; if (!x) return; cd.song = { file_id: x.file_id, name: x.name, video: false, dur: x.dur || 0, shelf: true }; return askClips(env, cd); }
+    if (q.data === 'quick:more' && cd.step === 'quick') return askPreset(env, cd);
+    if (q.data === 'quick:go' && cd.step === 'quick') {
+      const u = await getJ(env, 'user:' + q.from.id), pk = await quickPick(env, u), dur = Math.floor(cd.song.dur || 0);
+      cd.preset = pk.preset; cd.shape = pk.shape; cd.look = ''; cd.quick = true; cd.free = true;
+      if (cd.trial && !(u && u.trialUsed)) { cd.trialUse = true; cd.seconds = dur ? Math.min(trialFor(env, u), dur) : trialFor(env, u); return checkout(env, cd); }
+      const h = await happyFor(env, u); if (!h) { delete cd.free; await say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, cd); }
+      cd.happyUse = h.id; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd);
+    }
     if (q.data.startsWith('p:')) { const L = await allPresets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
     if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLook(env, cd); }
     if (q.data.startsWith('lk:') && cd.step === 'look') { const k = q.data.slice(3); cd.look = LOOKS[k] ? k : ''; return askAdv(env, cd); }
@@ -1391,6 +1643,7 @@ async function onUpdate(env, u) {
       const u = await getJ(env, 'user:' + q.from.id); if (!cd.trial || (u && u.trialUsed)) return say(env, cd.chat, 'Your free trial was already used. Pick a length below.');
       const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialFor(env, u), dur) : trialFor(env, u); cd.free = true; cd.trialUse = true; return checkout(env, cd);
     }
+    if (q.data === 'l:happy' && cd.step === 'length') { const h = await happyFor(env, await getJ(env, 'user:' + q.from.id)); if (!h) return say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); const dur = Math.floor(cd.song.dur || 0); cd.happyUse = h.id; cd.free = true; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd); }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
     if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
     if (q.data.startsWith('k:') && cd.step === 'speed') { cd.priority = q.data === 'k:1'; return checkout(env, cd); }
@@ -1489,6 +1742,16 @@ async function onUpdate(env, u) {
       await say(env, chat, `✅ Paid, thank you! Your custom edit #${o.id} is being made by hand. It will arrive here.`);
       return sayO(env, o, `✅ #${o.id} paid ${o.paid}⭐. Make it in RhythmForge (✈ Orders → Open in editor), then Deliver. Or send the video in this topic and write /done.`); }
   }
+  if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('u:')) {   // the free video again, without the watermark
+    const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
+    if (o) {
+      const c = { id: newId(), chat: o.chat, user: o.user, song: o.song, clips: o.clips.filter(x => !x.declined), preset: o.preset, shape: o.shape, look: o.look || '', seconds: o.seconds, created: Date.now(), unlockOf: o.id, paid: m.successful_payment.total_amount, charge: m.successful_payment.telegram_payment_charge_id };
+      for (const k of ['adv', 'seed', 'sections', 'cuts']) if (o[k]) c[k] = o[k];
+      o.unlocked = c.id; await saveOrder(env, o);
+      await say(env, chat, '💎 Paid, thank you! Your video is being made again without the watermark.');
+      return queueOrder(env, c);   // its photos/videos were already approved the first time
+    }
+  }
   if (m.successful_payment) {
     const d = await getJ(env, 'draft:' + chat);
     if (d && d.id === m.successful_payment.invoice_payload) { d.paid = m.successful_payment.total_amount; d.charge = m.successful_payment.telegram_payment_charge_id; await env.ORDERS.delete('draft:' + chat); return placeOrder(env, d); }
@@ -1501,17 +1764,23 @@ async function onUpdate(env, u) {
     const freeNow = trialOn(env) && !su.trialUsed && !isOwner(env, from.id);
     await syncDesc(env);
     if (freeNow) {
-      const cap = `🎁 <b>NEW HERE? YOUR FIRST VIDEO IS FREE!</b>\n\n${su.invitedBy && trialFor(env, su) > trialSecs(env) ? `${trialFor(env, su)} seconds (+${trialFor(env, su) - trialSecs(env)} s from your friend's link 🎁), up to ${trialClips(env)} photos or videos, no payment.` : `${trialSecs(env)} seconds, up to ${trialClips(env)} photos or videos, no payment.`}\n\n👇 Tap the button to start`;
-      const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]] } };
-      const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env, await langOf(env, from.id)), caption: cap, parse_mode: 'HTML' }, kb));
+      const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${trialClips(env)} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is away: you can order now and your video is made as soon as it is back.'}`;
+      const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]].concat(scButtons(env)).concat([[{ text: '🌐 Language', callback_data: 'langs' }]]) } };
+      const sm = await getJ(env, 'sample');   // /sample: an example video, so they see what they get
+      let r = sm ? await TG(env, 'sendVideo', Object.assign({ chat_id: chat, video: sm.file_id, caption: cap, parse_mode: 'HTML', supports_streaming: true }, kb)) : null;
+      if (!r || !r.ok) r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env, await langOf(env, from.id)), caption: cap, parse_mode: 'HTML' }, kb));
       if (!r || !r.ok) await say(env, chat, cap, kb);
+      return;
     }
+    const hh = await happyFor(env, su);
+    if (hh && !isOwner(env, from.id)) await say(env, chat, `🎉 <b>HAPPY HOUR!</b> Free ${HAPPY_SECS} s videos for the next ${minsLeft(hh)} min. Spots left: <b>${hh.left}</b>. One per person.`, { reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free video', callback_data: 'order' }]] } });
     return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
+  if (isOwner(env, from.id)) { const g = t || (m.caption || '').trim(); if (/^\/(happyhour|sources?|sample|addsong|songs|delsong)\b/.test(g) || ((m.video || m.animation || m.audio || m.document) && /^(sample|addsong)\b/i.test(g))) { if (await growthCmd(env, m, chat, g.replace(/^(sample|addsong)/i, x => x.toLowerCase()))) return; } }
   if (t === '/language' || t === '/idioma' || t === '/lang') return say(env, chat, '🌐 Choose your language:', { reply_markup: langKb() });
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
-  if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await say(env, chat, ADMIN); return; }
-  if (t === '/admin' && isOwner(env, from.id)) return say(env, chat, ADMIN);
+  if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await sayAdmin(env, chat); return; }
+  if (t === '/admin' && isOwner(env, from.id)) return sayAdmin(env, chat);
   if (t === '/order') return startOrder(env, chat, from);
   if (creditsOn(env) && (t === '/daily' || t === '/credits' || t === '/invite')) return t === '/daily' ? claimDaily(env, chat, from) : t === '/invite' ? showInvite(env, chat, from) : showCredits(env, chat, from);
   if (t === '/testinvite' && isOwner(env, from.id)) return testInvite(env, chat);
@@ -1570,9 +1839,7 @@ async function onUpdate(env, u) {
   if (t === '/followups' && isOwner(env, from.id)) {   // run a round of follow-ups now and say what happened
     const r = await followups(env, true);
     if (r.off) return say(env, chat, 'Follow-ups are switched off (FOLLOWUPS=0).');
-    const L = { nudge: '🎁 free-video reminder', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', survey: '📝 survey' };
-    const parts = Object.keys(r.tally).filter(k => r.tally[k]).map(k => `${r.tally[k]} ${L[k]}${r.tally[k] === 1 ? '' : 's'}`);
-    return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${parts.join(', ')}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.sent >= 8 ? '\nMore are waiting: they go out 8 at a time, every 10 minutes (or send /followups again).' : '') + '\n/stats shows the totals.');
+    return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${fuParts(r.tally)}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.sent >= 7 ? '\nMore are waiting: they go out 7 at a time, every 10 minutes (or send /followups again).' : '') + '\n/stats shows the totals.');
   }
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
@@ -1616,6 +1883,12 @@ async function onUpdate(env, u) {
       if (t === '/mine') return mineStatus(env, { chat_id: chat });
       if (t === '/done') return mineDone(env, { chat_id: chat });
       if (t === '/redo') return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: { chat: m.chat, message_id: m.message_id } } }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+    if (!isOwner(env, from.id) && !t.startsWith('/')) {
+      const cf = clipFrom(m), au = m.audio || (m.document && /^audio\//.test(m.document.mime_type || ''));
+      const openOne = cf && !au ? (await listOrders(env)).some(x => String(x.chat) === String(chat) && x.status !== 'done' && x.status !== 'cancelled') : false;   // about an order being made: that's a message for you, below
+      if (au || (cf && !openOne)) { await autoStart(env, m, from, chat); return onUpdate(env, { message: m }); }
+    }
+    if (!isOwner(env, from.id) && !env._hub && t && !t.startsWith('/')) return say(env, chat, 'Send me a song and your photos or videos, and I make the edit. Or tap the button 👇', { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]] } });
     if (!env._hub || t.startsWith('/')) return;
     const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
     if (!o) return say(env, chat, 'Send /order to make a video, or /help for everything I can do.');
@@ -1661,15 +1934,23 @@ async function onUpdate(env, u) {
     return sendForReview(env, d, d.clips.map((c, i) => i));
   }
   if (d.step === 'song') {
+    const early = clipFrom(m), isPic = early && (early.c.kind === 'photo' || early.c.as === 'animation'), album = early && !!m.media_group_id;
+    if (isPic || album) {   // photos (or an album) before the song: keep them, then ask for the song once
+      if (early.f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ One file is over 20 MB and was skipped (bots can only download up to 20 MB). Send it as a regular video so Telegram compresses it.');
+      d.clips = d.clips || []; if (d.clips.length >= limitFor(env, d) || d.clips.some(c => c.uid && c.uid === early.c.uid)) return;
+      d.clips.push(early.c); d.at = Date.now(); await putJ(env, 'draft:' + chat, d, 86400); await react(env, chat, m.message_id);
+      return d.held || d.clips.length > 1 ? undefined : askSong(env, d);
+    }
     const f = m.audio || m.voice || m.video || m.video_note || (m.document && /audio|video|octet/.test(m.document.mime_type || '') ? m.document : null);
-    if (!f) return say(env, chat, 'Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
+    if (!f) return d.held ? undefined : say(env, chat, 'I need the song first: send an MP3 or a video with the music in it. Can\'t find a file? Screen-record the song for a few seconds and send me that video.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
-    d.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
-    d.step = 'clips'; d.clips = []; await putJ(env, 'draft:' + chat, d, 86400);
-    return say(env, chat, `✅ Got the song 🎵\n\n<b>Step 2:</b> send up to <b>${limitFor(env, d)}</b> photos or videos (you can select several at once).\nEach one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    d.song = { file_id: f.file_id, uid: f.file_unique_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
+    if (d.held) { d.step = 'clips'; d.at = Date.now(); await putJ(env, 'draft:' + chat, d, 86400); await react(env, chat, m.message_id); return; }
+    return askClips(env, d);
   }
-  if (d.step === 'clips') {
-    if (t === '/done') return askPreset(env, d);
+  if (d.step === 'clips' || d.step === 'quick') {
+    if (d.step === 'quick') d.step = 'clips';   // one more file after the summary: back to collecting
+    if (t === '/done') return d.held ? undefined : afterClips(env, d);
     let f = null, kind = '';
     if (m.photo && m.photo.length) { f = m.photo[m.photo.length - 1]; kind = 'photo'; }
     else if (m.video) { f = m.video; kind = 'video'; }
@@ -1680,8 +1961,9 @@ async function onUpdate(env, u) {
     if (d.clips.length >= limitFor(env, d)) return;
     if (d.clips.some(c => (f.file_unique_id && c.uid === f.file_unique_id) || c.file_id === f.file_id)) { await react(env, chat, m.message_id); return; }   // the same file again: keep one
     d.clips.push({ file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4') }); if (m.document) d.clips[d.clips.length - 1].as = 'document'; else if (m.animation) d.clips[d.clips.length - 1].as = 'animation';
-    await putJ(env, 'draft:' + chat, d, 86400);
-    if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return askPreset(env, d); }
+    d.at = Date.now(); await putJ(env, 'draft:' + chat, d, 86400);
+    if (d.held) { await react(env, chat, m.message_id); return; }
+    if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return afterClips(env, d); }
     const liked = await react(env, chat, m.message_id);
     if (!liked && d.clips.length > 1 && d.clips.length % 5 === 0) return say(env, chat, `✅ ${d.clips.length} saved so far. Send more, or tap Done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     if (d.clips.length === 1) return say(env, chat, `Saving your files… each one gets a 👍.\nSend more if you like (${limitFor(env, d)} max). When <b>every</b> file has a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
@@ -1728,6 +2010,7 @@ async function askLength(env, d) {
     for (let i = 0; i < frow.length; i += 2) fRows.push(frow.slice(i, i + 2));
     rows.unshift(...fRows);
     if (d.trial) { const tu = await getJ(env, 'user:' + d.user.id), ts = dur ? Math.min(trialFor(env, tu), dur) : trialFor(env, tu); rows.unshift([{ text: `🎁 ${ts} s · free trial`, callback_data: 'l:trial' }]); }
+    const hh = d.trial ? null : await happyFor(env, u); if (hh) rows.unshift([{ text: `🎉 ${dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS} s · happy hour, free`, callback_data: 'l:happy' }]);
     const nx = freeLens(env).find(x => x > c);
     note += fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
@@ -1778,13 +2061,22 @@ By continuing you confirm that:
 • Nothing you send is illegal or shows someone without their consent
 
 RhythmGen can decline any order. Breaking these rules gets you blocked.`;
+async function askClips(env, d) {   // the song is in: ask for the photos/videos, or go on if they're already here
+  d.step = 'clips'; d.clips = d.clips || []; d.at = Date.now(); await putJ(env, 'draft:' + d.chat, d, 86400); await fnStep(env, d.user && d.user.id, 'song');
+  const kb = [[{ text: '✅ Done', callback_data: 'done' }]];
+  if (d.song.video && !d.clips.some(c => c.file_id === d.song.file_id)) kb.unshift([{ text: '🎬 Use that video as my clip too', callback_data: 'clipsong' }]);
+  if (d.clips.length) return say(env, d.chat, `✅ Got the song 🎵 Files saved so far: <b>${d.clips.length}</b>. Send more, or tap <b>Done</b>.`, { reply_markup: { inline_keyboard: kb } });
+  return say(env, d.chat, `✅ Got the song 🎵\n\n📸 <b>Now send your photos or videos</b> (up to ${limitFor(env, d)}, several at once is fine). Even one video is enough.\nEach one gets a 👍 when it's saved. Then tap <b>Done</b>.`, { reply_markup: { inline_keyboard: d.song.video ? kb : kb } });
+}
 async function startOrder(env, chat, from, custom) {
   if (custom && !customOn(env)) return;
   const u = await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const tester = !custom && !!u.tester, trial = !custom && !tester && trialOn(env) && !u.trialUsed;
-  await putJ(env, 'draft:' + chat, { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', created: Date.now(), custom: !!custom, trial, tester }, 86400);
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : '') + '<b>Step 1:</b> 🎵 send me the song as an audio file (MP3 is best, max 20 MB). Photos and videos come next. /cancel to stop.\n\n💡 <b>Don\'t have the file?</b>\n• Forward the song from any Telegram chat or channel where you have it\n• Or send a video with the sound you want: I use its audio\n• Or tap 📎 → File to pick it from your phone');
+const hh = custom || trial || tester ? null : await happyFor(env, u);
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: !!custom, trial, tester };
+  await putJ(env, 'draft:' + chat, d, 86400); await fnStep(env, from.id, 'open');
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : hh ? `🎉 <b>Happy hour:</b> this one can be free (${HAPPY_SECS} s).\n\n` : '') + '🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
 }
 
 // the video's real size and length (sent by the Station): without them Telegram guesses the shape and shows it squashed or stretched
@@ -1850,6 +2142,7 @@ function d1Store(db) {
       }
       return out;
     },
+    async fresh(k) { if (!pending.has(k)) cache.delete(k); return S.get(k); },
     async put(k, v, o) { const ttl = o && o.expirationTtl; pending.set(k, { v: String(v), exp: ttl ? now() + ttl : null }); cache.set(k, String(v)); },
     async delete(k) { pending.set(k, null); cache.set(k, null); },
     async list(o) {
