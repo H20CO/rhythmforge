@@ -1204,10 +1204,24 @@ async function botName(env) {
 // R2 bucket only when you tap "Send HD link". The customer gets a link like https://pub-….r2.dev/hd/<random>.mp4 (nothing about you in it), deleted after 7 days.
 const hdOn = env => !!(env.HD && env.HD_URL);
 async function hdList(env, k, id, add) { const L = (await getJ(env, k)) || [], i = L.indexOf(id); if (add && i < 0) L.push(id); if (!add && i >= 0) L.splice(i, 1); else if (!add) return L; await putJ(env, k, L.slice(-30)); return L; }
-async function promoJob(env) {   // what the Station needs for the next before/after: the raw clips and the finished video
+// Bots can't download a file over 20 MB back from Telegram. So for a big finished video the Station also uploads it in pieces under 20 MB
+// (stored in Telegram, silently, the messages are deleted right away). Before/After downloads the pieces and joins them again: same file, no quality lost.
+async function partsStart(env, id, fileId, url) {
+  const n = Math.min(4, Number(url.searchParams.get('parts')) || 0); if (!n || !fileId) { await env.ORDERS.delete('rparts:' + id); return undefined; }
+  const t = Math.random().toString(36).slice(2, 12); await putJ(env, 'rparts:' + id, { t, n, f: fileId, ids: [], at: Date.now() }, 30 * 86400); return t;
+}
+async function promoJob(env, only) {   // what the Station needs for the next before/after: the raw clips and the finished video
   const L = (await getJ(env, 'promoq')) || [];
   for (const id of L) {
+    if (only && id !== only) continue;
     const src = id === 'mine' ? await getJ(env, 'mine:last') : await getJ(env, 'order:' + id);
+    if (src && src.result && src.result.file_id && (src.clips || []).length && !only) {
+      const rp = await getJ(env, 'rparts:' + id);
+      if (rp && rp.f === src.result.file_id) {
+        if (rp.ids.filter(Boolean).length === rp.n) src.result = Object.assign({}, src.result, { parts: rp.ids });
+        else if (Date.now() - rp.at < 6 * 60000) continue;   // its pieces are still uploading: next round
+      }
+    }
     if (src && src.result && src.result.file_id && (src.clips || []).length) return { id, clips: src.clips.filter(c => !c.declined).slice(0, 8).map(c => ({ file_id: c.file_id, kind: c.kind })), result: src.result };
     await hdList(env, 'promoq', id, false);
     const wh = await getJ(env, 'promo:where:' + id); if (wh) await TG(env, 'sendMessage', Object.assign({ text: `🎞 Can't make the before/after for ${id === 'mine' ? 'your edit' : '#' + id}: its clips or finished video are gone.` }, wh));
@@ -2533,7 +2547,7 @@ async function handle(req, env) {
       const owner = isOwner(env, user.id);
       if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
-      if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env) : null }); }
+      if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
       if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
@@ -2692,6 +2706,16 @@ async function handle(req, env) {
         try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: x.message_id }); } catch (e) {}
         await env.ORDERS.delete('bc:last:' + id); return json(req, { ok: true });
       }
+      if (path === '/api/resultpart' && req.method === 'POST') {
+        const id = url.searchParams.get('id') || '', i = Number(url.searchParams.get('i')), ok = x => x && x.t === url.searchParams.get('t') && i >= 0 && i < x.n;
+        if (!ok(await getJ(env, 'rparts:' + id))) return text(req, 'A newer video replaced this one.', 409);
+        const blob = await req.blob(); if (blob.size > 20 * 1000 * 1000) return text(req, 'Too big.', 413);
+        const r = await sendFile(env, env.OWNER_ID, blob, 'part' + (i + 1) + '.bin', '', undefined, undefined, { silent: true });
+        const d = r.ok && r.result && r.result.document; if (!d) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: r.result.message_id }); } catch (e) {}
+        const rp = await getJ(env, 'rparts:' + id); if (!ok(rp)) return text(req, 'A newer video replaced this one.', 409);
+        rp.ids[i] = d.file_id; await putJ(env, 'rparts:' + id, rp, 30 * 86400); return json(req, { ok: true });
+      }
       if (path === '/api/send' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || 'video.mp4').replace(/[^\w.\- ()]/g, '_').slice(0, 120), oid = url.searchParams.get('order');
         const blob = await req.blob();
@@ -2706,7 +2730,7 @@ async function handle(req, env) {
           const rr = r.result || {}, rf = rr.video || rr.document;
           if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
           await env.ORDERS.put('mine:hold', 'waiting', { expirationTtl: 300 });   // the Station keeps the files for a minute in case you tap Before/After
-          await env.ORDERS.delete('mine'); return json(req, { ok: true });
+          await env.ORDERS.delete('mine'); return json(req, { ok: true, rp: await partsStart(env, 'mine', b && rf && rf.file_id, url) });
         }
         let o = null;
         if (oid) { o = await getJ(env, 'order:' + oid); if (!o) return text(req, 'No such order.', 404); }
@@ -2719,7 +2743,7 @@ async function handle(req, env) {
           await noteSent(env, o.id, r1);
           const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
           o.result = { file_id: (vid || doc || {}).file_id, kind: vid ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o);
-          return json(req, { ok: true, review: true });
+          return json(req, { ok: true, review: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o), undefined, vmeta(url));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
@@ -2727,9 +2751,10 @@ async function handle(req, env) {
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
         const res2 = r.result || {}, f2 = res2.video || res2.document;
         if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }
+        const rpT = await partsStart(env, o.id, o.result && o.result.file_id, url);
         await onDelivered(env, o);
         if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] } }, await dest(env, o))); } catch (e) {} }
-        return json(req, { ok: true });
+        return json(req, { ok: true, rp: rpT });
       }
       return text(req, 'Unknown request.', 404);
     }

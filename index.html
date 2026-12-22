@@ -11406,6 +11406,17 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   // AFTER: the finished edit around its drop, full sound. Then an end card with the bot's name. Recorded live (keep this tab visible).
   // after your edit is sent: keep its files in memory for 1 minute. Tap 🎞 Before/After → made from these (no downloads, no 20 MB limit).
   // Tap anything else on that message, or wait a minute → they're let go.
+  // over 20 MB, bots can't download it back later: store it in pieces too, in the background, so Before/After works any time
+  var PART = 19 * 1000 * 1000;
+  function partCount(blob) { return blob.size > PART ? Math.ceil(blob.size / PART) : 0; }
+  async function storeParts(blob, id, t) {
+    for (var i = 0; i < partCount(blob); i++) {
+      for (var tr = 0; ; tr++) {
+        try { await api('/api/resultpart?id=' + encodeURIComponent(id) + '&t=' + t + '&i=' + i, { method: 'POST', body: blob.slice(i * PART, (i + 1) * PART, 'application/octet-stream') }); break; }
+        catch (e) { if (tr >= 2 || /newer video/i.test(e.message)) return; await sleep(4000 * (tr + 1)); }
+      }
+    }
+  }
   async function startHold(blob, clips) {
     var h = auto.hold = { blob: blob, clips: clips, until: Date.now() + 60000 };
     while (auto.hold === h && Date.now() < h.until) {
@@ -11434,8 +11445,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     if (!raws.length) throw new Error('could not download the clips');
     var resF;
     if (local) resF = new File([local.blob], 'result.mp4', { type: local.blob.type || 'video/mp4' });
+    else if (job.result.parts) {   // a big video, stored in pieces: join them again
+      var pcs = []; for (i = 0; i < job.result.parts.length; i++) { setMsg('🎞 Before/after: getting the video… ' + (i + 1) + ' / ' + job.result.parts.length); pcs.push(await fetchFile(job.result.parts[i], 'video', 90 + i)); }
+      resF = new File(pcs, 'result.mp4', { type: 'video/mp4' });
+    }
     else try { resF = await fetchFile(job.result.file_id, 'video', 99); }
-    catch (e) { if (/too big/i.test(e.message)) throw new Error('the finished video is over 20 MB, and bots can\'t download files that big back from Telegram. Before/After works for edits under 20 MB (shorter, or phone mode 720p).'); throw e; }
+    catch (e) { if (/too big/i.test(e.message)) throw new Error('this video is over 20 MB and the Station has no stored copy of it (it was made before the update, or the Station was closed before the copy finished). ' + (job.id === 'mine' ? 'Tap 🔁 Redo this edit, then Before/After on the new one.' : 'New videos work at any size.')); throw e; }
     function vid(file, muted) { return new Promise(function (res, rej) { var v = document.createElement('video'); v.muted = !!muted; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file); v.onloadeddata = function () { res(v); }; v.onerror = function () { rej(new Error('a video would not open')); }; }); }
     function img(file) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('a photo would not open')); }; im.src = URL.createObjectURL(file); }); }
     var items = []; for (i = 0; i < raws.length; i++) { try { items.push(raws[i].kind === 'photo' ? { im: await img(raws[i].file) } : { v: await vid(raws[i].file, true) }); } catch (e) {} }
@@ -11625,8 +11640,9 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     btns.forEach(function (b) { b.disabled = true; });
     note('Sending ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB) to Telegram…');
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
-    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (extraQ || ''), { method: 'POST', body: blob })
-      .then(function () {
+    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (orderId && partCount(blob) ? '&parts=' + partCount(blob) : '') + (extraQ || ''), { method: 'POST', body: blob })
+      .then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (sent) {
+        if (orderId && sent && sent.rp) storeParts(blob, orderId, sent.rp);
         var bcp = window.RF.lastBrandCopy;   // the watermarked copy goes to the bot too, used only if this is posted to a channel
         if (orderId && bcp && bcp.main === blob) { window.RF.lastBrandCopy = null; api('/api/brandcopy?order=' + encodeURIComponent(orderId) + ((extraQ || '').match(/&[whd]=[^&]*/g) || []).join(''), { method: 'POST', body: bcp.blob }).catch(function () {}); }
         if (orderId === 'mine' && auto.holdFiles) { startHold(blob, auto.holdFiles); auto.holdFiles = null; }
