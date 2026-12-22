@@ -36,6 +36,9 @@
 //   SHOWCASE_NSFW         your 18+ showcase channel's -100… ID (post /id in the channel and the bot tells you the ID)
 //   SHOWCASE_NSFW_LINK    its invite link, shown to customers
 //   SHOWCASE_REWARD       credits a customer gets when their edit is featured (default 5; 0 = none)
+//   LEVELS                1 (default) = levels and XP instead of credits; 0 = back to credits (everything below about credits is for that)
+//   FREE_PER_DAY          free videos per person every 24 h with levels (default 3; one at a time)
+//   XP_PACKS              XP:Stars packs in the shop (default 100:100,300:250; off = none)
 //   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
 //   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
 //   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
@@ -297,7 +300,7 @@ const I18N = [
   ['No problem! Whenever you\'re ready, send /order.', '¡Sin problema! Cuando quieras, envía /order.', 'Без проблем! Когда будете готовы, отправьте /order.', 'Sem problema! Quando quiser, envie /order.'],
   ['🔥 First-order deal: <b>{1}% off</b> (already in the prices below).', '🔥 Oferta de primer pedido: <b>{1}% de descuento</b> (ya incluido en los precios).', '🔥 Скидка на первый заказ: <b>{1}%</b> (уже учтена в ценах ниже).', '🔥 Oferta do primeiro pedido: <b>{1}% de desconto</b> (já incluído nos preços abaixo).'],
   ['🎉 <b>Ready to go!</b> Files: {1} · Song: ✔️', '🎉 <b>¡Todo listo!</b> Archivos: {1} · Canción: ✔️', '🎉 <b>Всё готово!</b> Файлы: {1} · Песня: ✔️', '🎉 <b>Tudo pronto!</b> Arquivos: {1} · Música: ✔️'],
-  ['Your free video: <b>{1} s</b>, style <b>{2}</b>, {3}.\nOne tap and I start. You can also pick everything yourself.', 'Tu video gratis: <b>{1} s</b>, estilo <b>{2}</b>, {3}.\nUn toque y empiezo. También puedes elegir todo tú.', 'Ваше бесплатное видео: <b>{1} с</b>, стиль <b>{2}</b>, {3}.\nОдно нажатие, и я начинаю. Можно и выбрать всё самому.', 'Seu vídeo grátis: <b>{1} s</b>, estilo <b>{2}</b>, {3}.\nUm toque e eu começo. Você também pode escolher tudo.'],
+  ['Your free video: <b>{1} s</b>, style <b>{2}</b>, {3}, with a watermark.\nOne tap and I start. You can also pick everything yourself.', 'Tu video gratis: <b>{1} s</b>, estilo <b>{2}</b>, {3}, con marca de agua.\nUn toque y empiezo. También puedes elegir todo tú.', 'Ваше бесплатное видео: <b>{1} с</b>, стиль <b>{2}</b>, {3}, с водяным знаком.\nОдно нажатие, и я начинаю. Можно и выбрать всё самому.', 'Seu vídeo grátis: <b>{1} s</b>, estilo <b>{2}</b>, {3}, com marca d\'água.\nUm toque e eu começo. Você também pode escolher tudo.'],
   ['⚡ Make my free video now', '⚡ Hacer mi video gratis ya', '⚡ Сделать бесплатное видео', '⚡ Fazer meu vídeo grátis agora'],
   ['🎛 Let me choose the style', '🎛 Quiero elegir el estilo', '🎛 Выбрать стиль самому', '🎛 Quero escolher o estilo'],
   ['📸 Got it, your files are saved. Now I need a song: send an MP3, or any video with the music in it.', '📸 Listo, tus archivos están guardados. Ahora necesito una canción: envía un MP3 o cualquier video que tenga la música.', '📸 Файлы сохранены. Теперь нужна песня: отправьте MP3 или любое видео с этой музыкой.', '📸 Pronto, seus arquivos estão salvos. Agora preciso de uma música: envie um MP3 ou qualquer vídeo que tenha a música.'],
@@ -346,6 +349,63 @@ const I18N = [
   ['👌 The easy way: send me ONE video with music. Tap "Use that video as my clip too", then "Make my free video now". That\'s it.', '👌 Lo más fácil: envíame UN video con música. Toca "Usar ese video también como clip" y luego "Hacer mi video gratis ya". Eso es todo.', '👌 Проще всего: отправьте ОДНО видео с музыкой. Нажмите «Взять это видео и как клип», затем «Сделать бесплатное видео». И всё.', '👌 O jeito fácil: me envie UM vídeo com música. Toque em "Usar esse vídeo também como clipe" e depois em "Fazer meu vídeo grátis agora". Só isso.'],
   ['No problem! Your free video doesn\'t expire. Whenever you feel like it, just send me a song.', '¡Sin problema! Tu video gratis no caduca. Cuando quieras, solo envíame una canción.', 'Без проблем! Бесплатное видео не сгорает. Когда захочется, просто отправьте песню.', 'Sem problema! Seu vídeo grátis não expira. Quando quiser, é só me enviar uma música.'],
   ['💎 Want your last video <b>without the watermark</b>? I still have your song and files: one tap, {1}⭐, nothing to send again.', '💎 ¿Quieres tu último video <b>sin la marca de agua</b>? Aún tengo tu canción y tus archivos: un toque, {1}⭐, sin enviar nada otra vez.', '💎 Хотите последнее видео <b>без водяного знака</b>? Песня и файлы у меня сохранены: одно нажатие, {1}⭐, ничего отправлять не нужно.', '💎 Quer seu último vídeo <b>sem a marca d\'água</b>? Ainda tenho sua música e seus arquivos: um toque, {1}⭐, sem enviar nada de novo.'],
+  ['🎮 <b>Level {1}</b> 🏆 {2} XP · top level', '🎮 <b>Nivel {1}</b> 🏆 {2} XP · nivel máximo', '🎮 <b>Уровень {1}</b> 🏆 {2} XP · максимум', '🎮 <b>Nível {1}</b> 🏆 {2} XP · nível máximo'],
+  ['🎮 <b>Level {1}</b> · {2} XP\n', '🎮 <b>Nivel {1}</b> · {2} XP\n', '🎮 <b>Уровень {1}</b> · {2} XP\n', '🎮 <b>Nível {1}</b> · {2} XP\n'],
+  [' XP to level ', ' XP para el nivel ', ' XP до уровня ', ' XP para o nível '],
+  ['🎬 Free videos: up to <b>{1} s</b> · {2} left today', '🎬 Videos gratis: hasta <b>{1} s</b> · te quedan {2} hoy', '🎬 Бесплатные видео: до <b>{1} с</b> · осталось сегодня: {2}', '🎬 Vídeos grátis: até <b>{1} s</b> · restam {2} hoje'],
+  ['✅ Level {1} · ', '✅ Nivel {1} · ', '✅ Уровень {1} · ', '✅ Nível {1} · '],
+  ['🔒 Level {1} · ', '🔒 Nivel {1} · ', '🔒 Уровень {1} · ', '🔒 Nível {1} · '],
+  ['🎬 Free videos', '🎬 Videos gratis', '🎬 Бесплатные видео', '🎬 Vídeos grátis'],
+  ['🎨 More styles', '🎨 Más estilos', '🎨 Больше стилей', '🎨 Mais estilos'],
+  ['🎨 Every style', '🎨 Todos los estilos', '🎨 Все стили', '🎨 Todos os estilos'],
+  ['⏫ Ahead of lower levels in line', '⏫ Antes que los niveles bajos en la fila', '⏫ Раньше младших уровней в очереди', '⏫ Na frente dos níveis menores na fila'],
+  ['💸 20% off paid videos', '💸 20% de descuento en videos pagados', '💸 Скидка 20% на платные видео', '💸 20% de desconto em vídeos pagos'],
+  ['<b>Earn XP</b>\n🎬 Make a video: +{1}\n📅 Daily check-in: +{2}\n👥 A friend\'s first video: +{3}\n🌟 Your edit in our showcase: +{4}\n⭐ Paying: +1 for every 2⭐', '<b>Gana XP</b>\n🎬 Hacer un video: +{1}\n📅 Registro diario: +{2}\n👥 Primer video de un amigo: +{3}\n🌟 Tu edit en nuestro canal: +{4}\n⭐ Pagar: +1 por cada 2⭐', '<b>Как получить XP</b>\n🎬 Сделать видео: +{1}\n📅 Ежедневная отметка: +{2}\n👥 Первое видео друга: +{3}\n🌟 Ваш эдит в нашем канале: +{4}\n⭐ Оплата: +1 за каждые 2⭐', '<b>Ganhe XP</b>\n🎬 Fazer um vídeo: +{1}\n📅 Check-in diário: +{2}\n👥 Primeiro vídeo de um amigo: +{3}\n🌟 Seu edit no nosso canal: +{4}\n⭐ Pagar: +1 a cada 2⭐'],
+  ['⬆️ <b>LEVEL {1}!</b>\nYour free videos can now be <b>{2} s</b> long.\nUnlocked: ', '⬆️ <b>¡NIVEL {1}!</b>\nTus videos gratis ahora pueden durar <b>{2} s</b>.\nDesbloqueado: ', '⬆️ <b>УРОВЕНЬ {1}!</b>\nБесплатные видео теперь до <b>{2} с</b>.\nОткрыто: ', '⬆️ <b>NÍVEL {1}!</b>\nSeus vídeos grátis agora podem ter <b>{2} s</b>.\nDesbloqueado: '],
+  ['🛒 Shop', '🛒 Tienda', '🛒 Магазин', '🛒 Loja'],
+  ['🛒 <b>Shop</b>', '🛒 <b>Tienda</b>', '🛒 <b>Магазин</b>', '🛒 <b>Loja</b>'],
+  ['📅 Daily check-in', '📅 Registro diario', '📅 Отметиться', '📅 Check-in diário'],
+  ['🎁 Invite a friend', '🎁 Invitar a un amigo', '🎁 Пригласить друга', '🎁 Convidar um amigo'],
+  ['🎮 My level', '🎮 Mi nivel', '🎮 Мой уровень', '🎮 Meu nível'],
+  ['⏳ Your free video <b>#{1}</b> is still being made. The next free one opens when it arrives.', '⏳ Tu video gratis <b>#{1}</b> todavía se está haciendo. El siguiente gratis se abre cuando llegue.', '⏳ Ваше бесплатное видео <b>#{1}</b> ещё делается. Следующее откроется, когда оно придёт.', '⏳ Seu vídeo grátis <b>#{1}</b> ainda está sendo feito. O próximo grátis abre quando ele chegar.'],
+  ['⏳ You used today\'s free videos. The next one opens in about {1} h.', '⏳ Ya usaste los videos gratis de hoy. El siguiente se abre en unas {1} h.', '⏳ Бесплатные видео на сегодня закончились. Следующее откроется примерно через {1} ч.', '⏳ Você já usou os vídeos grátis de hoje. O próximo abre em cerca de {1} h.'],
+  [' You can pay for one now.', ' Puedes pagar uno ahora.', ' Можно оплатить видео сейчас.', ' Você pode pagar por um agora.'],
+  ['⚡ <b>XP</b>: level up right away for longer free videos', '⚡ <b>XP</b>: sube de nivel al instante para videos gratis más largos', '⚡ <b>XP</b>: сразу поднимите уровень, и бесплатные видео станут длиннее', '⚡ <b>XP</b>: suba de nível na hora para vídeos grátis mais longos'],
+  ['💎 <b>No watermark</b>: your last video again, clean', '💎 <b>Sin marca de agua</b>: tu último video otra vez, limpio', '💎 <b>Без водяного знака</b>: ваше последнее видео ещё раз, чистое', '💎 <b>Sem marca d\'água</b>: seu último vídeo de novo, limpo'],
+  ['🎬 <b>Paid videos</b>: any length, every style, no watermark, and +1 XP for every 2⭐', '🎬 <b>Videos pagados</b>: cualquier duración, todos los estilos, sin marca de agua y +1 XP por cada 2⭐', '🎬 <b>Платные видео</b>: любая длина, все стили, без водяного знака и +1 XP за каждые 2⭐', '🎬 <b>Vídeos pagos</b>: qualquer duração, todos os estilos, sem marca d\'água e +1 XP a cada 2⭐'],
+  ['🎬 A longer video, from {1}⭐', '🎬 Un video más largo, desde {1}⭐', '🎬 Видео подлиннее, от {1}⭐', '🎬 Um vídeo mais longo, a partir de {1}⭐'],
+  ['📅 You already checked in today. Next one in {1} h {2} min.', '📅 Ya te registraste hoy. El siguiente en {1} h {2} min.', '📅 Вы уже отметились сегодня. Снова через {1} ч {2} мин.', '📅 Você já fez o check-in de hoje. O próximo em {1} h {2} min.'],
+  ['📅 Checked in: <b>+{1} XP</b>', '📅 Registrado: <b>+{1} XP</b>', '📅 Отмечено: <b>+{1} XP</b>', '📅 Check-in feito: <b>+{1} XP</b>'],
+  [' Day {1} of 7', ' Día {1} de 7', ' День {1} из 7', ' Dia {1} de 7'],
+  ['🏆 A full week: <b>+{1} XP</b> more!', '🏆 Semana completa: ¡<b>+{1} XP</b> más!', '🏆 Целая неделя: ещё <b>+{1} XP</b>!', '🏆 Semana completa: mais <b>+{1} XP</b>!'],
+  ['7 days in a row = +{1} XP more', '7 días seguidos = +{1} XP más', '7 дней подряд = ещё +{1} XP', '7 dias seguidos = mais +{1} XP'],
+  ['🎉 {1} got their first video: <b>+{2} XP</b> for inviting them!', '🎉 {1} recibió su primer video: ¡<b>+{2} XP</b> por invitarle!', '🎉 {1} получил(а) первое видео: <b>+{2} XP</b> за приглашение!', '🎉 {1} recebeu o primeiro vídeo: <b>+{2} XP</b> pelo convite!'],
+  ['👋 {1} joined with your link! You get <b>+{2} XP</b> when they get their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>+{2} XP</b> cuando reciba su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>+{2} XP</b>, когда выйдет первое видео.', '👋 {1} entrou com seu link! Você ganha <b>+{2} XP</b> quando receber o primeiro vídeo.'],
+  ['👋 {1} joined with your link! You get <b>+{2} XP</b> when they buy their first video.', '👋 ¡{1} entró con tu enlace! Recibes <b>+{2} XP</b> cuando compre su primer video.', '👋 {1} пришёл(ла) по вашей ссылке! Вы получите <b>+{2} XP</b> после первой покупки.', '👋 {1} entrou com seu link! Você ganha <b>+{2} XP</b> quando comprar o primeiro vídeo.'],
+  ['Level up right away. Higher levels make longer free videos and unlock more styles.', 'Sube de nivel al instante. Los niveles altos dan videos gratis más largos y más estilos.', 'Сразу поднимите уровень. Чем он выше, тем длиннее бесплатные видео и больше стилей.', 'Suba de nível na hora. Níveis altos dão vídeos grátis mais longos e mais estilos.'],
+  ['🏆 Top level: <b>{1}% off</b> (already in the prices below).', '🏆 Nivel máximo: <b>{1}% de descuento</b> (ya incluido en los precios).', '🏆 Максимальный уровень: <b>скидка {1}%</b> (уже в ценах ниже).', '🏆 Nível máximo: <b>{1}% de desconto</b> (já incluído nos preços).'],
+  ['🔒 Free videos with <b>{1}</b> need level {2}. Paid ones can use every style.', '🔒 Los videos gratis con <b>{1}</b> necesitan nivel {2}. Los pagados pueden usar todos los estilos.', '🔒 Для бесплатного видео в стиле <b>{1}</b> нужен уровень {2}. В платных доступны все стили.', '🔒 Vídeos grátis com <b>{1}</b> precisam do nível {2}. Os pagos podem usar todos os estilos.'],
+  ['🎨 Pick another style and make it free', '🎨 Elegir otro estilo y hacerlo gratis', '🎨 Выбрать другой стиль бесплатно', '🎨 Escolher outro estilo e fazer grátis'],
+  ['🎮 {1} s free · level {2}', '🎮 {1} s gratis · nivel {2}', '🎮 {1} с бесплатно · уровень {2}', '🎮 {1} s grátis · nível {2}'],
+  ['🎮 Level {1}: free up to {2} s, with a watermark. {3} left today.', '🎮 Nivel {1}: gratis hasta {2} s, con marca de agua. Te quedan {3} hoy.', '🎮 Уровень {1}: бесплатно до {2} с, с водяным знаком. Осталось сегодня: {3}.', '🎮 Nível {1}: grátis até {2} s, com marca d\'água. Restam {3} hoje.'],
+  ['🎮 <b>Level {1}:</b> this one can be free, up to {2} s ({3} left today).', '🎮 <b>Nivel {1}:</b> este puede ser gratis, hasta {2} s (te quedan {3} hoy).', '🎮 <b>Уровень {1}:</b> это видео может быть бесплатным, до {2} с (осталось сегодня: {3}).', '🎮 <b>Nível {1}:</b> este pode ser grátis, até {2} s (restam {3} hoje).'],
+  ['🔒 = the level a <b>free</b> video needs for that style (you are level {1}). Paid videos can use every style.', '🔒 = el nivel que necesita un video <b>gratis</b> para ese estilo (eres nivel {1}). Los pagados pueden usar todos.', '🔒 = уровень, нужный для <b>бесплатного</b> видео в этом стиле (у вас уровень {1}). В платных доступны все стили.', '🔒 = o nível que um vídeo <b>grátis</b> precisa para esse estilo (você é nível {1}). Os pagos podem usar todos.'],
+  ['Your song and files are still here, nothing to send again.', 'Tu canción y tus archivos siguen aquí, no tienes que enviar nada otra vez.', 'Песня и файлы сохранены, ничего не нужно отправлять снова.', 'Sua música e seus arquivos ainda estão aqui, não precisa enviar nada de novo.'],
+  ['🔗 Share it! Friends who start with your link get a longer free video, and you get +{1} XP:', '🔗 ¡Compártelo! Tus amigos reciben un video gratis más largo y tú +{1} XP:', '🔗 Поделитесь! Друзья получат бесплатное видео подлиннее, а вы +{1} XP:', '🔗 Compartilhe! Seus amigos ganham um vídeo grátis mais longo e você +{1} XP:'],
+  ['🎁 <b>Free XP: invite a friend</b>\nWhen someone new starts with your link and gets their first video, you get <b>+{1} XP</b>. Their first free video is longer too.', '🎁 <b>XP gratis: invita a un amigo</b>\nCuando alguien nuevo entra con tu enlace y recibe su primer video, ganas <b>+{1} XP</b>. Su primer video gratis también es más largo.', '🎁 <b>Бесплатный XP: пригласите друга</b>\nКогда новый человек придёт по вашей ссылке и получит первое видео, вы получите <b>+{1} XP</b>. Его первое бесплатное видео тоже будет длиннее.', '🎁 <b>XP grátis: convide um amigo</b>\nQuando alguém novo entra com seu link e recebe o primeiro vídeo, você ganha <b>+{1} XP</b>. O primeiro vídeo grátis dele também é mais longo.'],
+  ['Invited so far: {1}', 'Invitados hasta ahora: {1}', 'Приглашено: {1}', 'Convidados até agora: {1}'],
+  [' You get <b>+{1} XP</b> when it\'s posted.', ' Recibes <b>+{1} XP</b> cuando se publique.', ' Вы получите <b>+{1} XP</b>, когда его опубликуют.', ' Você ganha <b>+{1} XP</b> quando for publicado.'],
+  ['🌟 Your edit was featured in our showcase! <b>+{1} XP</b>', '🌟 ¡Tu edit salió en nuestro canal! <b>+{1} XP</b>', '🌟 Ваш эдит опубликован в нашем канале! <b>+{1} XP</b>', '🌟 Seu edit apareceu no nosso canal! <b>+{1} XP</b>'],
+  ['🎮 <b>Free videos, every day:</b> one at a time, up to {1} a day. Each one gives you XP, and a higher level means longer free videos (up to 30 s) and more styles. /level shows yours.', '🎮 <b>Videos gratis todos los días:</b> uno a la vez, hasta {1} al día. Cada uno te da XP, y un nivel más alto significa videos gratis más largos (hasta 30 s) y más estilos. /level muestra el tuyo.', '🎮 <b>Бесплатные видео каждый день:</b> по одному, до {1} в день. За каждое вы получаете XP, а чем выше уровень, тем длиннее бесплатные видео (до 30 с) и больше стилей. Ваш уровень: /level.', '🎮 <b>Vídeos grátis todo dia:</b> um de cada vez, até {1} por dia. Cada um dá XP, e um nível mais alto significa vídeos grátis mais longos (até 30 s) e mais estilos. /level mostra o seu.'],
+  ['/level: your level, XP and free videos', '/level: tu nivel, XP y videos gratis', '/level: ваш уровень, XP и бесплатные видео', '/level: seu nível, XP e vídeos grátis'],
+  ['/shop: XP, no watermark, longer videos', '/shop: XP, sin marca de agua, videos más largos', '/shop: XP, без водяного знака, видео подлиннее', '/shop: XP, sem marca d\'água, vídeos mais longos'],
+  ['/daily: check in once a day for +{1} XP', '/daily: regístrate una vez al día por +{1} XP', '/daily: отмечайтесь раз в день, +{1} XP', '/daily: check-in uma vez por dia, +{1} XP'],
+  ['/invite: your link; +{1} XP for every friend who gets a video', '/invite: tu enlace; +{1} XP por cada amigo que reciba un video', '/invite: ваша ссылка; +{1} XP за каждого друга, получившего видео', '/invite: seu link; +{1} XP por cada amigo que receber um vídeo'],
+  ['Thanks for telling me! Short videos start at <b>{1}⭐</b>, and you can make free ones every day (/level).', '¡Gracias por decírmelo! Los videos cortos empiezan en <b>{1}⭐</b>, y puedes hacer videos gratis todos los días (/level).', 'Спасибо, что сказали! Короткие видео от <b>{1}⭐</b>, а бесплатные можно делать каждый день (/level).', 'Obrigado por contar! Vídeos curtos começam em <b>{1}⭐</b>, e você pode fazer vídeos grátis todo dia (/level).'],
+  ['⚡ <b>+{1} XP</b>, thank you!', '⚡ <b>+{1} XP</b>, ¡gracias!', '⚡ <b>+{1} XP</b>, спасибо!', '⚡ <b>+{1} XP</b>, obrigado!'],
+  ['🎮 <b>New: free videos every day!</b>\nEvery video gives you XP, and higher levels make longer free ones. What you did before already counts:', '🎮 <b>Nuevo: ¡videos gratis todos los días!</b>\nCada video te da XP, y los niveles altos dan videos gratis más largos. Lo que ya hiciste cuenta:', '🎮 <b>Новое: бесплатные видео каждый день!</b>\nЗа каждое видео вы получаете XP, а чем выше уровень, тем они длиннее. Всё, что было раньше, уже засчитано:', '🎮 <b>Novo: vídeos grátis todo dia!</b>\nCada vídeo dá XP, e níveis altos dão vídeos grátis mais longos. O que você já fez conta:'],
+  ['🎁 RhythmGen gave you <b>+{1} XP</b>!', '🎁 ¡RhythmGen te dio <b>+{1} XP</b>!', '🎁 RhythmGen подарил вам <b>+{1} XP</b>!', '🎁 O RhythmGen te deu <b>+{1} XP</b>!'],
+  ['🎁 Thanks for being one of the first {1} people on RhythmGen! Here are <b>+{2} XP</b>.', '🎁 ¡Gracias por ser una de las primeras {1} personas en RhythmGen! Aquí tienes <b>+{2} XP</b>.', '🎁 Спасибо, что вы среди первых {1} пользователей RhythmGen! Вот <b>+{2} XP</b>.', '🎁 Obrigado por ser uma das primeiras {1} pessoas no RhythmGen! Aqui estão <b>+{2} XP</b>.'],
   ['🎁 Thanks for being one of the first {1} people on RhythmGen! Here are {2} credits. You have <b>{3}</b> now.', '🎁 ¡Gracias por ser una de las primeras {1} personas en RhythmGen! Aquí tienes {2} créditos. Ahora tienes <b>{3}</b>.', '🎁 Спасибо, что вы среди первых {1} пользователей RhythmGen! Вот {2} кредитов. Теперь у вас <b>{3}</b>.', '🎁 Obrigado por ser uma das primeiras {1} pessoas no RhythmGen! Aqui estão {2} créditos. Agora você tem <b>{3}</b>.'],
   ['🎁 RhythmGen gave you {1} credit{s}! You have <b>{2}</b> now.', '🎁 ¡RhythmGen te dio {1} crédito(s)! Ahora tienes <b>{2}</b>.', '🎁 RhythmGen подарил вам кредиты: {1}! Теперь у вас <b>{2}</b>.', '🎁 O RhythmGen te deu {1} crédito(s)! Agora você tem <b>{2}</b>.'],
   // sharing
@@ -427,12 +487,12 @@ async function localize(env, method, body) {
 }
 function langKb() { const k = Object.keys(LANGS); return { inline_keyboard: [k.slice(0, 2), k.slice(2)].map(r => r.map(l => ({ text: LANGS[l], callback_data: 'lang:' + l }))) }; }
 const CMD_TR = {   // the command menu (/ button) in each language
-  es: ['Pedir un video musical', 'Edición personalizada, hecha a mano', 'Reclamar tu crédito diario gratis', 'Invita amigos, gana créditos', 'Mis créditos', 'Mis pedidos', 'Cancelar', 'Qué puedes enviar', 'Todos los comandos', 'Cambiar idioma'],
-  ru: ['Заказать музыкальное видео', 'Индивидуальный монтаж вручную', 'Забрать бесплатный кредит дня', 'Пригласить друзей, получить кредиты', 'Мои кредиты', 'Мои заказы', 'Отмена', 'Что можно отправлять', 'Все команды', 'Сменить язык'],
-  pt: ['Pedir um videoclipe', 'Edição personalizada, feita à mão', 'Pegar seu crédito diário grátis', 'Convide amigos, ganhe créditos', 'Meus créditos', 'Meus pedidos', 'Cancelar', 'O que você pode enviar', 'Todos os comandos', 'Mudar idioma']
+  es: ['Pedir un video musical', 'Mi nivel y videos gratis', 'Tienda: XP, sin marca de agua', 'Edición personalizada, hecha a mano', 'Registro diario', 'Invita amigos, gana recompensas', 'Mis créditos', 'Mis pedidos', 'Cancelar', 'Qué puedes enviar', 'Todos los comandos', 'Cambiar idioma'],
+  ru: ['Заказать музыкальное видео', 'Мой уровень и бесплатные видео', 'Магазин: XP, без водяного знака', 'Индивидуальный монтаж вручную', 'Ежедневная отметка', 'Приглашайте друзей, получайте награды', 'Мои кредиты', 'Мои заказы', 'Отмена', 'Что можно отправлять', 'Все команды', 'Сменить язык'],
+  pt: ['Pedir um videoclipe', 'Meu nível e vídeos grátis', 'Loja: XP, sem marca d’água', 'Edição personalizada, feita à mão', 'Check-in diário', 'Convide amigos, ganhe recompensas', 'Meus créditos', 'Meus pedidos', 'Cancelar', 'O que você pode enviar', 'Todos os comandos', 'Mudar idioma']
 };
-const CMD_KEYS = ['order', 'custom', 'daily', 'invite', 'credits', 'status', 'cancel', 'rules', 'help', 'language'];
-const CMD_EN = ['Order a music video', 'Custom edit, made by hand', 'Claim your free daily credit', 'Invite friends, get credits', 'My credits', 'My orders', 'Cancel', 'What you can send', 'All commands', 'Change language'];
+const CMD_KEYS = ['order', 'level', 'shop', 'custom', 'daily', 'invite', 'credits', 'status', 'cancel', 'rules', 'help', 'language'];
+const CMD_EN = ['Order a music video', 'My level and free videos', 'Shop: XP, no watermark', 'Custom edit, made by hand', 'Daily check-in', 'Invite friends, get rewards', 'My credits', 'My orders', 'Cancel', 'What you can send', 'All commands', 'Change language'];
 const DESC_TR = {   // what people see before pressing Start, per language: [free line, main text, short line with free, short line]
   es: ['🎁 ¡TU PRIMER VIDEO ES GRATIS!\n{1} s · hasta {2} fotos o videos · sin pagar nada\n\n', '🎬 Envía una canción y tus fotos o videos: los corto en un video musical sincronizado al ritmo.\n\n👇 Toca INICIAR para hacer el tuyo', '🎁 Primer video GRATIS · videos musicales al ritmo de tu canción', 'Videos musicales al ritmo de tu canción'],
   ru: ['🎁 ПЕРВОЕ ВИДЕО — БЕСПЛАТНО!\n{1} с · до {2} фото или видео · без оплаты\n\n', '🎬 Отправьте песню и свои фото или видео — я смонтирую из них музыкальное видео в ритм.\n\n👇 Нажмите ЗАПУСТИТЬ, чтобы сделать своё', '🎁 Первое видео БЕСПЛАТНО · музыкальные видео в ритм вашей песни', 'Музыкальные видео в ритм вашей песни'],
@@ -532,18 +592,23 @@ const dealPct = env => { const v = env.DEAL_PCT === undefined || env.DEAL_PCT ==
 const dealHours = env => Math.max(1, Number(env.DEAL_HOURS) || 24);
 const everPaid = u => !!(u && ((u.st && u.st.stars) > 0 || u.paidOnce));
 const dealFor = u => u && !everPaid(u) && u.deal && u.deal.until > Date.now() ? u.deal.pct : 0;
-const fromPrice = (env, u) => withDeal(priceFor(env, minPaid(env)), dealFor(u));
+const offPct = (env, u) => Math.max(dealFor(u), lvOff(env, u));
+const fromPrice = (env, u) => withDeal(priceFor(env, minPaid(env)), offPct(env, u));
 const STARS_HELP = '⭐ <b>Paying with Stars</b>\nWhen you pick a length, tap <b>Pay</b>. If you have no Stars yet, Telegram lets you buy them right there with a card, Apple Pay or Google Pay; it takes a few seconds.';
 async function offerNext(env, o) {   // after every automatic video; the first-order deal rides along when it applies
-  if (!o || o.custom || !o.user || isOwner(env, o.user.id) || o.unlockOf) return;
-  if (await offerDeal(env, o)) return;
+  if (!o || !o.user || isOwner(env, o.user.id)) return;
+  let xp = '';
+  if (o.gotXp && levelsOn(env)) { const u = await getJ(env, 'user:' + o.user.id); if (u) { xp = `✨ <b>+${o.gotXp} XP</b>\n${lvBar(u)}`; if (o.lvUp) await sayUp(env, o.chat, o.lvUp); } }
+  if (o.custom || o.unlockOf) return xp ? say(env, o.chat, xp, { reply_markup: { inline_keyboard: lvKb() } }) : undefined;
+  if (await offerDeal(env, o, xp)) return;
+  if (xp) return say(env, o.chat, xp + '\n\nYour song and files are still here, nothing to send again.', { reply_markup: { inline_keyboard: afterKb(env, o).concat(lvKb()) } });
   const kb = afterKb(env, o); if (kb.length) return say(env, o.chat, '✨ <b>Want more from this one?</b> Your song and files are still here, nothing to send again.', { reply_markup: { inline_keyboard: kb } });
 }
-async function offerDeal(env, o) {
+async function offerDeal(env, o, pre) {
   if (!dealPct(env) || !per30(env) || !o.user || isOwner(env, o.user.id) || o.paid > 0) return;
   const u = await getJ(env, 'user:' + o.user.id); if (!u || u.tester || everPaid(u) || u.dealSent) return;
   u.dealSent = Date.now(); u.deal = { pct: dealPct(env), until: Date.now() + dealHours(env) * 3600000 }; bump(u, 'deals', 1); await putJ(env, 'user:' + u.id, u);
-  await say(env, o.chat, `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`, { reply_markup: { inline_keyboard: afterKb(env, o).concat([[{ text: '🎬 Make my next video', callback_data: 'order' }]]) } });
+  await say(env, o.chat, (pre ? pre + '\n\n' : '') + `🔥 <b>Liked it?</b> Your first paid video is <b>${u.deal.pct}% off</b> for the next ${dealHours(env)} hours. Videos start at <b>${fromPrice(env, u)}⭐</b>, without the watermark.`, { reply_markup: { inline_keyboard: afterKb(env, o).concat([[{ text: '🎬 Make my next video', callback_data: 'order' }]]).concat(pre ? [[{ text: '🎮 My level', callback_data: 'level' }]] : []) } });
   return true;
 }
 // ---- where people drop off: the first time each customer reaches a step (shown in /stats)
@@ -563,7 +628,12 @@ const minsLeft = h => Math.max(1, Math.round((h.until - Date.now()) / 60000));
 const quickOn = env => String(env.QUICK ?? '1') !== '0';
 async function quickPick(env, u) {
   const L = await allPresets(env), find = n => n && L.find(x => normName(x) === normName(n));
-  return { preset: find(u && u.wantStyle) || find(recStyle(env)) || L[0], shape: recShape(env) || 'v' };
+  const want = find(u && u.wantStyle), locked = want && levelsOn(env) && u && u.trialUsed && styleLv(env, L, want) > lvOf(lvInit(u).xp);
+  return { preset: (!locked && want) || find(recStyle(env)) || L[0], shape: recShape(env) || 'v' };
+}
+async function goLv(env, d, u) {   // order the free video of their level
+  const f = await lvFree(env, u); if (!f || !f.ok) { if (f) await say(env, d.chat, lvWhy(f)); return askLength(env, d); }
+  const dur = Math.floor((d.song && d.song.dur) || 0); d.lvFree = true; d.lv = f.n; d.free = true; d.priority = false; d.seconds = dur ? Math.min(f.s, dur) : f.s; return checkout(env, d);
 }
 async function afterClips(env, d) {
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
@@ -571,10 +641,11 @@ async function afterClips(env, d) {
   await fnStep(env, d.user && d.user.id, 'clips');
   if (d.custom || d.tester || !quickOn(env)) return askPreset(env, d);
   const u = await getJ(env, 'user:' + d.user.id), trial = d.trial && !(u && u.trialUsed), h = trial ? null : await happyFor(env, u);
-  if (!trial && !h) return askPreset(env, d);
-  const q = await quickPick(env, u), most = trial ? trialFor(env, u) : HAPPY_SECS, sec = d.song.dur ? Math.min(most, Math.floor(d.song.dur)) : most;
+  const lf = trial || h ? null : await lvFree(env, u);
+  if (!trial && !h && !(lf && lf.ok)) return askPreset(env, d);
+  const q = await quickPick(env, u), most = trial ? trialFor(env, u) : h ? HAPPY_SECS : lf.s, sec = d.song.dur ? Math.min(most, Math.floor(d.song.dur)) : most;
   d.step = 'quick'; d.at = Date.now(); await putJ(env, 'draft:' + d.chat, d, 86400);
-  return say(env, d.chat, `🎉 <b>Ready to go!</b> Files: ${d.clips.length} · Song: ✔️\n\nYour free video: <b>${sec} s</b>, style <b>${esc(q.preset)}</b>, ${SHAPES[q.shape][0]}.\nOne tap and I start. You can also pick everything yourself.`,
+  return say(env, d.chat, `🎉 <b>Ready to go!</b> Files: ${d.clips.length} · Song: ✔️\n\nYour free video: <b>${sec} s</b>, style <b>${esc(q.preset)}</b>, ${SHAPES[q.shape][0]}, with a watermark.\nOne tap and I start. You can also pick everything yourself.`,
     { reply_markup: { inline_keyboard: [[{ text: '⚡ Make my free video now', callback_data: 'quick:go' }], [{ text: '🎛 Let me choose the style', callback_data: 'quick:more' }]] } });
 }
 async function askSong(env, d) {   // we have photos/videos but no song yet
@@ -625,12 +696,13 @@ async function remix(env, chat, from, id) {   // same song and files, another st
 }
 // follow-ups, run every ~10 min while the Station is open: a nudge for people who never made their free video, a reminder before the deal ends, then one question
 let CTX = null;   // the request's context, so background jobs can finish after the reply
-const FU = { cart: '🛒 unfinished order', nudge: '🎁 free-video reminder', ask0: '❓ "what stopped you?"', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', unlock: '💎 no-watermark offer', survey: '📝 survey' };
-const fuParts = tally => Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${FU[k]}${tally[k] === 1 || k === 'ask0' ? '' : 's'}`).join(', ');
+const FU = { cart: '🛒 unfinished order', levels: '🎮 levels news', nudge: '🎁 free-video reminder', ask0: '❓ "what stopped you?"', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', unlock: '💎 no-watermark offer', survey: '📝 survey' };
+const fuParts = tally => Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${FU[k]}${tally[k] === 1 || k === 'ask0' || k === 'levels' ? '' : 's'}`).join(', ');
 async function followups(env, force) {
   if (env.FOLLOWUPS === '0') return { off: true };
   const S = env.ORDERS, fresh = async k => { try { return JSON.parse((S.fresh ? await S.fresh(k) : await S.get(k)) || 'null'); } catch (e) { return null; } };
   const last = Number(await S.get('fu:last')) || 0; if (!force && Date.now() - last < 540000) return { skipped: true };   // 9 min, so the 10-minute timer never misses a round by a few seconds
+  const an = await fresh('ann'); if (an && an.state === 'go') return { busy: true };   // an announcement is going out: nobody gets two messages
   await S.put('fu:last', String(Date.now())); if (S.flush) await S.flush();
   const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester && !u.hush && !u.gone);
   const drafts = new Set((await S.list({ prefix: 'draft:' })).keys.map(k => k.name.slice(6)));
@@ -654,6 +726,7 @@ async function followups(env, force) {
     if (busy) return null;
     if (trialOn(env) && !u.trialUsed && !vids && !u.nudged && u.joined && now - u.joined > 2 * H && now - u.joined < 14 * 24 * H) { u.nudged = now; return ['nudge', '🎁 Your <b>free video</b> is still waiting! Send a song and a few photos or videos and I\'ll cut them to the beat.', making]; }
     if (trialOn(env) && !u.trialUsed && !vids && u.nudged && !u.asked0 && now - (u.joined || now) < 30 * 24 * H) { u.asked0 = now; return ['ask0', 'Quick question: what stopped you from making your free video? One tap helps me fix it 🙏', [[{ text: '🎵 I don\'t have the song file', callback_data: 'ask0:song' }], [{ text: '📁 I don\'t have clips', callback_data: 'ask0:clips' }, { text: '🤔 It was confusing', callback_data: 'ask0:how' }], [{ text: '👀 I was just looking', callback_data: 'ask0:look' }]]]; }
+    if (levelsOn(env) && (vids || u.trialUsed) && !u.lvTold) { u.lvTold = now; lvInit(u); return ['levels', `🎮 <b>New: free videos every day!</b>\nEvery video gives you XP, and higher levels make longer free ones. What you did before already counts:\n\n${lvBar(u)}`, lvKb()]; }
     if (everPaid(u)) return null;
     if (dealPct(env) && per30(env) && (vids || u.trialUsed) && !u.dealSent) {   // got free videos before deals existed: offer it once now
       u.dealSent = now; u.deal = { pct: dealPct(env), until: now + dealHours(env) * H }; bump(u, 'deals', 1);
@@ -682,6 +755,69 @@ async function followups(env, force) {
     try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📬 Sent ${sent} follow-up${sent === 1 ? '' : 's'}: ${fuParts(tally)}. (/stats for totals)`, disable_notification: true }); } catch (e) {}
   }
   return { sent, copied, tally };
+}
+// ---- /announce: one message to everyone who started the bot, each in their language. You see it first; nothing goes out until you tap Send.
+const ANN = env => { const n = freeCap(env); return {
+  en: `🎮 <b>New: free videos every day!</b>\n\n🎬 Up to ${n} free videos a day, one at a time\n✨ Every video gives you XP\n⬆️ Higher level = longer free videos (up to 30 s) and more styles\n\nWhat you did before already counts. Tap 🎮 to see your level.`,
+  es: `🎮 <b>Nuevo: ¡videos gratis todos los días!</b>\n\n🎬 Hasta ${n} videos gratis al día, uno a la vez\n✨ Cada video te da XP\n⬆️ Más nivel = videos gratis más largos (hasta 30 s) y más estilos\n\nLo que ya hiciste cuenta. Toca 🎮 para ver tu nivel.`,
+  ru: `🎮 <b>Новое: бесплатные видео каждый день!</b>\n\n🎬 До ${n} бесплатных видео в день, по одному\n✨ За каждое видео вы получаете XP\n⬆️ Выше уровень = бесплатные видео длиннее (до 30 с) и больше стилей\n\nВсё, что было раньше, уже засчитано. Нажмите 🎮, чтобы увидеть свой уровень.`,
+  pt: `🎮 <b>Novo: vídeos grátis todo dia!</b>\n\n🎬 Até ${n} vídeos grátis por dia, um de cada vez\n✨ Cada vídeo dá XP\n⬆️ Nível mais alto = vídeos grátis mais longos (até 30 s) e mais estilos\n\nO que você já fez conta. Toque em 🎮 para ver seu nível.` }; };
+const annKb = env => ({ inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }].concat(levelsOn(env) ? [{ text: '🎮 My level', callback_data: 'level' }] : []), [{ text: '🔕 No more reminders', callback_data: 'hush' }]] });
+function annSend(env, a, l, chat) {
+  const text = a.texts[l] || a.texts.en, md = a.media && (a.media[l] || a.media.en), b = { chat_id: chat, parse_mode: 'HTML', reply_markup: annKb(env) };
+  return md ? TG(env, md.kind === 'photo' ? 'sendPhoto' : 'sendVideo', Object.assign(b, { [md.kind === 'photo' ? 'photo' : 'video']: md.id, caption: text }, md.kind === 'photo' ? {} : { supports_streaming: true, width: md.w, height: md.h })) : TG(env, 'sendMessage', Object.assign(b, { text }));
+}
+const annWho = async env => (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.gone && !u.hush);
+async function announceCmd(env, m, chat, t) {
+  const arg = t.replace(/^\/announce\S*/, '').trim(), cur = await getJ(env, 'ann');
+  if (/^(stop|off)$/i.test(arg)) { await env.ORDERS.delete('ann'); return say(env, chat, cur && cur.state === 'go' ? `📣 Stopped. It had reached ${cur.sent} of ${cur.ids.length}.` : '📣 No announcement is waiting.'); }
+  if (cur && cur.state === 'go') return say(env, chat, `📣 An announcement is going out: ${cur.pos} of ${cur.ids.length} done. /announce stop ends it.`);
+  const a = { id: newId(), state: 'draft', texts: {}, media: null }, R = m.reply_to_message, src = [m, R].find(x => x && (x.video || x.animation || x.photo));
+  if (src) { const v = src.video || src.animation, one = v ? { kind: 'video', id: v.file_id, w: v.width, h: v.height } : { kind: 'photo', id: src.photo[src.photo.length - 1].file_id }; a.media = { en: one }; }
+  if (arg) {
+    let l = 'en'; for (const line of arg.split('\n')) { const k = line.match(/^\s*(en|es|ru|pt)\s*:\s*(.*)$/i); if (k) { l = k[1].toLowerCase(); a.texts[l] = k[2]; } else a.texts[l] = (a.texts[l] ? a.texts[l] + '\n' : '') + line; }
+    for (const k of Object.keys(a.texts)) a.texts[k] = esc(a.texts[k].trim());
+    if (!a.texts.en) return say(env, chat, 'I need the English text too: people whose language has no text get that one.\n\n/announce en: Hello\nes: Hola\nru: Привет\npt: Olá');
+  } else {   // the ready-made one: levels, with its video per language
+    a.levels = true; a.texts = ANN(env); const base = String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/, '');
+    if (!a.media) { a.media = {}; for (const l of ['en', 'es', 'ru', 'pt']) a.media[l] = { kind: 'video', id: base + 'announce-' + l + '.mp4', w: 1080, h: 1350 }; }
+  }
+  const cnt = {}, who = await annWho(env); who.forEach(u => { const l = u.lang || autoLang(u.lc); cnt[l] = (cnt[l] || 0) + 1; });
+  let miss = 0;
+  for (const l of ['en', 'es', 'ru', 'pt'].filter(x => a.texts[x])) {   // your preview, exactly as people get it (and it keeps Telegram's copy of each video)
+    const r = await annSend(env, a, l, chat), f = r && r.result && (r.result.video || r.result.animation);
+    if (r && r.ok && f && a.media && a.media[l]) a.media[l].id = f.file_id;
+    if (!r || !r.ok) { miss++; if (a.media) { if (a.media[l] && l !== 'en') delete a.media[l]; else if (l === 'en') a.media = null; } }
+  }
+  await putJ(env, 'ann', a, 86400);
+  return say(env, chat, `👆 That is what people will get.${miss ? '\n⚠️ A video could not be loaded, so that version goes out without it. Are the announce-….mp4 files on GitHub? Fix it and send /announce again.' : ''}\n\n📣 Send it to <b>${who.length}</b> people? (${Object.keys(cnt).map(l => `${LANGS[l] || l} ${cnt[l]}`).join(' · ')})\nPeople who blocked the bot or muted reminders are left out.`, { reply_markup: { inline_keyboard: [[{ text: `📣 Send to ${who.length}`, callback_data: 'ann:go:' + a.id }], [{ text: '✖ Cancel', callback_data: 'ann:no:' + a.id }]] } });
+}
+async function annTap(env, q) {
+  const [, w, id] = q.data.split(':'), chat = q.message.chat.id, a = await getJ(env, 'ann');
+  try { await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {}
+  if (!a || a.id !== id || a.state !== 'draft') return say(env, chat, 'That announcement was already sent or cancelled.');
+  if (w === 'no') { await env.ORDERS.delete('ann'); return say(env, chat, '✖ Cancelled, nothing was sent.'); }
+  Object.assign(a, { state: 'go', ids: (await annWho(env)).map(u => u.id), pos: 0, sent: 0, lost: 0, at: Date.now() }); await putJ(env, 'ann', a, 7 * 86400); if (env.ORDERS.flush) await env.ORDERS.flush();
+  await say(env, chat, `📣 Sending to ${a.ids.length} people, 25 at a time. I'll tell you when it's done. /announce stop ends it early.`);
+  return annRun(env, true);
+}
+async function annRun(env, now) {   // the next 25 people (from the timer, the Station's check-ins and your tap)
+  const S = env.ORDERS, fresh = async k => { try { return JSON.parse((S.fresh ? await S.fresh(k) : await S.get(k)) || 'null'); } catch (e) { return null; } };
+  const a = await fresh('ann'); if (!a || a.state !== 'go' || (!now && Date.now() - (a.last || 0) < 25000)) return;
+  const from = a.pos, part = a.ids.slice(from, from + 25); a.pos = from + part.length; a.last = Date.now();   // claimed and saved before sending: nobody can get it twice
+  const got = S.getMany ? await S.getMany(part.map(i => 'user:' + i)) : null, L = [];
+  for (const i of part) { let u = null; try { u = got ? JSON.parse(got.get('user:' + i) || 'null') : await getJ(env, 'user:' + i); } catch (e) {} if (!u || u.hush || u.gone) continue; u.lastAuto = Date.now(); if (a.levels) u.lvTold = u.lvTold || Date.now(); await putJ(env, 'user:' + i, u); L.push({ i, l: u.lang || autoLang(u.lc) }); }
+  await putJ(env, 'ann', a, 7 * 86400); if (S.flush) await S.flush();
+  let ok = 0, lost = 0, back = -1; const gone = [];
+  for (let k = 0; k < L.length; k++) {
+    let r = null; try { r = await annSend(env, a, L[k].l, L[k].i); if (r && !r.ok && r.error_code === 429) { await waitTG(r); r = await annSend(env, a, L[k].l, L[k].i); } } catch (e) {}
+    if (r && r.ok) ok++; else if (r && r.error_code === 429) { back = part.indexOf(L[k].i); break; } else { lost++; if (r && r.error_code === 403) gone.push(L[k].i); }
+  }
+  for (const i of gone) { const u = await fresh('user:' + i); if (u) { u.gone = Date.now(); await putJ(env, 'user:' + i, u); } }
+  const b = await fresh('ann'); if (!b || b.id !== a.id) return;   // stopped meanwhile
+  b.sent += ok; b.lost += lost; if (back >= 0) b.pos = from + back;   // Telegram asked to slow down: continue from there next round
+  if (b.pos >= b.ids.length) { b.state = 'done'; try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, parse_mode: 'HTML', text: `📣 <b>Announcement done.</b> Delivered to ${b.sent} of ${b.ids.length} people.${b.lost ? ` ${b.lost} could not be reached (most have blocked the bot).` : ''}` }); } catch (e) {} }
+  await putJ(env, 'ann', b, 7 * 86400); if (S.flush) await S.flush();
 }
 async function ask0Answer(env, q) {   // why someone never made the free video: tell you, and help with exactly that
   const k = q.data.slice(5), chat = q.message.chat.id, u = await getJ(env, 'user:' + q.from.id), T = { song: '🎵 no song file', clips: '📁 no clips', how: '🤔 confusing', look: '👀 just looking' };
@@ -732,7 +868,85 @@ async function growthCmd(env, m, chat, t) {
   }
   return false;
 }
-const creditsOn = env => String(env.CREDITS ?? '1') !== '0';
+const levelsOn = env => String(env.LEVELS ?? '1') !== '0';
+const creditsOn = env => !levelsOn(env) && String(env.CREDITS ?? '1') !== '0';
+// ---- levels: XP for making videos, checking in, inviting and paying. A higher level = longer free videos (never over 30 s: longer is paid)
+const LV = [{ xp: 0, s: 10, p: '🎬 Free videos' }, { xp: 40, s: 15, p: '🎨 More styles' }, { xp: 120, s: 20, p: '🎨 Every style' }, { xp: 300, s: 25, p: '⏫ Ahead of lower levels in line' }, { xp: 700, s: 30, p: '💸 20% off paid videos' }];
+const XP = { video: 10, daily: 2, week: 10, friend: 25, feat: 10 };
+const freeCap = env => Math.max(1, Math.round(Number(env.FREE_PER_DAY ?? 3)) || 3);
+function lvInit(u) {   // the first time: what they already did counts, and credits become XP (5 each)
+  if (!u) return u; const st = u.st || {};
+  if (!u.xpInit) { u.xpInit = Date.now(); u.xp = (u.xp || 0) + XP.video * (st.vids || 0) + Math.floor((st.stars || 0) / 2) + XP.friend * (u.invites || 0); }
+  if (u.credits > 0) { u.xp += 5 * u.credits; u.wasCredits = (u.wasCredits || 0) + u.credits; u.credits = 0; }
+  return u;
+}
+const lvOf = xp => { let n = 1; LV.forEach((l, i) => { if ((xp || 0) >= l.xp) n = i + 1; }); return n; };
+function addXp(u, n) {   // returns the level they just reached, or 0
+  lvInit(u); const a = lvOf(u.xp); u.xp = Math.max(0, (u.xp || 0) + Math.round(n)); const b = lvOf(u.xp); return b > a ? b : 0;
+}
+function lvBar(u) {
+  const n = lvOf(u.xp), nx = LV[n]; if (!nx) return `🎮 <b>Level ${n}</b> 🏆 ${u.xp} XP · top level`;
+  const base = LV[n - 1].xp, k = Math.max(0, Math.min(10, Math.floor((u.xp - base) * 10 / (nx.xp - base))));
+  return `🎮 <b>Level ${n}</b> · ${u.xp} XP\n${'▰'.repeat(k)}${'▱'.repeat(10 - k)} ${nx.xp - u.xp} XP to level ${n + 1}`;
+}
+const lvKb = () => [[{ text: '🎬 Make my video', callback_data: 'order' }, { text: '🛒 Shop', callback_data: 'shop' }], [{ text: '📅 Daily check-in', callback_data: 'daily' }, { text: '🎁 Invite a friend', callback_data: 'invite' }]];
+async function sayUp(env, id, n) {   // ⬆️ level up
+  if (!n) return; const l = LV[n - 1];
+  return say(env, id, `⬆️ <b>LEVEL ${n}!</b>\nYour free videos can now be <b>${l.s} s</b> long.\nUnlocked: ${l.p}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }], [{ text: '🎮 My level', callback_data: 'level' }]] } });
+}
+// can they make a free video right now? One at a time, FREE_PER_DAY in 24 h
+async function lvFree(env, u) {
+  if (!levelsOn(env) || !u) return null; lvInit(u);
+  const n = lvOf(u.xp), used = (u.fd || []).filter(t => t > Date.now() - DAY), left = Math.max(0, freeCap(env) - used.length), r = { n, s: LV[n - 1].s, left, ok: left > 0 };
+  const open = (await listOrders(env)).find(o => String(o.user && o.user.id) === String(u.id) && !o.custom && !(o.paid > 0) && !['done', 'cancelled', 'failed'].includes(o.status));
+  if (open) { r.ok = false; r.open = open.id; } else if (!left) r.wait = Math.max(1, Math.ceil((Math.min(...used) + DAY - Date.now()) / 3600000));
+  return r;
+}
+const lvWhy = f => f.open ? `⏳ Your free video <b>#${f.open}</b> is still being made. The next free one opens when it arrives.` : `⏳ You used today's free videos. The next one opens in about ${f.wait} h.`;
+// which level a style needs for a FREE video (paid videos can use every style): the recommended one and the first 40% are open to all
+function styleLv(env, L, name) {
+  const R = L.filter(n => normName(n) !== normName(recStyle(env) || '')), i = R.indexOf(name); if (i < 0) return 1;
+  return i < Math.ceil(R.length * 0.4) ? 1 : i < Math.ceil(R.length * 0.7) ? 2 : 3;
+}
+const lvOff = (env, u) => levelsOn(env) && u && lvOf(lvInit(u).xp) >= LV.length ? 20 : 0;   // top level: 20% off
+const lvImg = env => String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/, '') + 'levels.jpg';
+async function showLevel(env, chat, from) {
+  const u = await userRec(env, from); lvInit(u); await saveUser(env, u);
+  const f = await lvFree(env, u), n = f.n;
+  const txt = `${lvBar(u)}\n\n${f.ok ? `🎬 Free videos: up to <b>${f.s} s</b> · ${f.left} left today` : lvWhy(f)}\n\n${LV.map((l, i) => `${i < n ? '✅' : '🔒'} Level ${i + 1} · ${l.s} s · ${l.p}`).join('\n')}\n\n<b>Earn XP</b>\n🎬 Make a video: +${XP.video}\n📅 Daily check-in: +${XP.daily}\n👥 A friend's first video: +${XP.friend}\n🌟 Your edit in our showcase: +${XP.feat}\n⭐ Paying: +1 for every 2⭐`;
+  const kb = { reply_markup: { inline_keyboard: lvKb() } };
+  const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: lvImg(env), caption: txt, parse_mode: 'HTML' }, kb));
+  if (!r || !r.ok) return say(env, chat, txt, kb);
+}
+const xpPacks = env => { const v = String(env.XP_PACKS ?? '100:100,300:250').trim(); return v === 'off' || v === '0' ? [] : v.split(',').map(x => x.split(':').map(Number)).filter(x => x[0] > 0 && x[1] > 0); };
+async function showShop(env, chat, from) {
+  const u = await userRec(env, from); lvInit(u); await saveUser(env, u); const rows = [];
+  if (lvOf(u.xp) < LV.length) for (const [x, st] of xpPacks(env)) rows.push([{ text: `⚡ +${x} XP · ${st}⭐`, callback_data: `xp:${x}:${st}` }]);
+  const last = (await listOrders(env)).filter(o => String(o.user && o.user.id) === String(from.id) && canUnlock(env, o)).sort((a, b) => (b.delivered || b.created || 0) - (a.delivered || a.created || 0))[0];
+  if (last) rows.push([{ text: `💎 No watermark · ${unlockPrice(env, last)}⭐`, callback_data: 'unl:' + last.id }]);
+  if (per30(env)) rows.push([{ text: `🎬 A longer video, from ${withDeal(priceFor(env, minPaid(env)), offPct(env, u))}⭐`, callback_data: 'order' }]);
+  if (customOn(env)) rows.push([{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]);
+  rows.push([{ text: '🎮 My level', callback_data: 'level' }]);
+  return say(env, chat, `🛒 <b>Shop</b>\n${lvBar(u)}\n\n${lvOf(u.xp) < LV.length && xpPacks(env).length ? '⚡ <b>XP</b>: level up right away for longer free videos\n' : ''}${last ? '💎 <b>No watermark</b>: your last video again, clean\n' : ''}🎬 <b>Paid videos</b>: any length, every style, no watermark, and +1 XP for every 2⭐`, { reply_markup: { inline_keyboard: rows } });
+}
+async function lvDaily(env, chat, from) {
+  const u = await userRec(env, from), left = (u.lastDaily || 0) + DAY - Date.now(); lvInit(u);
+  if (left > 0) return say(env, chat, `📅 You already checked in today. Next one in ${Math.floor(Math.ceil(left / 60000) / 60)} h ${Math.ceil(left / 60000) % 60} min.`, { reply_markup: { inline_keyboard: lvKb() } });
+  u.streak = u.lastDaily && Date.now() - u.lastDaily < 2 * DAY && (u.streak || 0) < 7 ? (u.streak || 0) + 1 : 1; u.lastDaily = Date.now(); bump(u, 'daily', 1);
+  const wk = u.streak >= 7, up = addXp(u, XP.daily + (wk ? XP.week : 0)); await saveUser(env, u);
+  await say(env, chat, `📅 Checked in: <b>+${XP.daily} XP</b>\n${'🔥'.repeat(u.streak)}${'▫️'.repeat(7 - u.streak)} Day ${u.streak} of 7${wk ? `\n🏆 A full week: <b>+${XP.week} XP</b> more!` : `\n7 days in a row = +${XP.week} XP more`}\n\n${lvBar(u)}`, { reply_markup: { inline_keyboard: lvKb() } });
+  return sayUp(env, chat, up);
+}
+async function friendXp(env, r, name) {   // the inviter's reward
+  r.invites = (lvInit(r).invites || 0) + 1; const up = addXp(r, XP.friend); bump(r, 'invite', XP.friend); await putJ(env, 'user:' + r.id, r);
+  await say(env, r.id, `🎉 ${name} got their first video: <b>+${XP.friend} XP</b> for inviting them!\n\n${lvBar(r)}`, { reply_markup: { inline_keyboard: lvKb() } });
+  return sayUp(env, r.id, up);
+}
+async function buyXp(env, chat, from, x, st) {
+  if (!xpPacks(env).some(k => k[0] === x && k[1] === st)) return;
+  const u = await getJ(env, 'user:' + from.id); if (u && !everPaid(u) && !u.starsHelp) { u.starsHelp = Date.now(); await putJ(env, 'user:' + u.id, u); await say(env, chat, STARS_HELP); }
+  return TG(env, 'sendInvoice', { chat_id: chat, title: `+${x} XP`, description: 'Level up right away. Higher levels make longer free videos and unlock more styles.', payload: `x:${x}:${st}`, currency: 'XTR', prices: [{ label: `+${x} XP`, amount: st }] });
+}
 const crDaily = env => Math.max(0, Math.round(Number(env.CREDIT_DAILY ?? 1)));
 // invite extras: the friend's free video is longer (or they get credits when there is no free trial), and inviters get
 // bonus credits at milestones. Defaults: +15 s trial (INVITE_TRIAL_BONUS), 5 credits if no trial (INVITE_FRIEND_CREDITS),
@@ -757,15 +971,16 @@ const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
 const needsMark = (env, o) => !!o && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
-const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
-const queueSort = (a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
+const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse && !o.lvFree) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
+const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
+const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
 1️⃣ Send your song: an MP3 (or a video; I use its sound)
 2️⃣ Send up to ${maxClips(env)} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>
 3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to ${maxSecs(env)} s)
 4️⃣ ${per30(env) > 0 ? `Pay ${per30(env)}⭐ for every 30 s` : 'Confirm'} and you get a place in the queue
-5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who joins with your link and ${invitePaid(env) ? 'buys' : 'gets'} a video (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.` : ''}`;
+5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${levelsOn(env) ? `\n\n🎮 <b>Free videos, every day:</b> one at a time, up to ${freeCap(env)} a day. Each one gives you XP, and a higher level means longer free videos (up to 30 s) and more styles. /level shows yours.` : ''}${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who joins with your link and ${invitePaid(env) ? 'buys' : 'gets'} a video (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.` : ''}`;
 
 let ORIGIN = '', CFG = { at: 0, pc: false, hub: '' };   // this worker's own address, filled in on every request
 async function sha(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
@@ -779,6 +994,7 @@ async function newStationLink(env) {
 async function cancelOrder(env, o, notify, quiet) {
   let refunded = false;
   if (o.trialUse && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { delete u.trialUsed; await putJ(env, 'user:' + u.id, u); } o.trialUse = false; }
+  if (o.fdAt && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.fd = (u.fd || []).filter(t => t !== o.fdAt); await putJ(env, 'user:' + u.id, u); } delete o.fdAt; }   // a cancelled free video doesn't count
   if (o.creditsUsed && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.credits = (u.credits || 0) + o.creditsUsed; bump(u, 'spent', -o.creditsUsed); await putJ(env, 'user:' + u.id, u); } o.creditsUsed = 0; }
   if (o.paid && o.charge && o.user && o.user.id) { const r = await TG(env, 'refundStarPayment', { user_id: o.user.id, telegram_payment_charge_id: o.charge }); refunded = !!r.ok; }
   if (quiet) {} else if (refunded) await say(env, o.chat, `Your order #${o.id} was cancelled and your ${o.paid}⭐ were refunded.`);
@@ -873,6 +1089,11 @@ async function placeOrder(env, o) {
     if (!h || h.id !== o.happyUse || !u || u.happyUsed === h.id) { delete o.happyUse; delete o.free; await say(env, o.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, o); }
     h.left--; await putJ(env, 'happy', h, 7 * 86400); u.happyUsed = h.id; await putJ(env, 'user:' + u.id, u);
   }
+  if (o.lvFree) {   // take one of today's free videos (checked again here: two taps can't make two)
+    const u = await getJ(env, 'user:' + o.user.id), f = await lvFree(env, u);
+    if (!f || !f.ok) { delete o.lvFree; delete o.free; if (f) await say(env, o.chat, lvWhy(f)); return askLength(env, o); }
+    o.fdAt = Date.now(); u.fd = (u.fd || []).filter(t => t > Date.now() - DAY).concat(o.fdAt); await putJ(env, 'user:' + u.id, u);
+  }
   await fnStep(env, o.user && o.user.id, 'placed');
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
@@ -911,7 +1132,7 @@ async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
-  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.lvFree ? ', 🎮 free (level ' + o.lv + ')' : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
   o.reviewIdx = idx; await saveOrder(env, o);
   // the buttons come first, so you can always decide (and set a price) even if the photos/videos are slow to arrive
@@ -1000,13 +1221,14 @@ const SHARE_TXT = { en: 'Get a music video cut to the beat of your song 🎬', e
 const SHARE_FREE = { en: 'Send this bot a song and your clips and it makes an edit cut to the beat 🎬 Your first one is free', es: 'Mándale a este bot una canción y tus clips y te hace un edit al ritmo 🎬 El primero es gratis', ru: 'Отправь этому боту песню и свои клипы, и он сделает эдит в ритм 🎬 Первый бесплатно', pt: 'Manda uma música e seus clipes pra esse bot e ele faz um edit no ritmo 🎬 O primeiro é grátis' };
 const shareTxt = (env, l) => (trialOn(env) ? SHARE_FREE[l] || SHARE_FREE.en : SHARE_TXT[l] || SHARE_TXT.en);
 async function shareKb(env, o) {   // "📤 Send to a friend": Telegram's share screen with the customer's own invite link
-  if (!(creditsOn(env) && crInvite(env) && o.user && o.user.id && !isOwner(env, o.user.id))) return null;
+  if (!((levelsOn(env) || (creditsOn(env) && crInvite(env))) && o.user && o.user.id && !isOwner(env, o.user.id))) return null;
   const bn = await botName(env); if (!bn) return null;
   const link = `https://t.me/${bn}?start=r${o.user.id}`, txt = shareTxt(env, await langOf(env, o.user.id));
   return { inline_keyboard: [[{ text: '📤 Send to a friend', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(txt)}` }]] };
 }
 async function readyCap(env, o) {   // the delivery caption; with credits on, the customer's invite link rides along when they forward the video
   let c = `🎬 Your video is ready! (order #${o.id})`;
+  if (levelsOn(env) && o.user && o.user.id && !isOwner(env, o.user.id)) { const bn = await botName(env); if (bn) c += `\n\n🔗 Share it! Friends who start with your link get a longer free video, and you get +${XP.friend} XP:\nt.me/${bn}?start=r${o.user.id}`; }
   if (creditsOn(env) && crInvite(env) && o.user && o.user.id && !isOwner(env, o.user.id)) { const bn = await botName(env); if (bn) c += `\n\n🔗 Share it! Friends who start the bot with your link get a bonus, and you get credits:\nt.me/${bn}?start=r${o.user.id}`; }
   return c;
 }
@@ -1018,12 +1240,17 @@ async function sendHdLink(env, o) {
 async function onDelivered(env, o) {
   if (o.user && o.user.id && !o.counted && !isOwner(env, o.user.id)) {   // tallies for /user and /top
     const cu = await getJ(env, 'user:' + o.user.id);
-    if (cu) { bump(cu, 'vids', 1); if (o.paid > 0) { bump(cu, 'stars', o.paid); bump(cu, 'paidVids', 1); } else if (o.trialUse) bump(cu, 'trialVids', 1); else if (o.creditsUsed) bump(cu, 'creditVids', 1); else bump(cu, 'freeVids', 1); await putJ(env, 'user:' + cu.id, cu); }
+    if (cu) { if (levelsOn(env)) { o.gotXp = (o.unlockOf ? 0 : XP.video) + Math.floor((o.paid || 0) / 2); o.lvUp = addXp(cu, o.gotXp); cu.lvTold = cu.lvTold || Date.now(); }
+      bump(cu, 'vids', 1); if (o.paid > 0) { bump(cu, 'stars', o.paid); bump(cu, 'paidVids', 1); } else if (o.trialUse) bump(cu, 'trialVids', 1); else if (o.creditsUsed) bump(cu, 'creditVids', 1); else bump(cu, 'freeVids', 1); await putJ(env, 'user:' + cu.id, cu); }
     o.counted = true; await saveOrder(env, o);
   }
   if (o.hdLink && !o.hdSent) await sendHdLink(env, o);
   if (o.user && o.user.id) {
     const u = await getJ(env, 'user:' + o.user.id);
+    if (u && u.refPending && u.invitedBy && levelsOn(env) && inviteEarns(env, o)) {
+      delete u.refPending; await putJ(env, 'user:' + u.id, u); const r = await getJ(env, 'user:' + u.invitedBy);
+      if (r && !(await env.ORDERS.get('block:' + r.id))) await friendXp(env, r, esc(u.name || 'Your friend'));
+    }
     if (u && u.refPending && u.invitedBy && creditsOn(env) && crInvite(env) && inviteEarns(env, o)) {
       delete u.refPending; await putJ(env, 'user:' + u.id, u);
       const r = await getJ(env, 'user:' + u.invitedBy);
@@ -1040,11 +1267,12 @@ async function onStart(env, from, payload) {   // registers the user; a first st
   if (u.isNew) {
     u.src = srcOf(payload || '');
     const ref = /^r\d+$/.test(payload || '') ? payload.slice(1) : '';
-    if (ref && ref !== String(from.id) && creditsOn(env) && crInvite(env) && !(await env.ORDERS.get('block:' + ref))) {
+    if (ref && ref !== String(from.id) && (levelsOn(env) || (creditsOn(env) && crInvite(env))) && !(await env.ORDERS.get('block:' + ref))) {
       const r = await getJ(env, 'user:' + ref);
       if (r) { u.invitedBy = Number(ref); u.refPending = true;
-        if (!(trialOn(env) && inviteTrialBonus(env)) && inviteFriendCredits(env)) { u.credits = (u.credits || 0) + inviteFriendCredits(env); bump(u, 'welcome', inviteFriendCredits(env)); u.friendCredits = inviteFriendCredits(env); }   // no free trial to lengthen: a few credits instead
-        await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>${crInvite(env)} credits</b> as soon as they ${invitePaid(env) ? 'buy' : 'get'} their first video.${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); }
+        if (creditsOn(env) && !(trialOn(env) && inviteTrialBonus(env)) && inviteFriendCredits(env)) { u.credits = (u.credits || 0) + inviteFriendCredits(env); bump(u, 'welcome', inviteFriendCredits(env)); u.friendCredits = inviteFriendCredits(env); }   // no free trial to lengthen: a few credits instead
+        if (levelsOn(env)) await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>+${XP.friend} XP</b> when they ${invitePaid(env) ? 'buy' : 'get'} their first video.`);
+        else await say(env, ref, `👋 ${esc(from.first_name || 'Someone')} joined with your link! You get <b>${crInvite(env)} credits</b> as soon as they ${invitePaid(env) ? 'buy' : 'get'} their first video.${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); }
     }
   }
   await saveUser(env, u); return u;
@@ -1087,6 +1315,7 @@ async function showInvite(env, chat, from) {
   const u = await userRec(env, from); if (u.isNew) await saveUser(env, u);
   const bn = await botName(env); if (!bn) return say(env, chat, 'Invite links are not ready yet, try again in a minute.');
   const link = `https://t.me/${bn}?start=r${from.id}`;
+  if (levelsOn(env)) return say(env, chat, `🎁 <b>Free XP: invite a friend</b>\nWhen someone new starts with your link and ${invitePaid(env) ? 'buys' : 'gets'} their first video, you get <b>+${XP.friend} XP</b>. Their first free video is longer too.\n\n${link}\n\nInvited so far: ${u.invites || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Send to a friend', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareTxt(env, await langOf(env, from.id)))}` }], [{ text: '🎮 My level', callback_data: 'level' }]] } });
   return say(env, chat, `👥 Share your link. For every new person who starts the bot with it and ${invitePaid(env) ? 'buys' : 'gets'} their first video, you get <b>${crInvite(env)} credits</b>.\n\n${link}${inviteProgress(env, u) ? '\n\n' + inviteProgress(env, u) : ''}\n\nInvited so far: ${u.invites || 0} · your credits: ${u.credits || 0}`, { reply_markup: { inline_keyboard: [[{ text: '📤 Share', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Get a music video cut to the beat of your song 🎬')}` }]] } });
 }
 // ---- /help (everyone) and /admin (you) ----
@@ -1094,6 +1323,7 @@ function helpText(env) {
   const L = ['<b>Commands</b>', '/order: make a music video (song → photos/videos → style → format → length)'];
   if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
   L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
+  if (levelsOn(env)) L.push('/level: your level, XP and free videos', '/shop: XP, no watermark, longer videos', `/daily: check in once a day for +${XP.daily} XP`, `/invite: your link; +${XP.friend} XP for every friend who gets a video`);
   if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend who ${invitePaid(env) ? 'buys' : 'gets'} a video`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
   L.push('/rules: what you can and can\'t send', '/language: change the language', '/help: this list'); if (env._hub) L.push('', 'Anything else you write here goes to RhythmGen support.');
   return L.join('\n');
@@ -1125,7 +1355,7 @@ async function showUser(env, chat, extra, uid) {
   const blocked = await env.ORDERS.get('block:' + u.id);
   const lines = [
     `👤 <b>${uName(u)}</b> · id <code>${u.id}</code>${' · ' + langLine(u)} · joined ${fmtD(u.joined)}${blocked ? ' · 🚫 blocked' : ''}`,
-    `🎁 Credits now: <b>${u.credits || 0}</b>`,
+    levelsOn(env) ? `🎮 Level <b>${lvOf(lvInit(u).xp)}</b> · ${u.xp} XP · free videos in the last 24 h: ${(u.fd || []).filter(t => t > Date.now() - DAY).length}${u.wasCredits ? ` · had ${u.wasCredits} credits (converted)` : ''}` : `🎁 Credits now: <b>${u.credits || 0}</b>`,
     `Earned: daily ${st.daily || 0} · invites ${st.invite || 0} · showcase ${st.feat || 0} · from you ${st.gift || 0} · spent ${st.spent || 0}${st.since ? ` <i>(counted since ${fmtD(st.since)})</i>` : ' <i>(nothing counted yet)</i>'}`,
     `⭐ Stars paid: <b>${Math.max(st.stars || 0, os.stars)}</b> · videos: ${Math.max(st.vids || 0, os.n)} (${Math.max(st.paidVids || 0, os.paid)} paid, ${Math.max(st.trialVids || 0, os.trial)} free trial, ${Math.max(st.creditVids || 0, os.credits)} with credits)`,
     `🎁 Free trial: ${u.trialUsed ? 'used ' + fmtD(u.trialUsed) : 'not used'}${u.tester ? ' · 🧪 tester since ' + fmtD(u.tester) : ''}`,
@@ -1161,6 +1391,7 @@ async function showStats(env, chat, extra) {
     `📬 Follow-ups sent: 🎁 ${users.filter(u => u.nudged).length} free-video reminders · 🔥 ${users.filter(u => u.dealSent).length} first-order deals · ⏳ ${users.filter(u => u.deal && u.deal.reminded).length} deal-ending reminders · 📝 ${users.filter(u => u.surveyed).length} surveys`,
     `🔥 Deals used: ${users.filter(u => u.dealSent && everPaid(u)).length} of ${users.filter(u => u.dealSent).length} bought after getting the deal`,
     `📝 Survey: ${['price', 'stars', 'quality', 'later'].map(k => ({ price: '💰', stars: '⭐', quality: '👎', later: '⏳' })[k] + ' ' + users.filter(u => u.why === k).length).join(' · ')} (💰 too expensive · ⭐ how to pay · 👎 video · ⏳ later)`, '',
+    ...(levelsOn(env) ? [`🎮 Levels: ${LV.map((l, i) => `L${i + 1}: ${users.filter(u => lvOf(lvInit(Object.assign({}, u)).xp) === i + 1).length}`).join(' · ')} · XP packs sold: ${users.reduce((a, u) => a + (u.xpPay || []).length, 0)}`] : []),
     `Videos delivered: ${totalVids} · Stars received: ${totalStars}⭐`,
     `Waiting now: ${orders.filter(o => o.status === 'queued').length} in the queue, ${orders.filter(o => o.status === 'review').length} to review`,
   ];
@@ -1178,21 +1409,22 @@ async function showEarly(env, chat, extra, n, give, go) {
   if (!give) {
     const L = [`🌱 <b>First ${first.length} people</b> (of ${all.length}), oldest first: joined · videos · ⭐ spent`];
     first.forEach((u, i) => { const os = orderStats(orders, u.id); L.push(`${i + 1}. ${uName(u)} <code>${u.id}</code> · ${u.joined ? fmtD(u.joined) : 'early'} · ${(u.st && u.st.vids) || os.n || 0} · ${Math.max((u.st && u.st.stars) || 0, os.stars)}⭐${u.earlyGift ? ' · 🎁 got ' + u.earlyGift : ''}`); });
-    L.push('', `To thank them: <code>/early ${first.length} 10</code> gives 10 credits to each of these ${first.length} (10 credits = a free 10 s video). Each person can only get this gift once.`);
+    L.push('', levelsOn(env) ? `To thank them: <code>/early ${first.length} 40</code> gives 40 XP to each of these ${first.length} (40 XP = level 2). Each person can only get this gift once.` : `To thank them: <code>/early ${first.length} 10</code> gives 10 credits to each of these ${first.length} (10 credits = a free 10 s video). Each person can only get this gift once.`);
     return say(env, chat, L.join('\n').slice(0, 4000), extra);
   }
   const todo = [];
   for (const u of first) if (!u.earlyGift && !(await env.ORDERS.get('block:' + u.id))) todo.push(u);
   if (!todo.length) return say(env, chat, `✅ Everyone in the first ${first.length} already got their early gift (or is blocked).`, extra);
-  if (!go) return say(env, chat, `🎁 Give <b>${give}</b> credits to each of the first ${first.length} people? <b>${todo.length}</b> of them haven't had an early gift yet (blocked people are skipped). Each one gets a thank-you message.`,
-    Object.assign({}, extra || {}, { reply_markup: { inline_keyboard: [[{ text: `🎁 Give ${give} credits to ${todo.length}`, callback_data: `early:${first.length}:${give}` }]] } }));
+  if (!go) return say(env, chat, `🎁 Give <b>${give}</b> ${levelsOn(env) ? 'XP' : 'credits'} to each of the first ${first.length} people? <b>${todo.length}</b> of them haven't had an early gift yet (blocked people are skipped). Each one gets a thank-you message.`,
+    Object.assign({}, extra || {}, { reply_markup: { inline_keyboard: [[{ text: `🎁 Give ${give} ${levelsOn(env) ? 'XP' : 'credits'} to ${todo.length}`, callback_data: `early:${first.length}:${give}` }]] } }));
   const batch = todo.slice(0, 15);   // a few at a time: the bot can only make so many calls per tap
   for (const u of batch) {
+    if (levelsOn(env)) { const up = addXp(u, give); u.earlyGift = give; await putJ(env, 'user:' + u.id, u); try { await say(env, u.id, `🎁 Thanks for being one of the first ${first.length} people on RhythmGen! Here are <b>+${give} XP</b>.\n\n${lvBar(u)}`, { reply_markup: { inline_keyboard: lvKb() } }); await sayUp(env, u.id, up); } catch (e) {} continue; }
     const b0 = u.credits || 0; u.credits = b0 + give; u.earlyGift = give; bump(u, 'gift', give); await putJ(env, 'user:' + u.id, u);
     try { await say(env, u.id, `🎁 Thanks for being one of the first ${first.length} people on RhythmGen! Here are ${give} credits. You have <b>${u.credits}</b> now.`); } catch (e) {}
   }
   const left = todo.length - batch.length;
-  return say(env, chat, `✅ Gave ${give} credits to ${batch.length} ${batch.length === 1 ? 'person' : 'people'}.${left ? ` ${left} still to go:` : ''}`,
+  return say(env, chat, `✅ Gave ${give} ${levelsOn(env) ? 'XP' : 'credits'} to ${batch.length} ${batch.length === 1 ? 'person' : 'people'}.${left ? ` ${left} still to go:` : ''}`,
     left ? Object.assign({}, extra || {}, { reply_markup: { inline_keyboard: [[{ text: `🎁 Give the next ${Math.min(15, left)}`, callback_data: `early:${first.length}:${give}` }]] } }) : extra);
 }
 async function showTop(env, chat, extra) {
@@ -1200,13 +1432,14 @@ async function showTop(env, chat, extra) {
   const stars = u => Math.max((u.st && u.st.stars) || 0, orderStats(orders, u.id).stars);
   const sp = users.map(u => [u, stars(u)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
   const ivs = users.map(u => [u, invitees(users, u.id)]).filter(x => x[1].n > 0).sort((a, b) => b[1].n - a[1].n).slice(0, 10);
-  const cr = users.filter(u => (u.credits || 0) > 0).sort((a, b) => (b.credits || 0) - (a.credits || 0)).slice(0, 10);
+  if (levelsOn(env)) users.forEach(lvInit);
+  const cr = levelsOn(env) ? users.filter(u => u.xp > 0).sort((a, b) => b.xp - a.xp).slice(0, 10) : users.filter(u => (u.credits || 0) > 0).sort((a, b) => (b.credits || 0) - (a.credits || 0)).slice(0, 10);
   const L = [`📊 <b>Customers</b>: ${users.length}${env.ORDERS.getMany ? '' : ' (first 40 only on KV storage)'}`, '', '⭐ <b>Top spenders</b>'];
   L.push(sp.length ? sp.map((x, i) => `${i + 1}. ${uName(x[0])} <code>${x[0].id}</code>: ${x[1]}⭐`).join('\n') : '   nobody yet');
   L.push('', '👥 <b>Top inviters</b> (invited · paid out · bought · trial only)');
   L.push(ivs.length ? ivs.map((x, i) => `${i + 1}. ${uName(x[0])} <code>${x[0].id}</code>: ${x[1].n} · ${x[1].paidOut} · ${x[1].stars} · ${x[1].trialOnly}${x[1].sus ? ' ⚠️' : ''}`).join('\n') : '   nobody yet');
-  L.push('', '🎁 <b>Most credits</b> (now · earned from invites)');
-  L.push(cr.length ? cr.map((u, i) => `${i + 1}. ${uName(u)} <code>${u.id}</code>: ${u.credits} · ${(u.st && u.st.invite) || 0}`).join('\n') : '   nobody yet');
+  L.push('', levelsOn(env) ? '🎮 <b>Highest levels</b> (XP · from invites)' : '🎁 <b>Most credits</b> (now · earned from invites)');
+  L.push(cr.length ? cr.map((u, i) => `${i + 1}. ${uName(u)} <code>${u.id}</code>: ${levelsOn(env) ? 'L' + lvOf(u.xp) + ', ' + u.xp + ' XP' : u.credits} · ${(u.st && u.st.invite) || 0}`).join('\n') : '   nobody yet');
   const lc = {}; users.forEach(u => { const l = u.lang || autoLang(u.lc); lc[l] = (lc[l] || 0) + 1; });
   L.push('', '🌐 <b>Languages</b>: ' + Object.keys(lc).sort((a, b) => lc[b] - lc[a]).map(l => `${LANGS[l] || l} ${lc[l]}`).join(' · '));
   L.push('', '⚠️ = most of the people they invited only used the free trial. /user ID for the details.');
@@ -1218,15 +1451,17 @@ async function invitesOwed(env) {
   return users.filter(u => u.refPending && u.invitedBy && byId.has(String(u.invitedBy)) && (u.trialUsed || (u.st && u.st.vids) || orderStats(orders, u.id).n)).map(u => ({ friend: u, inviter: byId.get(String(u.invitedBy)) }));
 }
 async function payInvites(env, chat, extra, go) {
-  if (!creditsOn(env) || !crInvite(env)) return say(env, chat, 'Credits or invite rewards are switched off.', extra);
+  if (!levelsOn(env) && (!creditsOn(env) || !crInvite(env))) return say(env, chat, 'Credits or invite rewards are switched off.', extra);
+  const rwd = levelsOn(env) ? XP.friend + ' XP' : crInvite(env) + ' credits';
   const owed = await invitesOwed(env);
   if (!owed.length) return say(env, chat, '✅ Nobody is owed invite credits.', extra);
-  if (!go) return say(env, chat, `💸 <b>${owed.length}</b> invited ${owed.length === 1 ? 'person has' : 'people have'} already made a video, but their inviter didn't get the ${crInvite(env)} credits (the old rule waited for a Stars purchase):\n\n${owed.slice(0, 30).map(x => `• ${uName(x.inviter)} <code>${x.inviter.id}</code> ← ${uName(x.friend)}`).join('\n')}\n\nPay them now? Each inviter gets a message.`, Object.assign({ reply_markup: { inline_keyboard: [[{ text: `✅ Pay ${owed.length * crInvite(env)} credits`, callback_data: 'payinv:go' }]] } }, extra || {}));
+  if (!go) return say(env, chat, `💸 <b>${owed.length}</b> invited ${owed.length === 1 ? 'person has' : 'people have'} already made a video, but their inviter didn't get the ${rwd} (the old rule waited for a Stars purchase):\n\n${owed.slice(0, 30).map(x => `• ${uName(x.inviter)} <code>${x.inviter.id}</code> ← ${uName(x.friend)}`).join('\n')}\n\nPay them now? Each inviter gets a message.`, Object.assign({ reply_markup: { inline_keyboard: [[{ text: `✅ Pay ${owed.length * crInvite(env)} credits`, callback_data: 'payinv:go' }]] } }, extra || {}));
   let n = 0;
   for (const x of owed) {
     if (await env.ORDERS.get('block:' + x.inviter.id)) continue;
     const f = await getJ(env, 'user:' + x.friend.id), r = await getJ(env, 'user:' + x.inviter.id); if (!f || !r || !f.refPending) continue;
     delete f.refPending; await putJ(env, 'user:' + f.id, f);
+    if (levelsOn(env)) { await friendXp(env, r, esc(f.name || 'Your friend')); n++; continue; }
     const b0 = r.credits || 0; r.credits = b0 + crInvite(env); r.invites = (r.invites || 0) + 1; bump(r, 'invite', crInvite(env)); const mb = milestoneBonus(env, r); await putJ(env, 'user:' + r.id, r);
     await say(env, r.id, `🎉 ${esc(f.name || 'Your friend')} got their first video: +${crInvite(env)} credits for inviting them! You have <b>${r.credits - (mb ? miles(env).find(x => x[0] === r.invites)[1] : 0)}</b> now (/credits).${mb}${milestone(env, b0, r.credits)}${inviteProgress(env, r) ? '\n' + inviteProgress(env, r) : ''}`); n++;
   }
@@ -1236,10 +1471,10 @@ async function payInvites(env, chat, extra, go) {
 // pretends they got their first video (the real reward code runs). Afterwards the pretend user and the test credits are removed.
 async function testInvite(env, chat, extra) {
   const bn = await botName(env), me = await getJ(env, 'user:' + env.OWNER_ID), checks = [
-    [creditsOn(env), 'Credits are on', 'Credits are OFF (variable CREDITS = 0), so invites give nothing'],
-    [crInvite(env) > 0, `Invite reward: ${crInvite(env)} credits`, 'Invite reward is 0 (variable CREDIT_INVITE)'],
+    [creditsOn(env) || levelsOn(env), levelsOn(env) ? 'Levels are on' : 'Credits are on', 'Credits are OFF (variable CREDITS = 0), so invites give nothing'],
+    [levelsOn(env) || crInvite(env) > 0, `Invite reward: ${levelsOn(env) ? XP.friend + ' XP' : crInvite(env) + ' credits'}`, 'Invite reward is 0 (variable CREDIT_INVITE)'],
     [!!bn, 'The bot knows its @username', 'The bot can\'t get its @username yet'],
-    [!!me, 'You have a customer record (needed to receive invite credits)', 'You have no customer record yet: send /start once']
+    [!!me, 'You have a customer record (needed to receive invite rewards)', 'You have no customer record yet: send /start once']
   ];
   const ok = checks.every(c => c[0]), link = bn ? `https://t.me/${bn}?start=r${env.OWNER_ID}` : '';
   await say(env, chat, `🧪 <b>Invite test</b>\n${checks.map(c => (c[0] ? '✅ ' + c[1] : '❌ ' + c[2])).join('\n')}${link ? `\n\nYour link: ${link}` : ''}`, extra);
@@ -1247,7 +1482,7 @@ async function testInvite(env, chat, extra) {
   const fake = { id: 9000000000000 + Math.floor(Math.random() * 1e6), first_name: 'Test friend', language_code: 'en' };
   await env.ORDERS.put('tinv:snap', JSON.stringify(me), { expirationTtl: 3600 });
   await onStart(env, fake, 'r' + env.OWNER_ID);   // the real "joined with your link" code: its message should arrive now
-  return say(env, chat, `👆 If the "joined with your link" message arrived, joining works.\n\nNow pretend they got their first video (the real reward code runs; the test credits are taken back after):`, Object.assign({ reply_markup: { inline_keyboard: [[{ text: '▶ Simulate their first video', callback_data: 'tinv:' + fake.id }]] } }, extra || {}));
+  return say(env, chat, `👆 If the "joined with your link" message arrived, joining works.\n\nNow pretend they got their first video (the real reward code runs; the test reward is taken back after):`, Object.assign({ reply_markup: { inline_keyboard: [[{ text: '▶ Simulate their first video', callback_data: 'tinv:' + fake.id }]] } }, extra || {}));
 }
 async function testInviteVideo(env, chat, extra, fid) {
   const f = await getJ(env, 'user:' + fid);
@@ -1256,7 +1491,7 @@ async function testInviteVideo(env, chat, extra, fid) {
   const snap = await env.ORDERS.get('tinv:snap');
   if (snap) { await env.ORDERS.put('user:' + env.OWNER_ID, snap); await env.ORDERS.delete('tinv:snap'); }   // your credits and invite count go back to what they were
   await env.ORDERS.delete('user:' + fid);
-  return say(env, chat, '👆 If the "+credits for inviting them" message arrived, rewards work too. ✅ The pretend user and the test credits were removed.\n\nIf both work here but real friends give nothing, they probably opened the bot before (only a first-ever start counts) or didn\'t start it through your link.', extra);
+  return say(env, chat, '👆 If the "for inviting them" message arrived, rewards work too. ✅ The pretend user and the test reward were removed.\n\nIf both work here but real friends give nothing, they probably opened the bot before (only a first-ever start counts) or didn\'t start it through your link.', extra);
 }
 async function sayAdmin(env, chat) { const i = ADMIN.indexOf('<b>Rendering</b>'); await say(env, chat, ADMIN.slice(0, i).trim()); return say(env, chat, ADMIN.slice(i)); }   // two messages: Telegram allows 4096 characters each
 const ADMIN = `<b>Your commands</b> (only you can use these)
@@ -1265,28 +1500,29 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /orders: list unfinished orders
 /clearqueue: remove every unfinished order (paid ones are refunded)
 /price ID N: send a custom edit a price of N⭐ (or tap 💰 Set price)
-/deny ID: turn an order down (refunds Stars and credits)
+/deny ID: turn an order down (refunds Stars; a free video doesn't count as used)
 /block ID: turn it down and block that customer
 /done ID: mark an order delivered (e.g. you sent the video yourself)
 
 <b>Customers</b>
 /blocked: list blocked customers
 /unblock USER_ID: let them use the bot again
-/give USER_ID N: give credits (a negative N takes them away)
+/give USER_ID N: give XP (a negative N takes it away). Levels: 40, 120, 300 and 700 XP
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
-/top: top spenders, top inviters (⚠️ marks likely fake invites), most credits
+/top: top spenders, top inviters (⚠️ marks likely fake invites), highest levels
 /happyhour [MINUTES] [SPOTS]: free 15 s videos for a while, one per person, full watermark (default 60 min, 20 spots) · /happyhour off
 /sample: reply to a video and new people see it when they press Start · /sample off
 /addsong: reply to an audio you have the rights to; customers without a song can pick it · /songs · /delsong N
 /source NAME: a link to use in one place (reddit, x, a creator…) · /sources: which places bring people who order and pay
+/announce: message everyone about levels and free daily videos, with the video, in their language (you see it first). Your own text: /announce en: … then es: … ru: … pt: … on new lines, also as the caption of a photo or video · /announce stop
 /followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
 /helper: a limited Station link for someone you trust (renders, sends to your review; /helper_off ends it)
 /stats: how many people started the bot, got a video, paid; new this week/month
-/early [N] [credits]: the first N people who joined; add a number of credits to thank them (once per person)
-/payinvites: pay invite credits that the old rule held back
+/early [N] [XP]: the first N people who joined; add an amount of XP to thank them (once per person)
+/payinvites: pay invite rewards that the old rule held back
 /testinvite: check that invites work (a pretend friend joins with your link)
 /tester USER_ID: free automatic edits for them (with the small tag at the bottom) · /tester USER_ID off · /testers: the list
 
@@ -1337,7 +1573,7 @@ async function takeMine(env, m, where) {
   b.where = where;
   const name = x.f.file_name || x.f.title || (x.role === 'song' ? (x.video ? 'song.mp4' : 'song.mp3') : (x.kind === 'photo' ? 'photo.jpg' : 'clip.mp4'));
   let said = '';
-  if (x.role === 'song') { const had = !!b.song; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
+  if (x.role === 'song') { const had = !!b.song; for (const k of ['cuts', 'sections', 'from', 'partLen']) delete b[k]; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
   else {
     const uid = x.f.file_unique_id;
     if (b.clips.some(c => (uid && c.uid === uid) || c.file_id === x.f.file_id)) { b.dupes = (b.dupes || 0) + 1; await putJ(env, 'mine', b, 7 * 86400); await react(env, m.chat.id, m.message_id); return true; }   // already have it
@@ -1392,7 +1628,7 @@ function postKb(env, id) {
 async function askShare(env, o) {   // after delivery
   if (!scOn(env) || !o.result || isOwner(env, o.user && o.user.id)) return;
   const nm = o.user && o.user.username ? '@' + o.user.username : (o.user && o.user.first_name) || 'my name';
-  return say(env, o.chat, '🎉 Like it? Want it featured in our showcase channel?' + (Number(env.SHOWCASE_REWARD ?? 5) > 0 && earnsFeature(env, o) ? ` Featured edits get <b>${Number(env.SHOWCASE_REWARD ?? 5)} free credits</b>.` : ''), { reply_markup: { inline_keyboard: [[{ text: `✅ Yes, show ${nm}`, callback_data: `sh:name:${o.id}` }], [{ text: '🕶 Yes, anonymously', callback_data: `sh:anon:${o.id}` }], [{ text: 'No thanks', callback_data: `sh:no:${o.id}` }]] } });
+  return say(env, o.chat, '🎉 Like it? Want it featured in our showcase channel?' + (levelsOn(env) ? ` You get <b>+${XP.feat} XP</b> when it's posted.` : Number(env.SHOWCASE_REWARD ?? 5) > 0 && earnsFeature(env, o) ? ` Featured edits get <b>${Number(env.SHOWCASE_REWARD ?? 5)} free credits</b>.` : ''), { reply_markup: { inline_keyboard: [[{ text: `✅ Yes, show ${nm}`, callback_data: `sh:name:${o.id}` }], [{ text: '🕶 Yes, anonymously', callback_data: `sh:anon:${o.id}` }], [{ text: 'No thanks', callback_data: `sh:no:${o.id}` }]] } });
 }
 async function shareAnswer(env, q, mode, id) {   // the customer's answer
   const o = await getJ(env, 'order:' + id); if (!o || String(o.chat) !== String(q.message.chat.id) || !o.result || o.share) return;
@@ -1419,6 +1655,7 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
   await done(where === 's' ? '✅ Posted to public' : '✅ Posted to 18+');
   if (o && o.chat) {
     const rw = Math.max(0, Math.round(Number(env.SHOWCASE_REWARD ?? 5)));
+    if (levelsOn(env) && o.user && o.user.id && !o.featured) { const u = await getJ(env, 'user:' + o.user.id), up = u ? addXp(u, XP.feat) : 0; if (u) await putJ(env, 'user:' + u.id, u); o.featured = Date.now(); await saveOrder(env, o); await say(env, o.chat, `🌟 Your edit was featured in our showcase! <b>+${XP.feat} XP</b>`, { reply_markup: { inline_keyboard: scButtons(env).concat([[{ text: '🎮 My level', callback_data: 'level' }]]) } }); return sayUp(env, o.chat, up); }
     if (rw && o.user && !o.featured && earnsFeature(env, o)) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; const b0 = u.credits || 0; u.credits = b0 + rw; bump(u, 'feat', rw); await putJ(env, 'user:' + u.id, u); o.featured = Date.now(); await saveOrder(env, o);
       await say(env, o.chat, `🌟 Your edit was featured in our showcase! +${rw} credits (you have <b>${u.credits}</b>).${milestone(env, b0, u.credits)}`, { reply_markup: { inline_keyboard: scButtons(env) } }); }
     else if (!o.featured) { o.featured = Date.now(); await saveOrder(env, o); await say(env, o.chat, '🌟 Your edit was featured in our showcase!', { reply_markup: { inline_keyboard: scButtons(env) } }); }
@@ -1520,6 +1757,7 @@ async function onUpdate(env, u) {
       const ok = !blocked && o && o.status === 'quote' && o.quote === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
       return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This price is no longer valid. Ask for a new one by writing in this chat.' });
     }
+    if (pq.invoice_payload.startsWith('x:')) { const [, x, st] = pq.invoice_payload.split(':').map(Number), ok = !blocked && levelsOn(env) && xpPacks(env).some(k => k[0] === x && k[1] === st) && st === pq.total_amount; return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'That offer changed. Open /shop again.' }); }
     if (pq.invoice_payload.startsWith('u:')) {
       const o = await getJ(env, 'order:' + pq.invoice_payload.slice(2)), ok = !blocked && canUnlock(env, o) && unlockPrice(env, o) === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
       return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This order expired. Send /order to start again.' });
@@ -1539,7 +1777,7 @@ async function onUpdate(env, u) {
       if (u && !u.why) { u.why = why; await putJ(env, 'user:' + u.id, u); const L = { price: '💰 too expensive', stars: '⭐ not sure how to pay', quality: '👎 didn\'t love the video', later: '⏳ maybe later' };
         try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📝 Survey: ${esc(u.name || q.from.first_name || '')} <code>${u.id}</code>: ${L[why] || why}`, parse_mode: 'HTML', disable_notification: true }); } catch (e) {} }
       try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {}
-      const msg = why === 'price' ? `Thanks for telling me! Short videos start at <b>${fromPrice(env, u)}⭐</b>, and inviting friends with your link earns free credits (/invite).` : why === 'stars' ? STARS_HELP : why === 'quality' ? 'Thanks for being honest! Try another style, or send clips with more movement: it makes a big difference.' : 'No problem! Whenever you\'re ready, send /order.';
+      const msg = why === 'price' ? `Thanks for telling me! Short videos start at <b>${fromPrice(env, u)}⭐</b>, and you can make free ones every day (/level).` : why === 'stars' ? STARS_HELP : why === 'quality' ? 'Thanks for being honest! Try another style, or send clips with more movement: it makes a big difference.' : 'No problem! Whenever you\'re ready, send /order.';
       return say(env, q.message.chat.id, msg, why === 'later' ? undefined : { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my next video', callback_data: 'order' }]] } });
     }
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
@@ -1607,10 +1845,15 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('unl:')) return askUnlock(env, q.message.chat.id, q.from, q.data.slice(4));
     if (q.data.startsWith('rem:')) return remix(env, q.message.chat.id, q.from, q.data.slice(4));
     if (q.data === 'hush') { const u = await getJ(env, 'user:' + q.from.id); if (u) { u.hush = Date.now(); await putJ(env, 'user:' + u.id, u); } return say(env, q.message.chat.id, '🔕 OK, no more reminders. /order whenever you want a video.'); }
+    if (q.data.startsWith('ann:') && isOwner(env, q.from.id)) return annTap(env, q);
     if (q.data === 'hhpost' && isOwner(env, q.from.id)) return happyPost(env, q);
     if (q.data.startsWith('ask0:')) return ask0Answer(env, q);
+    if (levelsOn(env) && q.data === 'daily') return lvDaily(env, q.message.chat.id, q.from);
+    if (levelsOn(env) && q.data === 'level') return showLevel(env, q.message.chat.id, q.from);
+    if (levelsOn(env) && q.data === 'shop') return showShop(env, q.message.chat.id, q.from);
+    if (levelsOn(env) && q.data.startsWith('xp:')) { const [, x, st] = q.data.split(':').map(Number); return buyXp(env, q.message.chat.id, q.from, x, st); }
     if (q.data === 'daily' && creditsOn(env)) return claimDaily(env, q.message.chat.id, q.from);
-    if (q.data === 'invite' && creditsOn(env)) return showInvite(env, q.message.chat.id, q.from);
+    if (q.data === 'invite' && (creditsOn(env) || levelsOn(env))) return showInvite(env, q.message.chat.id, q.from);
     const cd = await getJ(env, 'draft:' + q.message.chat.id); if (!cd) return say(env, q.message.chat.id, 'That order expired. Send /order to start again.');
     if (cd.held) return say(env, cd.chat, 'Please accept the rules first (the button above).');
     if (q.data === 'done') return cd.step === 'song' && !cd.song ? askSong(env, cd) : afterClips(env, cd);
@@ -1626,10 +1869,11 @@ async function onUpdate(env, u) {
       const u = await getJ(env, 'user:' + q.from.id), pk = await quickPick(env, u), dur = Math.floor(cd.song.dur || 0);
       cd.preset = pk.preset; cd.shape = pk.shape; cd.look = ''; cd.quick = true; cd.free = true;
       if (cd.trial && !(u && u.trialUsed)) { cd.trialUse = true; cd.seconds = dur ? Math.min(trialFor(env, u), dur) : trialFor(env, u); return checkout(env, cd); }
+      if (levelsOn(env) && !(await happyFor(env, u))) { delete cd.free; return goLv(env, cd, u); }
       const h = await happyFor(env, u); if (!h) { delete cd.free; await say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, cd); }
       cd.happyUse = h.id; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd);
     }
-    if (q.data.startsWith('p:')) { const L = await allPresets(env), i = Number(q.data.slice(2)); cd.preset = i < 0 ? L[Math.floor(Math.random() * L.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
+    if (q.data.startsWith('p:')) { const L = await allPresets(env), i = Number(q.data.slice(2)); const su = i < 0 && levelsOn(env) ? await getJ(env, 'user:' + q.from.id) : null, O = su && !cd.trial && !cd.tester ? L.filter(n => styleLv(env, L, n) <= lvOf(lvInit(su).xp)) : L; cd.preset = i < 0 ? O[Math.floor(Math.random() * O.length)] : L[i]; if (!cd.preset) return; return askShape(env, cd); }
     if (q.data.startsWith('s:') && SHAPES[q.data.slice(2)]) { cd.shape = q.data.slice(2); return askLook(env, cd); }
     if (q.data.startsWith('lk:') && cd.step === 'look') { const k = q.data.slice(3); cd.look = LOOKS[k] ? k : ''; return askAdv(env, cd); }
     if (q.data.startsWith('av:') && cd.step === 'adv') {
@@ -1643,6 +1887,8 @@ async function onUpdate(env, u) {
       const u = await getJ(env, 'user:' + q.from.id); if (!cd.trial || (u && u.trialUsed)) return say(env, cd.chat, 'Your free trial was already used. Pick a length below.');
       const dur = Math.floor(cd.song.dur || 0); cd.seconds = dur ? Math.min(trialFor(env, u), dur) : trialFor(env, u); cd.free = true; cd.trialUse = true; return checkout(env, cd);
     }
+    if (q.data === 'l:style' && cd.step === 'length') return askPreset(env, cd);
+    if (q.data === 'l:lv' && cd.step === 'length') return goLv(env, cd, await getJ(env, 'user:' + q.from.id));
     if (q.data === 'l:happy' && cd.step === 'length') { const h = await happyFor(env, await getJ(env, 'user:' + q.from.id)); if (!h) return say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); const dur = Math.floor(cd.song.dur || 0); cd.happyUse = h.id; cd.free = true; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd); }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
     if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
@@ -1742,11 +1988,17 @@ async function onUpdate(env, u) {
       await say(env, chat, `✅ Paid, thank you! Your custom edit #${o.id} is being made by hand. It will arrive here.`);
       return sayO(env, o, `✅ #${o.id} paid ${o.paid}⭐. Make it in RhythmForge (✈ Orders → Open in editor), then Deliver. Or send the video in this topic and write /done.`); }
   }
+  if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('x:')) {   // XP from the shop
+    const x = Number(m.successful_payment.invoice_payload.split(':')[1]), st = m.successful_payment.total_amount, u = (await getJ(env, 'user:' + from.id)) || (await userRec(env, from)), up = addXp(u, x);
+    bump(u, 'stars', st); bump(u, 'xpBought', x); u.xpPay = (u.xpPay || []).concat({ at: Date.now(), x, st, charge: m.successful_payment.telegram_payment_charge_id }).slice(-10); await putJ(env, 'user:' + u.id, u);
+    await say(env, chat, `⚡ <b>+${x} XP</b>, thank you!\n\n${lvBar(u)}`, { reply_markup: { inline_keyboard: lvKb() } }); await sayUp(env, chat, up);
+    return TG(env, 'sendMessage', { chat_id: env.OWNER_ID, parse_mode: 'HTML', text: `⚡ ${uName(u)} <code>${u.id}</code> bought +${x} XP for ${st}⭐ (now level ${lvOf(u.xp)}).` });
+  }
   if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('u:')) {   // the free video again, without the watermark
     const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
     if (o) {
       const c = { id: newId(), chat: o.chat, user: o.user, song: o.song, clips: o.clips.filter(x => !x.declined), preset: o.preset, shape: o.shape, look: o.look || '', seconds: o.seconds, created: Date.now(), unlockOf: o.id, paid: m.successful_payment.total_amount, charge: m.successful_payment.telegram_payment_charge_id };
-      for (const k of ['adv', 'seed', 'sections', 'cuts']) if (o[k]) c[k] = o[k];
+      for (const k of ['adv', 'seed', 'sections', 'cuts', 'from']) if (o[k] !== undefined && o[k] !== null) c[k] = o[k];
       o.unlocked = c.id; await saveOrder(env, o);
       await say(env, chat, '💎 Paid, thank you! Your video is being made again without the watermark.');
       return queueOrder(env, c);   // its photos/videos were already approved the first time
@@ -1774,14 +2026,16 @@ async function onUpdate(env, u) {
     }
     const hh = await happyFor(env, su);
     if (hh && !isOwner(env, from.id)) await say(env, chat, `🎉 <b>HAPPY HOUR!</b> Free ${HAPPY_SECS} s videos for the next ${minsLeft(hh)} min. Spots left: <b>${hh.left}</b>. One per person.`, { reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free video', callback_data: 'order' }]] } });
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
   if (isOwner(env, from.id)) { const g = t || (m.caption || '').trim(); if (/^\/(happyhour|sources?|sample|addsong|songs|delsong)\b/.test(g) || ((m.video || m.animation || m.audio || m.document) && /^(sample|addsong)\b/i.test(g))) { if (await growthCmd(env, m, chat, g.replace(/^(sample|addsong)/i, x => x.toLowerCase()))) return; } }
+  if (isOwner(env, from.id) && /^\/announce\b/.test(t || (m.caption || '').trim())) return announceCmd(env, m, chat, t || m.caption.trim());
   if (t === '/language' || t === '/idioma' || t === '/lang') return say(env, chat, '🌐 Choose your language:', { reply_markup: langKb() });
   if (t === '/rules') return say(env, chat, TERMS.replace('By continuing you confirm that:', 'When you order you confirm that:'));
   if (t === '/help') { await say(env, chat, helpText(env)); if (isOwner(env, from.id)) await sayAdmin(env, chat); return; }
   if (t === '/admin' && isOwner(env, from.id)) return sayAdmin(env, chat);
   if (t === '/order') return startOrder(env, chat, from);
+  if (levelsOn(env) && ['/level', '/credits', '/xp', '/shop', '/daily', '/invite'].includes(t)) return t === '/daily' ? lvDaily(env, chat, from) : t === '/invite' ? showInvite(env, chat, from) : t === '/shop' ? showShop(env, chat, from) : showLevel(env, chat, from);
   if (creditsOn(env) && (t === '/daily' || t === '/credits' || t === '/invite')) return t === '/daily' ? claimDaily(env, chat, from) : t === '/invite' ? showInvite(env, chat, from) : showCredits(env, chat, from);
   if (t === '/testinvite' && isOwner(env, from.id)) return testInvite(env, chat);
   if ((t === '/testers' || t === '/tester' || t.startsWith('/tester ')) && isOwner(env, from.id)) {   // testers: free automatic edits, with the bottom tag
@@ -1805,6 +2059,7 @@ async function onUpdate(env, u) {
   if (t.startsWith('/give ') && isOwner(env, from.id)) {
     const [, id, n] = t.split(/\s+/), uid = (id || '').replace(/\D/g, ''), u = uid && ((await getJ(env, 'user:' + uid)) || { id: Number(uid), credits: 0, joined: Date.now(), invites: 0 });
     if (!u || !Number(n)) return say(env, chat, 'Use /give USER_ID NUMBER (the id is in the order topic name or /blocked). Negative numbers take credits away.');
+    if (levelsOn(env)) { const up = addXp(u, Number(n)); await putJ(env, 'user:' + u.id, u); if (Number(n) > 0) { await say(env, u.id, `🎁 RhythmGen gave you <b>+${Math.round(Number(n))} XP</b>!\n\n${lvBar(u)}`, { reply_markup: { inline_keyboard: lvKb() } }); await sayUp(env, u.id, up); } return say(env, chat, `${esc(u.name || u.id)} has ${u.xp} XP now (level ${lvOf(u.xp)}).`); }
     const b0 = u.credits || 0; u.credits = Math.max(0, b0 + Math.round(Number(n))); bump(u, 'gift', u.credits - b0); await putJ(env, 'user:' + u.id, u);
     if (Number(n) > 0) await say(env, u.id, `🎁 RhythmGen gave you ${Math.round(Number(n))} credit${Number(n) === 1 ? '' : 's'}! You have <b>${u.credits}</b> now.${milestone(env, b0, u.credits)}`);
     return say(env, chat, `${esc(u.name || u.id)} has ${u.credits} credits now.`);
@@ -1839,6 +2094,7 @@ async function onUpdate(env, u) {
   if (t === '/followups' && isOwner(env, from.id)) {   // run a round of follow-ups now and say what happened
     const r = await followups(env, true);
     if (r.off) return say(env, chat, 'Follow-ups are switched off (FOLLOWUPS=0).');
+    if (r.busy) return say(env, chat, '📣 An announcement is going out. Follow-ups continue when it is done.');
     return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${fuParts(r.tally)}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.sent >= 7 ? '\nMore are waiting: they go out 7 at a time, every 10 minutes (or send /followups again).' : '') + '\n/stats shows the totals.');
   }
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
@@ -1904,6 +2160,7 @@ async function onUpdate(env, u) {
     if (!f) return say(env, chat, 'Please send the song as an MP3 or M4A file, or a video with the sound.');
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
     o.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
+    for (const k of ['cuts', 'sections', 'from']) delete o[k];   // they were for the old song
     o.status = 'queued'; delete o.claim; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
     await say(env, chat, `✅ Got the new song. Order #${o.id} is back in the queue.`);
     return sayO(env, o, `🎵 #${o.id}: new song arrived, back in the queue.`);
@@ -1984,9 +2241,11 @@ async function askPreset(env, d) {
   if (ri >= 0) rows.push([{ text: '👑 ' + L[ri] + ' (recommended)', callback_data: 'p:' + ri }]);
   for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: (ST[n] ? '⭐ ' : '') + n, callback_data: 'p:' + (i + j) })).filter(b => b.callback_data !== 'p:' + ri));
   rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
+  const pu = levelsOn(env) && !d.tester ? await getJ(env, 'user:' + d.user.id) : null, myLv = pu && !(d.trial && !pu.trialUsed) ? lvOf(lvInit(pu).xp) : 9, lock = n => styleLv(env, L, n) > myLv; let anyLock = false;
+  for (const r of rows) for (const b of r) { const n = L[Number(b.callback_data.slice(2))]; if (n && lock(n)) { b.text = '🔒' + styleLv(env, L, n) + ' ' + b.text; anyLock = true; } }
   const line = n => `<b>${ST[n] ? '⭐ ' : ''}${esc(n)}</b>: ${esc(DESC[n] || (ST[n] && ST[n].d) || 'a custom style')}`;
   const list = (ri >= 0 ? `👑 <b>Recommended:</b> ${line(L[ri])}\n\n` : '') + L.filter((n, i) => i !== ri).map(line).join('\n');
-  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you`, { reply_markup: { inline_keyboard: rows.filter(r => r.length) } });
+  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you${anyLock ? `\n\n🔒 = the level a <b>free</b> video needs for that style (you are level ${myLv}). Paid videos can use every style.` : ''}`, { reply_markup: { inline_keyboard: rows.filter(r => r.length) } });
 }
 
 async function askShape(env, d) {
@@ -1998,11 +2257,20 @@ async function askLength(env, d) {
   d.step = 'length'; await putJ(env, 'draft:' + d.chat, d, 86400);
   const max = maxSecs(env), dur = Math.floor(d.song.dur || 0), fmt = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
   const L = LENGTHS.filter(x => x <= max && x >= minPaid(env) && (!dur || x < dur - 3)), opts = L.map(x => ({ sec: x, label: fmt(x) }));
-  const du = d.tester ? null : await getJ(env, 'user:' + d.user.id), dl = dealFor(du); if (dl) d.deal = dl; else delete d.deal; await putJ(env, 'draft:' + d.chat, d, 86400);
+  const du = d.tester ? null : await getJ(env, 'user:' + d.user.id), dl = offPct(env, du); if (dl) d.deal = dl; else delete d.deal; await putJ(env, 'draft:' + d.chat, d, 86400);
   if (dur && dur <= max && !L.includes(dur)) opts.push({ sec: dur, label: 'Whole song (' + (dur < 60 ? dur + ' s' : Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0')) + ')' });
   if (!opts.length) opts.push({ sec: Math.min(max, dur || max), label: fmt(Math.min(max, dur || max)) });
   const showP = per30(env) && !d.tester; const rows = []; for (let i = 0; i < opts.length; i += 2) rows.push(opts.slice(i, i + 2).map(o => ({ text: o.label + (showP ? ' · ' + withDeal(priceFor(env, o.sec), dl) + '⭐' : ''), callback_data: 'l:' + o.sec })));
-  let note = dl ? `\n🔥 First-order deal: <b>${dl}% off</b> (already in the prices below).` : '';
+  let note = dl && dl !== dealFor(du) ? `\n🏆 Top level: <b>${dl}% off</b> (already in the prices below).` : dl ? `\n🔥 First-order deal: <b>${dl}% off</b> (already in the prices below).` : '';
+  if (levelsOn(env) && !d.tester && !d.custom) {
+    const u = await getJ(env, 'user:' + d.user.id), cap = n => dur ? Math.min(n, dur) : n;
+    const f = d.trial && !(u && u.trialUsed) ? null : await lvFree(env, u), hh = f ? await happyFor(env, u) : null;
+    if (!f) rows.unshift([{ text: `🎁 ${cap(trialFor(env, u))} s · free trial`, callback_data: 'l:trial' }]);
+    else if (!f.ok) note += '\n' + lvWhy(f) + ' You can pay for one now.';
+    else if (styleLv(env, await allPresets(env), d.preset) > f.n) { note += `\n🔒 Free videos with <b>${esc(d.preset)}</b> need level ${styleLv(env, await allPresets(env), d.preset)}. Paid ones can use every style.`; rows.unshift([{ text: '🎨 Pick another style and make it free', callback_data: 'l:style' }]); }
+    else { rows.unshift([{ text: `🎮 ${cap(f.s)} s free · level ${f.n}`, callback_data: 'l:lv' }]); note += `\n🎮 Level ${f.n}: free up to ${f.s} s, with a watermark. ${f.left} left today.`; }
+    if (hh) rows.unshift([{ text: `🎉 ${cap(HAPPY_SECS)} s · happy hour, free`, callback_data: 'l:happy' }]);
+  }
   if (creditsOn(env) && per30(env) && !d.tester) {
     const u = await getJ(env, 'user:' + d.user.id), c = (u && u.credits) || 0;
     const fr = freeLens(env).filter(x => x <= c && (!dur || x <= dur + 3)), fmt2 = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
@@ -2040,7 +2308,7 @@ async function syncDesc(env) {   // per language too: Telegram shows each person
   const free = trialOn(env), ts = trialSecs(env), tc = trialClips(env);
   const sets = { en: [(free ? `🎁 YOUR FIRST VIDEO IS FREE!\n${ts} s · up to ${tc} photos or videos · no payment\n\n` : '') + '🎬 Send a song and your photos or videos: I cut them into a music video synced to the beat.\n\n👇 Press START to make yours', free ? '🎁 First video FREE · music videos cut to the beat of your song' : 'Music videos cut to the beat of your song'] };
   for (const l of Object.keys(DESC_TR)) { const d = DESC_TR[l]; sets[l] = [(free ? d[0].replace('{1}', ts).replace('{2}', tc) : '') + d[1], free ? d[2] : d[3]]; }
-  const keep = k => !((k === 'custom' && !customOn(env)) || (['daily', 'invite', 'credits'].includes(k) && !creditsOn(env)));
+  const keep = k => !((k === 'custom' && !customOn(env)) || (['daily', 'invite'].includes(k) && !creditsOn(env) && !levelsOn(env)) || (k === 'credits' && !creditsOn(env)) || (['level', 'shop'].includes(k) && !levelsOn(env)));
   const cmds = l => CMD_KEYS.map((k, i) => ({ command: k, description: (l === 'en' ? CMD_EN : CMD_TR[l])[i] })).filter(c => keep(c.command));
   const key = await sha(JSON.stringify([sets, cmds('en'), cmds('es')]) + '|v2');
   if (await env.ORDERS.get('meta:desc') === key) return;
@@ -2073,10 +2341,10 @@ async function startOrder(env, chat, from, custom) {
   const u = await onStart(env, from, '');   // make sure every customer has a record (credits, invites)
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const tester = !custom && !!u.tester, trial = !custom && !tester && trialOn(env) && !u.trialUsed;
-const hh = custom || trial || tester ? null : await happyFor(env, u);
+const hh = custom || trial || tester ? null : await happyFor(env, u), lf = custom || trial || tester ? null : await lvFree(env, u);
   const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: !!custom, trial, tester };
   await putJ(env, 'draft:' + chat, d, 86400); await fnStep(env, from.id, 'open');
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : hh ? `🎉 <b>Happy hour:</b> this one can be free (${HAPPY_SECS} s).\n\n` : '') + '🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : hh ? `🎉 <b>Happy hour:</b> this one can be free (${HAPPY_SECS} s).\n\n` : lf ? (lf.ok ? `🎮 <b>Level ${lf.n}:</b> this one can be free, up to ${lf.s} s (${lf.left} left today).\n\n` : lvWhy(lf) + ' You can pay for one now.\n\n') : '') + '🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
 }
 
 // the video's real size and length (sent by the Station): without them Telegram guesses the shape and shows it squashed or stretched
@@ -2195,6 +2463,8 @@ async function migrate(env, st) {   // copy everything from KV into D1, once
 export default {
   async scheduled(ev, env, ctx) {   // a Cron Trigger (every 10 min): follow-ups go out even when no Station is open
     const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
+    const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
+    try { await annRun(ev2); } catch (e) { console.log('announce', e && e.message); }
     try { await followups(st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env); }
     catch (e) { console.log('followups', e && e.message); }
     finally { if (st) try { await st.flush(); } catch (e) { console.log('save failed', e && e.message); } }
@@ -2276,24 +2546,28 @@ async function handle(req, env) {
         return json(req, { ok: true, count: Object.keys(st).length });
       }
       if (path === '/api/styles/del') { const st = await myStyles(env); delete st[url.searchParams.get('name') || '']; await putJ(env, 'styles', st); return json(req, { ok: true }); }
+      const setPart = x => {   // 🎯 the part of the song shown in the panel (start in seconds; for your own edit also its length)
+        const f = Number(url.searchParams.get('from')), l = Number(url.searchParams.get('len')); if (!url.searchParams.has('from') || !isFinite(f) || f < 0) return;
+        x.from = Math.round(f * 1000) / 1000; if (x.clips && !x.user && l > 0) x.partLen = l;
+      };
       if (path === '/api/sections' && req.method === 'POST') {   // hand-set calm/medium/hard sections for one order (or your edit); [] = automatic again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad sections.', 400); }
         L = (Array.isArray(L) ? L : []).filter(x => x && isFinite(x.t) && ['quiet', 'mid', 'high'].includes(x.level)).slice(0, 300).map(x => ({ t: Math.max(0, Math.round(x.t * 1000) / 1000), level: x.level }));
         const id = url.searchParams.get('order');
-        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); if (L.length) b.sections = L; else delete b.sections; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.sections = L; else delete b.sections; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
-        if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+        setPart(o); if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/cuts' && req.method === 'POST') {   // ✂ your own cut marks (seconds into the song) for one order or your edit; [] = automatic cuts again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad cuts.', 400); }
         L = (Array.isArray(L) ? L : []).map(Number).filter(t => isFinite(t) && t > 0).map(t => Math.round(t * 1000) / 1000).sort((a, b) => a - b).slice(0, 3000);
         const id = url.searchParams.get('order');
-        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
-        if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+        setPart(o); if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue' && !helper) { try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
+      if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
