@@ -1978,7 +1978,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       // Cropping the sides of a wide clip into a tall cell reads fine (focus tracking keeps the
       // subject); cropping the top/bottom of a tall clip cuts heads off, so that case letterboxes sooner.
       var taller = clip.w && clip.h && (clip.w / clip.h) < (shot.rect.w / shot.rect.h);
-      fit = (taller ? loss > 0.45 : loss > 0.72) ? 'fitBlur' : 'fill';
+      var ca = clip.w && clip.h ? clip.w / clip.h : 1, va = S.comp.w / S.comp.h;
+      // the other way round from the video (a square counts too): only a small crop is allowed. Same way round: as before.
+      var other = va >= 1 ? taller && ca <= 1.05 : !taller && ca >= 0.95;
+      fit = loss > (other ? 0.24 : taller ? 0.45 : 0.76) ? 'fitBlur' : 'fill';
     }
     shot.fit = fit;
 
@@ -2805,7 +2808,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       about: 'Rebuilt from a frame-by-frame study of a NoodleDude PMV: mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
       settings: {
         timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 2, burst: 0.08, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: false, pushAmount: 0, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1 },
-        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'fill', focus: true },
+        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'smart', focus: true },
         select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: false, colorMatch: true, colorStrength: 0.7, autoColor: 0.5 },
         fx: { intensity: 1, flash: { on: false, amt: 0.25, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
           glow: { on: true, amt: 0.22, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0 }, blur: { on: true }, drift: 0.08, react: 0.3, look: 'pinkpop', vignette: 0.08, grain: 0.03, letterbox: 0,
@@ -2875,7 +2878,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       about: 'Grids and triptychs where every clip moves on the same beats (run Find movement first), the clips on screen colour-matched to each other and picked with similar colours, a riser into every drop.',
       settings: {
         timing: { density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 2, burst: 0.2, rampProb: 0.05, velProb: 0.15, freezeProb: 0.3, pushIn: true, pushAmount: 3, snap: 'grid', motionSync: 1, syncPanels: true, syncPrefer: 1 },
-        layout: { mode: 'dynamic', dynamicSet: ['triptych', 'grid4', 'cols4', 'split2'], changeBars: 4, gap: 6, multiCut: 'together', transFrames: 5, fit: 'fill', focus: true, echo: 0.3, echoDelay: 0.5 },
+        layout: { mode: 'dynamic', dynamicSet: ['triptych', 'grid4', 'cols4', 'split2'], changeBars: 4, gap: 6, multiCut: 'together', transFrames: 5, fit: 'smart', focus: true, echo: 0.3, echoDelay: 0.5 },
         select: { screenMatch: 0.7, colorGroup: 1, consistency: 0.9, energyMatch: 0.8 },
         fx: { intensity: 1, follow: 0, pulse: 0.8, pulseShape: 'build', barAccent: 0.7, glow: { on: true, amt: 0.4, style: 'soft' }, chroma: { on: true, amt: 0.3, prob: 0.2 }, shake: { on: true, amt: 0.3, prob: 0.15 },
           riser: { on: true, beats: 8, amt: 0.8, curve: 2 }, cine: { bars: 'build', beat: 0.6, dof: false }, trans: { on: true, prob: 0.25, frames: 4, types: ['stagger', 'zoom'] } }
@@ -2927,7 +2930,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       about: 'Cock Hero, rebuilt from a NoodleDude cock-hero PMV: a beat bar of soft pink dots that glide into a white ring on the beat, playing stroke patterns that change every few bars (slow ones when calm, busier when loud: 1 · 1-2-3, 1-2 · 1-2, 1-2-3-4 · hold… never more than 4 strokes in a row except every-beat runs), holding each for about 8 bars, each named for a moment above the bar; the bar before a drop holds still; no tick sound; mirrored triptych (40 % centre, 30 % sides) nearly all the time; every cut on a beat; the centre holds one or two bars and changes on the downbeat while the sides cut every two beats; no added bounce or shake: each clip is retimed so its own movement lands on the beats; hard cuts, with a rare light-burst zoom on drops; one pink-lavender / blue grade over everything.',
       settings: {
         timing: { density: 'adaptive', quietBeats: 4, midBeats: 2, highBeats: 2, burst: 0.08, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: false, pushAmount: 0, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1 },
-        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'fill', focus: true },
+        layout: { mode: 'triptych', changeBars: 8, gap: 0, centerWidth: 0.4, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'smart', focus: true },
         select: { energyMatch: 0.8, consistency: 1.2, focusMatch: 0.9, chapters: false, colorMatch: true, colorStrength: 0.7, autoColor: 0.5 },
         audio: { bar: { mode: 'off', vol: 0.6, strong: true } },
         text: { on: false },
@@ -4096,11 +4099,12 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var ffx = L.ff ? L.ff.x : sh.focus.fx, ffy = L.ff ? L.ff.y : sh.focus.fy;
         dx = Math.max(-(W2 - r.w) / 2, Math.min((W2 - r.w) / 2, (sh.focus.tx - 0.5) * r.w - (ffx - 0.5) * W2));
         dy = Math.max(-(H2 - r.h) / 2, Math.min((H2 - r.h) / 2, (sh.focus.ty - 0.5) * r.h - (ffy - 0.5) * H2));
+        if (sh.ftrack && H2 > r.h) dy = Math.max(dy, (H2 - r.h) / 2 * 0.7);   // at most 15 % of what is cut comes off the top
         if (sh.mirror) dx = -dx;
       }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform4f(u.uCell, r.cx, r.cy, r.w, r.h); gl.uniform2f(u.uSrc, sw, shh);
-      gl.uniform1f(u.uScale, base * (mode === 'bg' ? 1.12 : L.k)); gl.uniform2f(u.uOff, mode === 'bg' ? 0 : dx + L.ox, mode === 'bg' ? 0 : dy + L.oy);
+      gl.uniform1f(u.uScale, base * (mode === 'bg' ? 1.12 : mode === 'fit' && L.k > 1 ? (L.k < 1.25 ? 1 + (L.k - 1) * 0.3 : L.k - 0.175) : L.k)); gl.uniform2f(u.uOff, mode === 'bg' ? 0 : dx + L.ox, mode === 'bg' ? 0 : dy + L.oy);
       gl.uniform1f(u.uRot, mode === 'bg' ? 0 : L.rot); gl.uniform1f(u.uMirror, sh.mirror ? -1 : 1); gl.uniform1f(u.uOpacity, L.opacity);
       gl.uniform1f(u.uLod, mode === 'bg' ? 5.5 : 0); gl.uniform1f(u.uFit, mode === 'fit' ? 1 : 0); gl.uniform1f(u.uFlash, L.flash); gl.uniform1f(u.uDim, mode === 'bg' ? 0.5 : 1);
       gl.uniform3f(u.uBlur, mode === 'bg' ? 0 : L.blurX, mode === 'bg' ? 0 : L.blurY, mode === 'bg' ? 0 : L.blurZoom); gl.uniform1f(u.uBlurN, BQ.shot); gl.uniform1f(u.uGauss, BQ.gauss);
