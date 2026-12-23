@@ -633,6 +633,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       <label class="row" title="Chromatic aberration that is always there, on top of the hits."><span>Constant chroma</span><input type="range" data-k="fx.chromaBase" min="0" max="2" step="0.05"><output></output></label>
       <label class="row" title="3D camera: the frame sways in perspective and tilts hard on drops and strong bars."><span>3D tilt</span><input type="range" data-k="fx.tilt" min="0" max="1.5" step="0.05"><output></output></label>
       <label class="row" title="Lands each clip's own movement (up/down, side to side or toward/away) on the beats (needs Find movement in the AI tab). Share of shots it is tried on."><span>Movement on beat</span><input type="range" data-k="timing.motionSync" min="0" max="1" step="0.05"><output data-pct="1"></output></label>
+      <label class="row" title="On the loud parts, a clip whose own movement lands on the beat stays for 4 hits, as a triptych or mirrored. The mirrored sides move on the same beats and switch partway. How often it happens; 0 = never. Needs Find movement in the AI tab (the Station does it by itself on orders)."><span>Hold for 4 hits</span><input type="range" data-k="timing.syncHold" min="0" max="1" step="0.05"><output data-pct="1"></output></label>
       <div class="checks"><label title="When several clips are on screen, every clip with a clear rhythm gets its movement landed on the same beats, so they all move together (one can sway side to side while another bounces)."><input type="checkbox" data-k="timing.syncPanels"> Sync movement across clips on screen</label></div>
       <label class="row" title="On multi-clip screens, how strongly clips with a clear rhythm are preferred, so more panels can move together."><span>Prefer moving clips</span><input type="range" data-k="timing.syncPrefer" min="0" max="1.5" step="0.05"><output></output></label>
       <label class="row" title="The frame bounces with the subject's own movement, like animating scale and position on an adjustment layer by hand (needs Find movement)."><span>Follow the bounce</span><input type="range" data-k="fx.follow" min="0" max="1.5" step="0.05"><output></output></label>
@@ -1469,6 +1470,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         snapTolMs: 70,
         rampProb: 0.2, rampSlow: 0.5,   // arc ramp (fast-slow-fast): slow-part speed; fast part = 1 / slow (50% <-> 200%)
         stutter: true,
+        syncHold: 0.7,            // loud parts: how often a clip moving on the beat is held for 4 of its hits (0 = never)
         motionSync: 0.7, syncPanels: true, syncPrefer: 0.6,                // share of shots whose clip has a measured bounce that get it landed on the beats                  // the last two beats before a drop repeat in shorter and shorter slices
         rampSlowPart: 0.6,              // share of the shot that plays slow (the rest is split between the fast start and end)
         rampFastMax: 1,                 // the fast start / end each last at most this many beats (0 = no limit), so long shots stay mostly slow
@@ -2082,7 +2084,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     while (bi < beats.length && beats[bi] <= s.t0 + 0.03) bi++;
     bi += step - 1;
     for (var k = 1; k < h.length && bi < beats.length; k++, bi += step) {
-      if (beats[bi] > end - 0.02) break;
+      if (beats[bi] > end + (s.mom ? 0.05 : -0.02)) break;
       var last = map[map.length - 1];
       if (h[k] <= last[1] + 0.01 || h[k] > dur) continue;
       map.push([beats[bi], h[k]]);
@@ -2110,6 +2112,64 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var out = [];
     for (i = 0; i < list.length; i++) { var k = 1; for (j = 0; j < curves.length; j++) k *= evalAt(curves[j], list[i]); out.push({ t: list[i], k: Math.round(k * 10000) / 10000 }); }
     return out;
+  }
+
+  /** How well a clip's movement fits 4 hits, one every `step` beats: null, or a cost (0 = perfect speed and a very clear rhythm). */
+  function momentFit(c, step, beatLen, hitsN) {
+    var m = c.motion; if (c.still || !m || !m.peaks || !(m.strength >= 0.3) || !motionLib()) return null;
+    var lo = c.range ? c.range[0] : 0, hi = c.range ? c.range[1] : c.duration, p = motionLib().pick(m, hitsN * step * beatLen, beatLen, lo, hi - 0.05, null, null, step);
+    return p ? Math.abs(Math.log(p.speed)) * 1.4 + (1 - Math.min(1, m.strength)) : null;
+  }
+  /** Rewrites the cuts and layout segments of the loud parts so some bars hold one clip for 4 hits. */
+  function syncMoments(tl, an, st, S, clips) {
+    var amt = clamp(S.timing.syncHold || 0, 0, 1), beats = an.beats, nb = beats.length, fps = S.comp.fps, L = S.layout;
+    if (!(amt > 0) || nb < 12 || (S.manual && S.manual.mode === 'only')) return 0;
+    var bl = (beats[nb - 1] - beats[0]) / (nb - 1), snap = function (t) { return Math.round(t * fps) / fps; }, r2 = rng((S.seed || 1) + 7717), count = 0;
+    var steps = [1, 2].map(function (q) { var f = clips.filter(function (c) { return momentFit(c, q, bl, 4) !== null; }); return { step: q, n: f.length, D: 4 * q * bl }; }).filter(function (x) { return x.n > 0 && x.D >= 1.1 && x.D <= 6.5; });
+    if (steps.some(function (x) { return x.n >= 3; })) steps = steps.filter(function (x) { return x.n >= 3; });   // enough clips for a centre and two different sides
+    if (!steps.length) return 0;
+    var busy = (S.rapid || []).concat(autoRapidParts(S, st, an)).filter(function (r) { return r && r.t1 > r.t0 && r.rate > 0; }).concat(scrollParts(S, st, an)).map(function (r) { return [r.t0, r.t1]; });
+    (S.holds || []).forEach(function (h) { if (h && h.beats > 0) busy.push([h.t, h.t + h.beats * bl]); });
+    if (S.story && S.story.on && S.story.beats) S.story.beats.forEach(function (b) { if (b.full) busy.push([b.t, b.t + b.dur]); });
+    tl.segs.forEach(function (g) { if (g.cascade) busy.push([g.t0, g.t1]); });
+    tl.cuts.forEach(function (c) { if (c.manual) busy.push([c.t, c.t + 0.01]); });
+    var bpb = st.beatsPerBar, gap = Math.max(1, Math.round(0.6 + 5 * (1 - amt))) + (steps.every(function (x) { return x.n < 4; }) ? 1 : 0), next = 0, lastSec = -1, tall = S.comp.h > S.comp.w * 1.1, turn = Math.floor(r2() * 3);
+    var L2 = merge(L, { mirrorSides: true, centerWidth: clamp(L.centerWidth || 0.36, 0.34, 0.44) }), sides = [[2], [2, 3], [2], [3]];
+    for (var b = 0; b < nb; b++) {
+      if (((b - st.downbeatPhase) % bpb + bpb) % bpb !== 0) continue;
+      var si = tl.secIdx(beats[b] + 0.01), sec = st.sections[si]; if (!sec || sec.level !== 'high') continue;
+      if (si !== lastSec) { lastSec = si; next = b; }   // every loud part opens with one, right on the drop
+      if (b < next) continue;
+      var tot = 0, roll, pickS = null; steps.forEach(function (x) { tot += x.n; }); roll = r2() * tot;
+      steps.some(function (x) { roll -= x.n; pickS = x; return roll <= 0; });
+      var fits = function (x) { var e = b + 4 * x.step; if (e >= nb) return false; var a = beats[b] - 0.02, z = beats[e] + 0.02; return beats[e] <= sec.t1 + 0.1 && !busy.some(function (q) { return q[0] < z - 0.05 && q[1] > a + 0.05; }); };
+      if (!fits(pickS)) { pickS = steps.filter(fits)[0]; if (!pickS) continue; }
+      var stp = pickS.step, ta = snap(beats[b]), tb = snap(beats[b + 4 * stp]), name = L.mode === 'single' ? 'single' : (turn % 3 === 2 ? 'mirror' : 'triptych'), inner = name === 'triptych' ? sides[turn % 4] : [];
+      turn++;
+      // cuts: one at the start, the side switches, one at the end
+      var at = [b].concat(inner.map(function (h) { return b + h * stp; }), [b + 4 * stp]), had = {};
+      tl.cuts.forEach(function (c) { had[Math.round(c.t * fps)] = c; });
+      tl.cuts = tl.cuts.filter(function (c, q) { return !q || c.t < ta - 1.5 / fps || c.t > tb + 1.5 / fps; });
+      at.forEach(function (k) {
+        var t = snap(beats[k]), old = had[Math.round(t * fps)]; if (t < 2 / fps) return;
+        tl.cuts.push({ t: t, beat: k, bar: ((k - st.downbeatPhase) % bpb + bpb) % bpb === 0, drop: !!(old && old.drop), level: levelAt(st.sections, t + 0.01).level, energy: st.beatEnergy[k] });
+      });
+      tl.cuts.sort(function (x, y) { return x.t - y.t; });
+      // layout: the moment, then whatever would have been on screen
+      var host = null; tl.segs.forEach(function (g) { if (g.t0 <= tb + 1.5 / fps) host = g; });
+      tl.segs = tl.segs.filter(function (g) { return g.t0 < ta - 1.5 / fps || g.t0 > tb + 1.5 / fps; });
+      tl.segs.push({ t0: ta < 2 / fps ? 0 : ta, layout: name, cells: layoutCells(name, L2, tall), mom: stp });
+      if (host) tl.segs.push({ t0: tb, layout: host.layout, cells: host.cells, echo: host.echo });
+      tl.segs.sort(function (x, y) { return x.t0 - y.t0; });
+      count++; next = b + 4 * stp + gap * bpb;
+    }
+    if (!count) return 0;
+    for (var i = 0; i < tl.cuts.length; i++) tl.cuts[i].t1 = i + 1 < tl.cuts.length ? tl.cuts[i + 1].t : tl.end;
+    var cutAt = function (t) { for (var q = 0; q < tl.cuts.length; q++) if (tl.cuts[q].t >= t - 0.5 / fps) return q; return tl.cuts.length; };
+    tl.segs.forEach(function (g) { g.cut0 = cutAt(g.t0); });
+    tl.segs = tl.segs.filter(function (g, q) { return g.cut0 < tl.cuts.length && (q === tl.segs.length - 1 || tl.segs[q + 1].cut0 > g.cut0); });
+    tl.segs.forEach(function (g, q) { var nx = tl.segs[q + 1]; g.t0 = tl.cuts[g.cut0].t; g.cut1 = nx ? nx.cut0 : tl.cuts.length; g.t1 = nx ? tl.cuts[nx.cut0].t : tl.end; });
+    return count;
   }
 
   // ---------- main entry ------------------------------------------------------
@@ -2147,7 +2207,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var byId = {};
     for (i = 0; i < clips.length; i++) byId[clips[i].id] = clips[i];
 
-    var tl = buildTimeline(an, st, S, rand), cuts = tl.cuts, segs = tl.segs;
+    var tl = buildTimeline(an, st, S, rand), moments = syncMoments(tl, an, st, S, clips), cuts = tl.cuts, segs = tl.segs;
     var nSlots = 1;
     for (i = 0; i < segs.length; i++) nSlots = Math.max(nSlots, segs[i].cells.length);
 
@@ -2172,7 +2232,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var starts = [], lastMainCH = cuts[seg.cut0] ? cuts[seg.cut0].t : 0, beatLenCH = an.beats && an.beats.length > 1 ? (an.beats[an.beats.length - 1] - an.beats[0]) / (an.beats.length - 1) : 0.5;
         for (k = seg.cut0; k < seg.cut1; k++) {
           var rel = k - seg.cut0, take;
-          if (L.multiCut === 'centerHold' && centred && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
+          if (seg.mom) take = rel === 0 || !cells[j].main;   // held for 4 hits: only the sides switch
+          else if (L.multiCut === 'centerHold' && centred && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
             var holdB = (cuts[k].level === 'high' ? (L.mainBeatsHigh || 4) : (L.mainBeats || 8)) * beatLenCH;
             take = !!cuts[k].bar && cuts[k].t - lastMainCH >= holdB - 0.06;
           }
@@ -2185,7 +2246,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           var c0 = cuts[starts[k]], t1 = k + 1 < starts.length ? cuts[starts[k + 1]].t : seg.t1;
           var sh = {
             id: 0, slot: j, seg: i, t0: c0.t, t1: t1, rect: seg.rects[j], main: cells[j].main, mirror: false,
-            level: c0.level, energy: c0.energy, bar: c0.bar, drop: c0.drop, first: k === 0, beats: 0, vel: !!(c0.vel && cells[j].main), sec: tl.secIdx(c0.t + 0.01),
+            mom: seg.mom || 0, level: c0.level, energy: c0.energy, bar: c0.bar, drop: c0.drop, first: k === 0, beats: 0, vel: !!(c0.vel && cells[j].main), sec: tl.secIdx(c0.t + 0.01),
             scaleCurves: []
           };
           // Layout morph: at a layout change the cell animates from its old size, so start
@@ -2242,7 +2303,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var s = shots[i], D = s.t1 - s.t0, key = s.slot + '@' + Math.round(s.t0 * fps), pin = pins && pins[key];
       s.id = i; s.beats = D / beatLen;
       s.freeze = 0; s.ramp = null; s.trans = null; s.outTrans = null; s.tail = 0; s.pinned = !!pin && !pin.story; s.fromStory = !!(pin && pin.story);
-      var storyHand = s.fromStory;
+      var storyHand = s.fromStory || !!s.mom;   // (a held moment has no freeze or speed ramp either)
       if (!storyHand && s.drop && s.main && rand() < T.freezeProb && D > beatLen * 1.5) s.freeze = Math.round(Math.min(beatLen, D / 2) * fps) / fps;
       if (!storyHand && !s.freeze && s.vel && s.beats >= 1.9) {
         var marks = [0];
@@ -2317,6 +2378,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       if (!hasPool[role]) poolFallback++;
       var secCh = CH ? CH.sec[s.sec] : -1;
       var castR = castRules(s, role), castOk = castFilter(castR, clips);
+      var momN = s.mom ? Math.max(1, Math.round((s.t1 - s.t0) / beatLen / s.mom)) : 0, momAny = s.mom && clips.some(function (c) { return momentFit(c, s.mom, beatLen, momN) !== null; });
       var allowed = function (c) { return (!hasPool[role] || poolOk(c, role)) && (secCh < 0 || CH.clip[c.id] === secCh || castR.only) && castOk(c); };
       if (secCh >= 0 && !castR.only) { var nOk = 0; for (j = 0; j < clips.length && nOk < 3; j++) if (allowed(clips[j])) nOk++; if (nOk < 3) secCh = -1; } // too few clips in this chapter: use all
       if (pin && chosen && pin.hits && pin.hits.length >= 2) { s.hits = pin.hits.slice(); s.hitStep = pin.hitStep || 1; }
@@ -2325,6 +2387,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var onScreen = {}, list = [];
         for (k = 0; k < active.length; k++) onScreen[active[k].clipId] = true;
         for (j = 0; j < clips.length; j++) if (allowed(clips[j])) list.push(clips[j]);
+        if (momAny) { var lm = list.filter(function (c) { return momentFit(c, s.mom, beatLen, momN) !== null; }); if (lm.length) list = lm; }
         if (S.select.order === 'library') {
           for (k = 0; k < list.length; k++) { var cand = list[(cursorOrder[role] + k) % list.length]; if (!onScreen[cand.id] || k === list.length - 1) { chosen = cand; cursorOrder[role] = (cursorOrder[role] + k + 1) % list.length; break; } }
         } else {
@@ -2367,13 +2430,14 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
             var pf = lastInSlot[s.slot].achieved, fdx = (c.focus.x - pf.tx) * s.rect.w / Math.max(s.rect.w, s.rect.h), fdy = (c.focus.y - pf.ty) * s.rect.h / Math.max(s.rect.w, s.rect.h);
             cost += Sel.focusMatch * 1.4 * Math.sqrt(fdx * fdx + fdy * fdy) * (1 - 0.6 * Math.min(1, cropLoss(c, s.rect) * 2.5));
           }
+          if (s.mom) { var mf = momentFit(c, s.mom, beatLen, momN); cost += mf === null ? 16 : mf * (s.main ? 2.5 : 1.5); var ls = lastInSlot[s.slot]; if (!s.main && ls && ls.seg === s.seg && ls.clipId === c.id) cost += 6; }   // the sides really change (to the centre's clip if nothing else fits)
           cost += rand() * 0.25;
           if (cost < bestCost) { bestCost = cost; chosen = c; }
         }
       }
       // Motion sync: the clip's own low points (bounces, steps, hits) land on the beats
       // Per-clip hold: a clip set to hold N beats stays on in this panel that long (the panel's next cuts are skipped, within this layout)
-      var HB = chosen.hold > 0 ? chosen.hold : 0;
+      var HB = chosen.hold > 0 && !s.mom ? chosen.hold : 0;
       if (HB && !s.fromStory && s.t1 - s.t0 < HB * beatLen - 1e-3) {
         var hEnd = Math.min(s.t0 + HB * beatLen, segs[s.seg].t1), grew = false;
         for (k = i + 1; k < shots.length && shots[k].t0 < hEnd - 1e-3; k++) {
@@ -2385,10 +2449,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       }
       var MO = chosen.motion;
       var multi = segs[s.seg] && segs[s.seg].cells.length > 1 && T.syncPanels; // several clips on screen: every panel's motion lands on the same beats
-      if (T.motionSync > 0 && !s.hits && !s.fromStory && !chosen.still && MO && MO.peaks && MO.strength >= 0.25 && s.t1 - s.t0 >= beatLen * 1.5 && (multi || rand() < T.motionSync)) {
+      if ((T.motionSync > 0 || s.mom) && !s.hits && !s.fromStory && !chosen.still && MO && MO.peaks && MO.strength >= 0.25 && (s.mom || s.t1 - s.t0 >= beatLen * 1.5) && (multi || s.mom || rand() < T.motionSync)) {
         var lo2 = chosen.range ? chosen.range[0] : 0, hi2 = chosen.range ? chosen.range[1] : chosen.duration, pref = null;
         if (multi) for (k = 0; k < active.length; k++) if (active[k].seg === s.seg && active[k].hitStep && active[k].t1 > s.t0) { pref = active[k].hitStep; break; }
-        var mp = motionLib() && motionLib().pick(MO, s.t1 - s.t0, beatLen, lo2, hi2 - 0.05, rand, pref);
+        var mp = motionLib() && ((s.mom && motionLib().pick(MO, momN * s.mom * beatLen, beatLen, lo2, hi2 - 0.05, rand, null, s.mom)) || motionLib().pick(MO, s.t1 - s.t0, beatLen, lo2, hi2 - 0.05, rand, s.mom || pref));
         if (mp) { s.hits = mp.hits; s.hitStep = mp.step; s.motionSynced = true; }
       }
       fillShot(s, chosen, { S: S, used: used, cursor: cursor, beats: an.beats, rand: rand, target: target, prevFocus: lastInSlot[s.slot] ? lastInSlot[s.slot].achieved : null, fixedIn: pin && byId[pin.clipId] ? pin.srcIn : undefined, exactIn: pin && pin.story && byId[pin.clipId] ? pin.srcIn : undefined });
@@ -2472,7 +2536,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
         var m = JSON.parse(JSON.stringify(shots[k]));
         m.slot = j; m.rect = segs[i].rects[j]; m.mirror = true; m.main = false; m._mo = shots[k].id;
         // the mirrored copy plays its clip a little earlier or later, so the two sides never move in lockstep
-        var mo = (L.mirrorOffset || 0) * beatLen;
+        var mo = segs[i].mom ? 0 : (L.mirrorOffset || 0) * beatLen;   // a held moment: both sides exactly together
         if (mo > 0 && !m.still) { if (m.srcOut + mo > (m.srcMax || 1e9) - 0.05) mo = -mo; if (m.srcIn + mo < 0) mo = 0; m.srcOff = mo; }
         if (m.trans && m.trans.dir) m.trans.dir = [-m.trans.dir[0], m.trans.dir[1]];
         extra.push(m);
@@ -5531,7 +5595,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
    * Returns {hits: [source times], step: beats per hit} or null when the bounce can't be matched
    * without playing the clip at less than 0.6x or more than 1.7x.
    */
-  function pick(m, D, beatLen, lo, hi, rand, prefStep) {
+  function pick(m, D, beatLen, lo, hi, rand, prefStep, onlyStep) {
     if (!m || !m.peaks || m.peaks.length < 3 || !(m.period > 0)) return null;
     var pk = m.peaks.filter(function (p) { return p >= lo && p <= hi; });
     if (pk.length < 3) return null;
@@ -5539,7 +5603,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     [1, 2].forEach(function (stride) {
       [1, 2, 4].forEach(function (step) {
         var speed = m.period * stride / (step * beatLen), score = Math.abs(Math.log(speed)) + (prefStep && step !== prefStep ? 0.5 : 0); // panels on screen together prefer the same step, so they move together
-        if (speed < 0.6 || speed > 1.7) return;
+        if (speed < 0.6 || speed > 1.7 || (onlyStep && (step !== onlyStep || stride > 1))) return;   // a held moment: exactly one move per hit, so all panels go down and up together
         var need = Math.floor(D / (step * beatLen) + 1e-6) + 1, starts = [];
         for (var i = 0; i + (need - 1) * stride < pk.length; i++) starts.push(i);
         if (!starts.length) return;
