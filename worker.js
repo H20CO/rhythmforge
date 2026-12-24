@@ -1210,6 +1210,35 @@ async function partsStart(env, id, fileId, url) {
   const n = Math.min(4, Number(url.searchParams.get('parts')) || 0); if (!n || !fileId) { await env.ORDERS.delete('rparts:' + id); return undefined; }
   const t = Math.random().toString(36).slice(2, 12); await putJ(env, 'rparts:' + id, { t, n, f: fileId, ids: [], at: Date.now() }, 30 * 86400); return t;
 }
+// Every edit of yours is remembered by itself for 30 days (mine:e:<key>), found again by its Redo button or by the video you reply to
+const MINE_KEEP = 30 * 86400;
+async function findMine(env, key, msg) {   // {e: the edit} | {order: id} | {old: true} (made before edits were remembered one by one) | {}
+  if (!key && msg && msg.reply_markup) for (const b of (msg.reply_markup.inline_keyboard || []).flat()) {
+    const d = b.callback_data || ''; if (d.startsWith('mine:redo:')) key = d.slice(10); else if (/^o:\w+$/.test(d)) return { order: d.slice(2) };
+  }
+  const v = msg && (msg.video || msg.document || msg.animation), u = v && v.file_unique_id;
+  if (!key && u) key = await env.ORDERS.get('mine:u:' + u);
+  if (key) { const e = await getJ(env, 'mine:e:' + key); return e ? { e } : { gone: true }; }
+  if (!v) return {};
+  const l = await getJ(env, 'mine:last'); if (l && ((l.result && l.result.file_id === v.file_id) || (u && await env.ORDERS.get('bc:last:mine') === u))) return { e: l };
+  return { old: true };
+}
+async function redoReply(env, m, from, wh) {   // /redo: alone = your last edit, as a reply to a finished video = that one
+  const R = m.reply_to_message, msg = { chat: m.chat, message_id: m.message_id, message_thread_id: m.message_thread_id };
+  if (!R || R.forum_topic_created) return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: msg } });
+  const f = await findMine(env, '', R);
+  if (f.order) return onUpdate(env, { callback_query: { id: '0', data: 'o:' + f.order, from, message: R } });
+  if (f.e) return redoMineEdit(env, f.e, wh);
+  return TG(env, 'sendMessage', Object.assign({ text: f.gone ? 'That edit is no longer kept (30 days).' : f.old ? "I can't find the files of that video: it isn't one of your own edits, or it was made before I kept each edit separately. Your latest edit: send /redo without replying." : 'Reply /redo to a finished video, or send /redo by itself for your latest edit.' }, wh));
+}
+async function redoMineEdit(env, last, wh) {
+  if (await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 });
+  const cur = await getJ(env, 'mine'); if (cur && (cur.song || (cur.clips || []).length)) return TG(env, 'sendMessage', Object.assign({ text: 'You have another edit in progress. Send /newedit first, then redo again.' }, wh));
+  const back = Object.assign({}, last, { redoJob: last.job || null, where: wh }); delete back.job; delete back.sentAt; delete back.result;
+  await putJ(env, 'mine', back, 7 * 86400);
+  const what = (last.song && last.song.name ? '\n🎵 ' + esc(last.song.name) : '') + ` · ${(last.clips || []).length} clips` + (last.sentAt ? ' · made ' + new Date(last.sentAt - 6 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '');
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: (back.redoJob ? `🔁 Ready to redo: ${esc(back.redoJob.preset || '')}${back.redoJob.look ? ' · look ' + esc(back.redoJob.look) : ''}. Open the Station → 🎬 My edit → <b>🔁 Redo (same settings)</b>.` : '🔁 The files are back. Open RhythmForge → 🎬 My edit → ✨ Open in editor or ⚡ Auto-generate.') + what }, wh));
+}
 async function promoJob(env, only) {   // what the Station needs for the next before/after: the raw clips and the finished video
   const L = (await getJ(env, 'promoq')) || [];
   for (const id of L) {
@@ -1549,7 +1578,7 @@ Station buttons: ▶ Start / ■ Stop, 🖥 PC 1080p (50 files) / 📱 Phone 720
 
 <b>Your own edits</b>
 Send a song + photos/videos to me here (or in the 🎬 My edits topic: /myedits in your group makes it). Then RhythmForge → ✈ Orders → 🎬 My edit → Open in editor; the finished edit comes back to the same place.
-/mine: what's in your edit · /newedit: start over · /redo: bring back your last edit (7 days) to make it again
+/mine: what's in your edit · /newedit: start over · /redo: bring back your last edit to make it again; reply /redo to any finished edit (30 days) to redo that one
 A video with the caption "song" is used as the song.
 
 <b>Showcase channels</b>
@@ -1803,14 +1832,11 @@ async function onUpdate(env, u) {
       delete st[n]; await putJ(env, 'styles', st);
       return TG(env, 'sendMessage', { chat_id: q.message.chat.id, text: `🗑 Deleted the style "${n}".` });
     }
-    if (q.data === 'mine:redo' && isOwner(env, q.from.id)) {
-      if (await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 });
-      const last = await getJ(env, 'mine:last'), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
-      if (!last) return TG(env, 'sendMessage', Object.assign({ text: 'Nothing to redo: the last edit is kept for 7 days.' }, wh));
-      const cur = await getJ(env, 'mine'); if (cur && (cur.song || (cur.clips || []).length)) return TG(env, 'sendMessage', Object.assign({ text: 'You have another edit in progress. Send /newedit first, then tap Redo again.' }, wh));
-      const back = Object.assign({}, last, { redoJob: last.job || null, where: wh }); delete back.job; delete back.sentAt;
-      await putJ(env, 'mine', back, 7 * 86400);
-      return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: back.redoJob ? `🔁 Ready to redo: ${esc(back.redoJob.preset || '')}${back.redoJob.look ? ' · look ' + esc(back.redoJob.look) : ''}. Open the Station → 🎬 My edit → <b>🔁 Redo (same settings)</b>.` : '🔁 The files are back. Open RhythmForge → 🎬 My edit → ✨ Open in editor or ⚡ Auto-generate.' }, wh));
+    if (/^mine:redo(:|$)/.test(q.data) && isOwner(env, q.from.id)) {
+      const wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
+      const f = q.data.length > 10 || q.message.video || q.message.document ? await findMine(env, q.data.slice(10), q.message) : { e: await getJ(env, 'mine:last') };
+      if (f.e) return redoMineEdit(env, f.e, wh);
+      return TG(env, 'sendMessage', Object.assign({ text: f.old ? "That video was made before I kept each edit separately, so I can't bring back its files. Your latest edit: send /redo." : 'Nothing to redo: that edit is no longer kept.' }, wh));
     }
     if (q.data.startsWith('minesong:') && isOwner(env, q.from.id)) {   // that video is the song, not a clip
       const uid = q.data.slice(9), b = await getJ(env, 'mine'), ix = b ? b.clips.findIndex(c => c.uid === uid) : -1;
@@ -1979,7 +2005,7 @@ async function onUpdate(env, u) {
     if (myT && String(m.message_thread_id) === myT) {
       if (cmd === '/mine') return mineStatus(env, here);
       if (cmd === '/done') return mineDone(env, here);
-      if (cmd === '/redo') return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: { chat: m.chat, message_id: m.message_id, message_thread_id: m.message_thread_id } } });
+      if (cmd === '/redo') return redoReply(env, m, from, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
       if (cmd === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { message_thread_id: m.message_thread_id }); }
       if (!t.startsWith('/')) await takeMine(env, m, here);
       return;
@@ -2152,7 +2178,7 @@ async function onUpdate(env, u) {
       if (/^\/post\b/.test(t) && m.reply_to_message) { if (!(await offerPost(env, m.reply_to_message, { chat_id: chat }, t.replace(/^\/post\b\s*/, '')))) await say(env, chat, 'Reply /post to a video.'); return; }
       if (t === '/mine') return mineStatus(env, { chat_id: chat });
       if (t === '/done') return mineDone(env, { chat_id: chat });
-      if (t === '/redo') return onUpdate(env, { callback_query: { id: '0', data: 'mine:redo', from, message: { chat: m.chat, message_id: m.message_id } } }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+      if (/^\/redo(@\w+)?$/.test(t)) return redoReply(env, m, from, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
     if (!isOwner(env, from.id) && !t.startsWith('/')) {
       const cf = clipFrom(m), au = m.audio || (m.document && /^audio\//.test(m.document.mime_type || ''));
       const openOne = cf && !au ? (await listOrders(env)).some(x => String(x.chat) === String(chat) && x.status !== 'done' && x.status !== 'cancelled') : false;   // about an order being made: that's a message for you, below
@@ -2723,12 +2749,17 @@ async function handle(req, env) {
         if (url.searchParams.get('mine') === '1') {   // your own edit: back to where you sent the files, then forget their IDs
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
           let job = null; try { job = JSON.parse(url.searchParams.get('job') || 'null'); } catch (e) {}
-          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo' }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
+          const ek = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo:' + ek }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
           const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id, vmeta(url));
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
           await noteSent(env, 'mine', r);
           const rr = r.result || {}, rf = rr.video || rr.document;
-          if (b) await putJ(env, 'mine:last', Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null }), 7 * 86400);
+          if (b) {
+            const rec = Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null });
+            await putJ(env, 'mine:last', rec, 7 * 86400); await putJ(env, 'mine:e:' + ek, rec, MINE_KEEP);
+            if (rf && rf.file_unique_id) await env.ORDERS.put('mine:u:' + rf.file_unique_id, ek, { expirationTtl: MINE_KEEP });
+          }
           await env.ORDERS.put('mine:hold', 'waiting', { expirationTtl: 300 });   // the Station keeps the files for a minute in case you tap Before/After
           await env.ORDERS.delete('mine'); return json(req, { ok: true, rp: await partsStart(env, 'mine', b && rf && rf.file_id, url) });
         }

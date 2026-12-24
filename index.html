@@ -2083,6 +2083,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     step = Math.max(1, Math.round(step));
     while (bi < beats.length && beats[bi] <= s.t0 + 0.03) bi++;
     bi += step - 1;
+    if (s.motionSynced && h.length > 1 && beats.length > 1 && bi < beats.length) { var part = (beats[bi] - s.t0) / Math.max(0.05, step * (bi > 0 ? beats[bi] - beats[bi - 1] : beats[1] - beats[0])); if (part < 0.93) map[0][1] = clamp(h[1] - (h[1] - h[0]) * part, 0, dur); }
     for (var k = 1; k < h.length && bi < beats.length; k++, bi += step) {
       if (beats[bi] > end + (s.mom ? 0.05 : -0.02)) break;
       var last = map[map.length - 1];
@@ -2125,7 +2126,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var amt = clamp(S.timing.syncHold || 0, 0, 1), beats = an.beats, nb = beats.length, fps = S.comp.fps, L = S.layout;
     if (!(amt > 0) || nb < 12 || (S.manual && S.manual.mode === 'only')) return 0;
     var bl = (beats[nb - 1] - beats[0]) / (nb - 1), snap = function (t) { return Math.round(t * fps) / fps; }, r2 = rng((S.seed || 1) + 7717), count = 0;
-    var steps = [1, 2].map(function (q) { var f = clips.filter(function (c) { return momentFit(c, q, bl, 4) !== null; }); return { step: q, n: f.length, D: 4 * q * bl }; }).filter(function (x) { return x.n > 0 && x.D >= 1.1 && x.D <= 6.5; });
+    var steps = [1].map(function (q) { var f = clips.filter(function (c) { return momentFit(c, q, bl, 4) !== null; }); return { step: q, n: f.length, D: 4 * q * bl }; }).filter(function (x) { return x.n > 0 && x.D >= 1.1 && x.D <= 6.5; });
     if (steps.some(function (x) { return x.n >= 3; })) steps = steps.filter(function (x) { return x.n >= 3; });   // enough clips for a centre and two different sides
     if (!steps.length) return 0;
     var busy = (S.rapid || []).concat(autoRapidParts(S, st, an)).filter(function (r) { return r && r.t1 > r.t0 && r.rate > 0; }).concat(scrollParts(S, st, an)).map(function (r) { return [r.t0, r.t1]; });
@@ -2423,6 +2424,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
           if (dsec && dsec.xr && c.explicit >= 0 && (c.explicit < dsec.xr[0] || c.explicit > dsec.xr[1])) cost += 3; // outside the part's explicitness range
           if (castR.prefer && hasName(c, castR.prefer)) cost -= 2.5; // the person this part is about
           if (T.syncPanels && T.syncPrefer > 0 && segs[s.seg] && segs[s.seg].cells.length > 1 && !c.still) cost -= c.motion && c.motion.strength >= 0.25 ? T.syncPrefer * 2 : 0; // on multi-clip screens, prefer clips with a clear rhythm so they can move together
+          if (!s.mom && T.motionSync > 0 && s.level !== 'quiet' && !c.still && c.motion && c.motion.strength >= 0.3 && s.t1 - s.t0 >= beatLen * 1.5 && momentFit(c, 1, beatLen, Math.floor((s.t1 - s.t0) / beatLen + 0.05)) === null) cost += 2; // it could only move every 2nd beat here: rather another clip
           if (c.hold > 0 && segs[s.seg].t1 - s.t0 < c.hold * beatLen * 0.9) cost += 3; // a held clip goes where it has room to hold
           if (Sel.explicitMatch > 0 && c.explicit >= 0) cost += Sel.explicitMatch * 2.6 * Math.abs(c.explicit / 5 - clamp((s.energy - 0.15) / 0.75, 0, 1)); // tamer clips on calm parts, the most explicit on the loudest
           if (Sel.arc > 0) cost += Sel.arc * 1.5 * Math.abs((c.explicit >= 0 ? c.explicit / 5 : c._energy) - (0.12 + 0.88 * s.t0 / tl.end)); // build-up through the song
@@ -5602,10 +5604,14 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var best = null;
     [1, 2].forEach(function (stride) {
       [1, 2, 4].forEach(function (step) {
-        var speed = m.period * stride / (step * beatLen), score = Math.abs(Math.log(speed)) + (prefStep && step !== prefStep ? 0.5 : 0); // panels on screen together prefer the same step, so they move together
-        if (speed < 0.6 || speed > 1.7 || (onlyStep && (step !== onlyStep || stride > 1))) return;   // a held moment: exactly one move per hit, so all panels go down and up together
+        var speed = m.period * stride / (step * beatLen), score = Math.abs(Math.log(speed)) + (step > 1 ? 10 * step : 0) + (stride > 1 ? 0.6 : 0) + (prefStep && step !== prefStep ? 0.5 : 0); // panels on screen together prefer the same step, so they move together
+        if (speed < 0.6 || speed > (step === 1 && stride === 1 ? 2.2 : 1.7) || (onlyStep && (step !== onlyStep || stride > 1))) return;   // a held moment: exactly one move per hit, so all panels go down and up together
         var need = Math.floor(D / (step * beatLen) + 1e-6) + 1, starts = [];
         for (var i = 0; i + (need - 1) * stride < pk.length; i++) starts.push(i);
+        // skip stretches where the clip pauses or misses a move: they would look half as fast
+        var even = starts.filter(function (a) { for (var q = a; q < a + (need - 1) * stride; q++) { var gq = (pk[q + 1] - pk[q]) / m.period; if (gq > 1.5 || gq < 0.6) return false; } return true; });
+        if (even.length || onlyStep) starts = even;
+        starts = starts.filter(function (a) { for (var q = a; q < a + need - 1; q++) if ((pk[a + (q - a + 1) * stride] - pk[a + (q - a) * stride]) / (step * beatLen) > 2.6) return false; return true; });   // and never a sudden jerk
         if (!starts.length) return;
         if (!best || score < best.score) best = { score: score, stride: stride, step: step, need: need, starts: starts };
       });
