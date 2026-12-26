@@ -42,6 +42,7 @@
 //   CREDITS               1 (default) = free credits: 1 credit = 1 second of video, taken off the price at checkout; 0 = off
 //   CREDIT_DAILY          credits a customer can claim once a day with /daily (default 1)
 //   CREDIT_INVITE         credits for every new user who starts the bot with someone's invite link (default 2)
+//   CUSTOM_IMAGE=0        hides 🎨 Custom image (or send /images off to the bot)
 //   CUSTOM                1 (default) = customers can ask for a custom edit you make by hand and price yourself; 0 = off
 // Orders group (optional): make a group, turn on Topics, add the bot as admin with "Manage topics", send /here in it.
 //   Every order then gets its own topic; text you write in a topic goes to that customer and their replies come back.
@@ -51,6 +52,101 @@
 //   REVIEW_MEDIA          1 (default) = you get every photo/video to approve or decline before it is queued; 0 = skip
 //   REVIEW_RESULT         1 (default) = finished videos come to you first with Send / Redo buttons; 0 = straight to the customer
 // Binding (Worker → Settings → Bindings): KV namespace bound as ORDERS
+
+// ╔══════════════════════════════════════════════════════════════════════════════════════════════════════════╗
+// ║  🎨 CUSTOM IMAGE: EVERY TEXT A CUSTOMER SEES. Edit freely.                                                ║
+// ║  Easiest: send /imagetexts to the bot and change them there (no upload needed; those win over this list). ║
+// ║  Here: change only the words between the ` ` marks. <b>bold</b> and <i>italic</i> work, not on buttons.    ║
+// ║  {id} {desc} {n} {note} {text} are filled in by the bot; you can move them or leave them out.              ║
+// ╚══════════════════════════════════════════════════════════════════════════════════════════════════════════╝
+const IMG_TEXTS = {
+  menu_button: { about: 'Button in the menu',
+    en: `🎨 Custom image`,
+    es: `🎨 Imagen personalizada`,
+    ru: `🎨 Картинка на заказ`,
+    pt: `🎨 Imagem personalizada` },
+  rules: { about: '1. First message, with the rules',
+    en: `🎨 <b>Custom image</b>\n\nSend me an image, tell me what you want, and I make it for you by hand.\n\n<b>Only send images of:</b>\n• yourself, or someone who agreed to it\n• drawn or AI characters\n\nEveryone must be <b>18 or older</b>. I turn down anything else.`,
+    es: `🎨 <b>Imagen personalizada</b>\n\nEnvíame una imagen, dime qué quieres y te la hago a mano.\n\n<b>Envía solo imágenes de:</b>\n• ti, o de alguien que esté de acuerdo\n• personajes dibujados o hechos con IA\n\nTodos deben tener <b>18 años o más</b>. Rechazo todo lo demás.`,
+    ru: `🎨 <b>Картинка на заказ</b>\n\nПришлите изображение, опишите, что хотите, и я сделаю это вручную.\n\n<b>Присылайте только изображения:</b>\n• свои или человека, который согласен\n• рисованных или созданных ИИ персонажей\n\nВсем должно быть <b>18 лет или больше</b>. Остальное я отклоняю.`,
+    pt: `🎨 <b>Imagem personalizada</b>\n\nEnvie uma imagem, diga o que você quer e eu faço à mão.\n\n<b>Envie só imagens de:</b>\n• você, ou de alguém que concordou\n• personagens desenhados ou feitos com IA\n\nTodos devem ter <b>18 anos ou mais</b>. Recuso qualquer outra coisa.` },
+  agree_button: { about: 'Button under the rules',
+    en: `✅ I agree, start`, es: `✅ Acepto, empezar`, ru: `✅ Согласен, начать`, pt: `✅ Concordo, começar` },
+  ask_image: { about: '2. Asks for the image',
+    en: `🖼 Send me your image (up to {n}).`, es: `🖼 Envíame tu imagen (hasta {n}).`, ru: `🖼 Пришлите изображение (до {n}).`, pt: `🖼 Envie sua imagem (até {n}).` },
+  ask_description: { about: '3. Asks what they want',
+    en: `✍️ Got it! Now <b>describe what you want</b> in one message. The more detail, the better.`,
+    es: `✍️ ¡Listo! Ahora <b>describe lo que quieres</b> en un solo mensaje. Mientras más detalles, mejor.`,
+    ru: `✍️ Получено! Теперь <b>опишите, что вы хотите</b>, одним сообщением. Чем подробнее, тем лучше.`,
+    pt: `✍️ Recebi! Agora <b>descreva o que você quer</b> em uma mensagem. Quanto mais detalhes, melhor.` },
+  check: { about: '4. Shows the request before sending it',
+    en: `👀 <b>Ready to send?</b>\n\n🖼 Images: {n}\n✍️ {desc}\n\nWant to change the description? Just write it again.`,
+    es: `👀 <b>¿Lo envío?</b>\n\n🖼 Imágenes: {n}\n✍️ {desc}\n\n¿Quieres cambiar la descripción? Escríbela otra vez.`,
+    ru: `👀 <b>Отправить?</b>\n\n🖼 Изображений: {n}\n✍️ {desc}\n\nХотите изменить описание? Просто напишите его ещё раз.`,
+    pt: `👀 <b>Posso enviar?</b>\n\n🖼 Imagens: {n}\n✍️ {desc}\n\nQuer mudar a descrição? É só escrever de novo.` },
+  send_button: { about: 'Button: send the request', en: `✅ Send request`, es: `✅ Enviar pedido`, ru: `✅ Отправить`, pt: `✅ Enviar pedido` },
+  cancel_button: { about: 'Button: cancel', en: `✖ Cancel`, es: `✖ Cancelar`, ru: `✖ Отмена`, pt: `✖ Cancelar` },
+  sent: { about: '5. The request was sent to you',
+    en: `📨 <b>Request #{id} sent!</b>\nI'll look at it and send you the price and payment link here.`,
+    es: `📨 <b>¡Pedido #{id} enviado!</b>\nLo reviso y te envío aquí el precio y el enlace de pago.`,
+    ru: `📨 <b>Заказ #{id} отправлен!</b>\nЯ посмотрю его и пришлю сюда цену и ссылку для оплаты.`,
+    pt: `📨 <b>Pedido #{id} enviado!</b>\nVou olhar e mandar aqui o preço e o link de pagamento.` },
+  payment: { about: '6. Your payment link ({note} = what you wrote next to the link)',
+    en: `💳 <b>Your custom image #{id} is approved!</b>\n{note}\n\n1️⃣ Tap <b>Pay</b>\n2️⃣ Take a screenshot of the screen you see after paying\n3️⃣ Tap <b>I paid</b> and send it here\n\n🔒 Cover any card or account numbers in the screenshot.`,
+    es: `💳 <b>¡Tu imagen personalizada #{id} está aprobada!</b>\n{note}\n\n1️⃣ Toca <b>Pagar</b>\n2️⃣ Toma una captura de la pantalla que sale después de pagar\n3️⃣ Toca <b>Ya pagué</b> y envíala aquí\n\n🔒 Tapa cualquier número de tarjeta o cuenta en la captura.`,
+    ru: `💳 <b>Ваша картинка #{id} одобрена!</b>\n{note}\n\n1️⃣ Нажмите <b>Оплатить</b>\n2️⃣ Сделайте скриншот экрана, который появится после оплаты\n3️⃣ Нажмите <b>Я оплатил(а)</b> и пришлите его сюда\n\n🔒 Закройте номера карт и счетов на скриншоте.`,
+    pt: `💳 <b>Sua imagem personalizada #{id} foi aprovada!</b>\n{note}\n\n1️⃣ Toque em <b>Pagar</b>\n2️⃣ Tire um print da tela que aparece depois de pagar\n3️⃣ Toque em <b>Já paguei</b> e envie aqui\n\n🔒 Cubra números de cartão ou conta no print.` },
+  pay_button: { about: 'Button: opens your payment link', en: `💳 Pay`, es: `💳 Pagar`, ru: `💳 Оплатить`, pt: `💳 Pagar` },
+  paid_button: { about: 'Button: I paid', en: `📸 I paid`, es: `📸 Ya pagué`, ru: `📸 Я оплатил(а)`, pt: `📸 Já paguei` },
+  ask_screenshot: { about: '7. Asks for the payment screenshot',
+    en: `📸 Send the <b>screenshot</b> of the screen you got after paying.`,
+    es: `📸 Envía la <b>captura</b> de la pantalla que te salió después de pagar.`,
+    ru: `📸 Пришлите <b>скриншот</b> экрана, который появился после оплаты.`,
+    pt: `📸 Envie o <b>print</b> da tela que apareceu depois de pagar.` },
+  checking: { about: '8. Screenshot received',
+    en: `🔎 Thanks! I'm checking your payment and will write to you here.`,
+    es: `🔎 ¡Gracias! Estoy revisando tu pago y te aviso por aquí.`,
+    ru: `🔎 Спасибо! Проверяю оплату и напишу вам здесь.`,
+    pt: `🔎 Obrigado! Estou conferindo seu pagamento e aviso por aqui.` },
+  accepted: { about: '9. You accepted the payment',
+    en: `✅ <b>Payment confirmed, thank you!</b>\nYour image #{id} is being made. It will be <b>sent to you directly in a private message</b>, outside this bot.`,
+    es: `✅ <b>¡Pago confirmado, gracias!</b>\nTu imagen #{id} se está haciendo. Se te <b>enviará directamente por mensaje privado</b>, fuera de este bot.`,
+    ru: `✅ <b>Оплата подтверждена, спасибо!</b>\nВаша картинка #{id} в работе. Её <b>пришлют вам напрямую в личные сообщения</b>, вне этого бота.`,
+    pt: `✅ <b>Pagamento confirmado, obrigado!</b>\nSua imagem #{id} está sendo feita. Ela será <b>enviada direto para você por mensagem privada</b>, fora deste bot.` },
+  ask_contact: { about: '9b. Only for people with no @username: where to send it',
+    en: `📬 You have no @username, so I may not be able to message you. Where should I send the image? Write a contact (or set a @username in Telegram and write it here).`,
+    es: `📬 No tienes @usuario, así que quizá no pueda escribirte. ¿A dónde te envío la imagen? Escribe un contacto (o ponte un @usuario en Telegram y escríbelo aquí).`,
+    ru: `📬 У вас нет @имени, и я, возможно, не смогу вам написать. Куда прислать картинку? Напишите контакт (или создайте @имя в Telegram и пришлите его сюда).`,
+    pt: `📬 Você não tem @usuário, então talvez eu não consiga te escrever. Para onde envio a imagem? Escreva um contato (ou crie um @usuário no Telegram e escreva aqui).` },
+  contact_ok: { about: '9c. Contact received', en: `👍 Got it, thanks!`, es: `👍 ¡Anotado, gracias!`, ru: `👍 Записано, спасибо!`, pt: `👍 Anotado, obrigado!` },
+  not_received: { about: 'You could not find the payment',
+    en: `⚠️ I couldn't find your payment for #{id}. If you paid, send a clearer screenshot that shows the amount and the date.`,
+    es: `⚠️ No encontré tu pago del pedido #{id}. Si pagaste, envía una captura más clara donde se vean el monto y la fecha.`,
+    ru: `⚠️ Не удалось найти оплату заказа #{id}. Если вы оплатили, пришлите более чёткий скриншот с суммой и датой.`,
+    pt: `⚠️ Não encontrei seu pagamento do pedido #{id}. Se você pagou, envie um print mais claro com o valor e a data.` },
+  delivered: { about: '10. You tapped Delivered',
+    en: `🎉 Your image #{id} was sent to you directly. Check your messages. Thank you!`,
+    es: `🎉 Tu imagen #{id} ya se te envió directamente. Revisa tus mensajes. ¡Gracias!`,
+    ru: `🎉 Ваша картинка #{id} отправлена вам напрямую. Проверьте сообщения. Спасибо!`,
+    pt: `🎉 Sua imagem #{id} foi enviada direto para você. Confira suas mensagens. Obrigado!` },
+  declined: { about: 'You declined the request',
+    en: `🙏 Sorry, I can't make image request #{id}. You were not charged.`,
+    es: `🙏 Lo siento, no puedo hacer el pedido de imagen #{id}. No se te cobró nada.`,
+    ru: `🙏 К сожалению, я не могу выполнить заказ картинки #{id}. Деньги не списаны.`,
+    pt: `🙏 Desculpe, não posso fazer o pedido de imagem #{id}. Nada foi cobrado.` },
+  message: { about: 'A message you wrote to them',
+    en: `💬 <b>About your image #{id}:</b>\n{text}`, es: `💬 <b>Sobre tu imagen #{id}:</b>\n{text}`, ru: `💬 <b>О вашей картинке #{id}:</b>\n{text}`, pt: `💬 <b>Sobre sua imagem #{id}:</b>\n{text}` },
+  answer_button: { about: 'Button: answer you', en: `💬 Answer`, es: `💬 Responder`, ru: `💬 Ответить`, pt: `💬 Responder` },
+  ask_answer: { about: 'After they tap Answer', en: `💬 Write your answer and I'll pass it on.`, es: `💬 Escribe tu respuesta y la paso.`, ru: `💬 Напишите ответ, и я его передам.`, pt: `💬 Escreva sua resposta e eu repasso.` },
+  answer_ok: { about: 'Their answer reached you', en: `👍 Sent.`, es: `👍 Enviado.`, ru: `👍 Отправлено.`, pt: `👍 Enviado.` },
+  need_image: { about: 'They sent something that is not an image', en: `🖼 I need an image here (a photo or a picture file).`, es: `🖼 Aquí necesito una imagen (una foto o un archivo de imagen).`, ru: `🖼 Здесь нужно изображение (фото или файл с картинкой).`, pt: `🖼 Aqui eu preciso de uma imagem (uma foto ou um arquivo de imagem).` },
+  cancelled: { about: 'They cancelled', en: `✖ Cancelled. Nothing was sent.`, es: `✖ Cancelado. No se envió nada.`, ru: `✖ Отменено. Ничего не отправлено.`, pt: `✖ Cancelado. Nada foi enviado.` },
+  too_many: { about: 'They already have several requests open', en: `⏳ You already have {n} image requests open. Please wait for those first.`, es: `⏳ Ya tienes {n} pedidos de imagen abiertos. Espera a que terminen primero.`, ru: `⏳ У вас уже {n} открытых заказа картинок. Сначала дождитесь их.`, pt: `⏳ Você já tem {n} pedidos de imagem abertos. Espere esses primeiro.` },
+  closed: { about: 'Custom images are switched off (/images off)', en: `🎨 Custom images are closed right now. Please try again later.`, es: `🎨 Las imágenes personalizadas están cerradas por ahora. Intenta más tarde.`, ru: `🎨 Заказы картинок сейчас закрыты. Попробуйте позже.`, pt: `🎨 As imagens personalizadas estão fechadas agora. Tente mais tarde.` },
+  gone: { about: 'An old button that no longer works', en: `That request is no longer open.`, es: `Ese pedido ya no está abierto.`, ru: `Этот заказ уже закрыт.`, pt: `Esse pedido não está mais aberto.` }
+};
+const IMG_MAX = 5, IMG_OPEN = 3;   // most images in one request · most open requests per person
+// ═══════════════════════════════ end of the custom image texts ═══════════════════════════════
 
 const tok = env => String(env.BOT_TOKEN || '').trim().replace(/^bot/i, '');   // copied tokens often carry a space or line break
 const NO_WAIT = new Set(['setMessageReaction', 'deleteMessage', 'editForumTopic', 'closeForumTopic', 'reopenForumTopic', 'answerCallbackQuery', 'editMessageReplyMarkup']);
@@ -476,6 +572,7 @@ async function noteLang(env, from) {   // remember the customer's Telegram langu
 }
 const TR_METHODS = new Set(['sendMessage', 'sendPhoto', 'sendVideo', 'sendDocument', 'sendAnimation', 'editMessageText', 'editMessageCaption', 'editMessageReplyMarkup', 'sendInvoice', 'copyMessage', 'sendMediaGroup']);
 async function localize(env, method, body) {
+  if (body && body._raw) { const b0 = Object.assign({}, body); delete b0._raw; return b0; }
   if (!body || !TR_METHODS.has(method) || !(Number(body.chat_id) > 0)) return body;
   const lang = await langOf(env, body.chat_id); if (lang === 'en') return body;
   const b = Object.assign({}, body);
@@ -487,12 +584,12 @@ async function localize(env, method, body) {
 }
 function langKb() { const k = Object.keys(LANGS); return { inline_keyboard: [k.slice(0, 2), k.slice(2)].map(r => r.map(l => ({ text: LANGS[l], callback_data: 'lang:' + l }))) }; }
 const CMD_TR = {   // the command menu (/ button) in each language
-  es: ['Pedir un video musical', 'Mi nivel y videos gratis', 'Tienda: XP, sin marca de agua', 'Edición personalizada, hecha a mano', 'Registro diario', 'Invita amigos, gana recompensas', 'Mis créditos', 'Mis pedidos', 'Cancelar', 'Qué puedes enviar', 'Todos los comandos', 'Cambiar idioma'],
-  ru: ['Заказать музыкальное видео', 'Мой уровень и бесплатные видео', 'Магазин: XP, без водяного знака', 'Индивидуальный монтаж вручную', 'Ежедневная отметка', 'Приглашайте друзей, получайте награды', 'Мои кредиты', 'Мои заказы', 'Отмена', 'Что можно отправлять', 'Все команды', 'Сменить язык'],
-  pt: ['Pedir um videoclipe', 'Meu nível e vídeos grátis', 'Loja: XP, sem marca d’água', 'Edição personalizada, feita à mão', 'Check-in diário', 'Convide amigos, ganhe recompensas', 'Meus créditos', 'Meus pedidos', 'Cancelar', 'O que você pode enviar', 'Todos os comandos', 'Mudar idioma']
+  es: ['Pedir un video musical', 'Mi nivel y videos gratis', 'Tienda: XP, sin marca de agua', 'Edición personalizada, hecha a mano', 'Registro diario', 'Invita amigos, gana recompensas', 'Mis créditos', 'Mis pedidos', 'Cancelar', 'Qué puedes enviar', 'Todos los comandos', 'Cambiar idioma', 'Imagen personalizada'],
+  ru: ['Заказать музыкальное видео', 'Мой уровень и бесплатные видео', 'Магазин: XP, без водяного знака', 'Индивидуальный монтаж вручную', 'Ежедневная отметка', 'Приглашайте друзей, получайте награды', 'Мои кредиты', 'Мои заказы', 'Отмена', 'Что можно отправлять', 'Все команды', 'Сменить язык', 'Картинка на заказ'],
+  pt: ['Pedir um videoclipe', 'Meu nível e vídeos grátis', 'Loja: XP, sem marca d’água', 'Edição personalizada, feita à mão', 'Check-in diário', 'Convide amigos, ganhe recompensas', 'Meus créditos', 'Meus pedidos', 'Cancelar', 'O que você pode enviar', 'Todos os comandos', 'Mudar idioma', 'Imagem personalizada']
 };
-const CMD_KEYS = ['order', 'level', 'shop', 'custom', 'daily', 'invite', 'credits', 'status', 'cancel', 'rules', 'help', 'language'];
-const CMD_EN = ['Order a music video', 'My level and free videos', 'Shop: XP, no watermark', 'Custom edit, made by hand', 'Daily check-in', 'Invite friends, get rewards', 'My credits', 'My orders', 'Cancel', 'What you can send', 'All commands', 'Change language'];
+const CMD_KEYS = ['order', 'level', 'shop', 'custom', 'daily', 'invite', 'credits', 'status', 'cancel', 'rules', 'help', 'language', 'image'];
+const CMD_EN = ['Order a music video', 'My level and free videos', 'Shop: XP, no watermark', 'Custom edit, made by hand', 'Daily check-in', 'Invite friends, get rewards', 'My credits', 'My orders', 'Cancel', 'What you can send', 'All commands', 'Change language', 'Custom image'];
 const DESC_TR = {   // what people see before pressing Start, per language: [free line, main text, short line with free, short line]
   es: ['🎁 ¡TU PRIMER VIDEO ES GRATIS!\n{1} s · hasta {2} fotos o videos · sin pagar nada\n\n', '🎬 Envía una canción y tus fotos o videos: los corto en un video musical sincronizado al ritmo.\n\n👇 Toca INICIAR para hacer el tuyo', '🎁 Primer video GRATIS · videos musicales al ritmo de tu canción', 'Videos musicales al ritmo de tu canción'],
   ru: ['🎁 ПЕРВОЕ ВИДЕО — БЕСПЛАТНО!\n{1} с · до {2} фото или видео · без оплаты\n\n', '🎬 Отправьте песню и свои фото или видео — я смонтирую из них музыкальное видео в ритм.\n\n👇 Нажмите ЗАПУСТИТЬ, чтобы сделать своё', '🎁 Первое видео БЕСПЛАТНО · музыкальные видео в ритм вашей песни', 'Музыкальные видео в ритм вашей песни'],
@@ -1365,6 +1462,7 @@ async function showInvite(env, chat, from) {
 function helpText(env) {
   const L = ['<b>Commands</b>', '/order: make a music video (song → photos/videos → style → format → length)'];
   if (customOn(env)) L.push('/custom: ask for a custom edit made by hand; you send notes and get a price');
+  if (env.CUSTOM_IMAGE !== '0' && !CIC.v.off) L.push('/image: ask for a custom image');
   L.push('/status: where your orders are', '/cancel: stop the order you are making right now');
   if (levelsOn(env)) L.push('/level: your level, XP and free videos', '/shop: XP, no watermark, longer videos', `/daily: check in once a day for +${XP.daily} XP`, `/invite: your link; +${XP.friend} XP for every friend who gets a video`);
   if (creditsOn(env)) L.push(`/daily: claim your free credit (once a day)`, `/invite: your invite link; +${crInvite(env)} credits for every new friend who ${invitePaid(env) ? 'buys' : 'gets'} a video`, `/credits: how many credits you have (1 credit = 1 s of a free video, from ${FREE_SECS} s)`);
@@ -1415,7 +1513,20 @@ function langLine(u) {
   return `${LANGS[l] || LANGS.en} (${esc(from)})`;
 }
 // ---- how many people started the bot, got a video, paid
+// Once: videos delivered before the bot counted them per person were only known from the order list, which forgets finished orders
+// after 7 days. Their records are kept 30 days, so write the real number on each person.
+async function fixVideoCounts(env) {
+  if (!env.ORDERS.getMany || await env.ORDERS.get('meta:vidfix')) return;
+  const names = (await env.ORDERS.list({ prefix: 'order:' })).keys.map(k => k.name), got = await env.ORDERS.getMany(names), n = {}, st = {};
+  for (const k of names) { let o = null; try { o = JSON.parse(got.get(k) || 'null'); } catch (e) {} if (o && o.status === 'done' && o.user) { n[o.user.id] = (n[o.user.id] || 0) + 1; if (o.paid > 0) st[o.user.id] = (st[o.user.id] || 0) + o.paid; } }
+  for (const u of await allUsers(env)) {
+    const v = n[u.id] || 0, p = st[u.id] || 0; if (v <= ((u.st && u.st.vids) || 0) && p <= ((u.st && u.st.stars) || 0)) continue;
+    u.st = u.st || {}; u.st.vids = Math.max(u.st.vids || 0, v); if (p) u.st.stars = Math.max(u.st.stars || 0, p); await putJ(env, 'user:' + u.id, u);
+  }
+  await env.ORDERS.put('meta:vidfix', '1');
+}
 async function showStats(env, chat, extra) {
+  await fixVideoCounts(env);
   const users = (await allUsers(env)).filter(u => !isOwner(env, u.id)), orders = await listOrders(env), now = Date.now(), D = 86400000;
   const since = ms => users.filter(u => u.joined && now - u.joined < ms).length;
   const vids = u => Math.max((u.st && u.st.vids) || 0, orderStats(orders, u.id).n), stars = u => Math.max((u.st && u.st.stars) || 0, orderStats(orders, u.id).stars);
@@ -1541,6 +1652,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 
 <b>Orders</b>
 /orders: list unfinished orders
+/images: open custom images (reply to one with a payment link) · /images off, /images on
+/imagetexts: change every custom image text
 /clearqueue: remove every unfinished order (paid ones are refunded)
 /price ID N: send a custom edit a price of N⭐ (or tap 💰 Set price)
 /deny ID: turn an order down (refunds Stars; a free video doesn't count as used)
@@ -1786,6 +1899,226 @@ async function ownerButton(env, q) {
   }
 }
 
+
+// ---- 🎨 Custom images: request → your payment link → their screenshot → you accept → you send the image yourself ----
+// ci:<id> = a request · cidraft:<chat> = where a customer is in the steps · cimsg:<chat>:<message> = which request a message belongs to (for replies)
+const CI_TTL = 60 * 86400;
+let CIC = { at: 0, v: {} };   // your edited texts, kept a minute in memory
+async function ciConf(env, now) { if (now || Date.now() - CIC.at > 60000) CIC = { at: Date.now(), v: (await getJ(env, 'imgtexts')) || {} }; return CIC.v; }
+const ciFill = (s, d) => String(s).replace(/\{(\w+)\}/g, (m, k) => d && d[k] !== undefined ? d[k] : m).replace(/\n{3,}/g, '\n\n').trim();
+function ciPick(conf, key, lang) { const o = conf[key] || {}, T = IMG_TEXTS[key]; return o[lang] || T[lang] || T.en; }
+async function ciT(env, chat, key, d) { return ciFill(ciPick(await ciConf(env), key, await langOf(env, chat)), d); }
+const ciB = async (env, chat, key) => (await ciT(env, chat, key)).replace(/<[^>]+>/g, '');   // button labels: no bold
+const ciRaw = (env, method, body) => TG(env, method, Object.assign({ _raw: true }, body));   // already in their language: don't translate again
+async function ciSay(env, chat, key, d, kb, id) {
+  let text = await ciT(env, chat, key, d); const x = { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true }; if (kb) x.reply_markup = { inline_keyboard: kb };
+  let r = await ciRaw(env, 'sendMessage', x);
+  if (!r.ok && /parse/i.test(r.description || '')) { delete x.parse_mode; x.text = text.replace(/<[^>]+>/g, ''); r = await ciRaw(env, 'sendMessage', x); }
+  if (r.ok && id) await env.ORDERS.put(`cimsg:${chat}:${r.result.message_id}`, 'c:' + id, { expirationTtl: CI_TTL });
+  return r;
+}
+async function ciDest(env, again) {   // one topic "🎨 Custom images" in your orders group, or your private chat
+  if (!env._hub) return { chat_id: env.OWNER_ID };
+  let t = again ? 0 : Number(await env.ORDERS.get('citopic:' + env._hub)) || 0;
+  if (!t) { const r = await TG(env, 'createForumTopic', { chat_id: env._hub, name: '🎨 Custom images' }); if (!r.ok) return { chat_id: env.OWNER_ID }; t = r.result.message_thread_id; await env.ORDERS.put('citopic:' + env._hub, String(t)); }
+  return { chat_id: env._hub, message_thread_id: t };
+}
+async function ciOwner(env, method, body, id) {   // to you; reply to any of these messages to answer that request
+  let D = await ciDest(env), r = await TG(env, method, Object.assign({}, body, D));
+  if (!r.ok && D.message_thread_id && /thread|topic/i.test(r.description || '')) { D = await ciDest(env, true); r = await TG(env, method, Object.assign({}, body, D)); }
+  if (r.ok && r.result && id) await env.ORDERS.put(`cimsg:${D.chat_id}:${r.result.message_id}`, 'o:' + id, { expirationTtl: CI_TTL });
+  return r;
+}
+const ciTell = (env, id, text, kb) => ciOwner(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML', disable_web_page_preview: true }, kb ? { reply_markup: { inline_keyboard: kb } } : {}), id);
+const ciSave = (env, r) => putJ(env, 'ci:' + r.id, r, CI_TTL);
+const ciWho = r => `${esc(r.user.first_name || 'Customer')}${r.user.username ? ' @' + esc(r.user.username) : ''} · <a href="tg://user?id=${r.user.id}">open chat</a> · <code>${r.user.id}</code>`;
+const CI_STATE = { new: '🆕 waiting for your payment link', pay: '💳 waiting for them to pay', check: '🔎 check their payment', paid: '🛠 paid: make it and send it', done: '✅ delivered', no: '✖️ declined' };
+const ciFile = m => (m.photo && m.photo.length) ? { f: m.photo[m.photo.length - 1].file_id, k: 'photo' } : (m.document && /^image\//.test(m.document.mime_type || '')) ? { f: m.document.file_id, k: 'document' } : null;
+async function ciAll(env) { const L = await env.ORDERS.list({ prefix: 'ci:' }), names = L.keys.map(k => k.name).slice(-300), out = [];
+  if (env.ORDERS.getMany) { const m = await env.ORDERS.getMany(names); for (const k of names) { const v = m.get(k); if (v) out.push(JSON.parse(v)); } } else for (const k of names.slice(-25)) { const r = await getJ(env, k); if (r) out.push(r); }
+  return out.sort((a, b) => b.created - a.created); }
+async function ciImgs(env, id) { const L = await env.ORDERS.list({ prefix: `ciimg:${id}:` }), out = []; for (const k of L.keys.map(k => k.name).sort((a, b) => Number(a.split(':')[2]) - Number(b.split(':')[2])).slice(0, IMG_MAX)) { const f = await getJ(env, k); if (f) out.push(f); } return out; }
+async function ciMenu(env, chat) { const c = await ciConf(env); return c.off || env.CUSTOM_IMAGE === '0' ? [] : [[{ text: await ciB(env, chat, 'menu_button'), callback_data: 'ci:start' }]]; }
+async function ciStart(env, chat, from) {
+  if (!(await ciMenu(env, chat)).length) return ciSay(env, chat, 'closed');
+  await onStart(env, from, '');
+  const open = (await ciAll(env)).filter(r => String(r.chat) === String(chat) && !['done', 'no'].includes(r.status)).length;
+  if (open >= IMG_OPEN && !isOwner(env, from.id)) return ciSay(env, chat, 'too_many', { n: open });
+  return ciSay(env, chat, 'rules', {}, [[{ text: await ciB(env, chat, 'agree_button'), callback_data: 'ci:ok' }]]);
+}
+async function ciCheck(env, chat, d, edit) {   // edit: more images of the same album arrived, only the number changes
+  const n = (await ciImgs(env, d.id)).length;
+  const kb = [[{ text: await ciB(env, chat, 'send_button'), callback_data: 'ci:send' }], [{ text: await ciB(env, chat, 'cancel_button'), callback_data: 'ci:x' }]];
+  if (edit) return ciRaw(env, 'editMessageText', { chat_id: chat, message_id: edit, text: await ciT(env, chat, 'check', { n, desc: esc(d.desc) }), parse_mode: 'HTML', reply_markup: { inline_keyboard: kb } });
+  return ciSay(env, chat, 'check', { n, desc: esc(d.desc) }, kb);
+}
+const ciStep = (env, chat, d) => putJ(env, 'cidraft:' + chat, d, 3 * 86400);
+async function ciShot(env, r, file) {   // their payment screenshot, to you
+  r.status = 'check'; r.shotAt = Date.now(); await ciSave(env, r); await env.ORDERS.delete('cidraft:' + r.chat);
+  await ciOwner(env, file.k === 'photo' ? 'sendPhoto' : 'sendDocument', { [file.k]: file.f, parse_mode: 'HTML', caption: `🔎 <b>#${r.id}: payment screenshot</b>\n${ciWho(r)}${r.note ? '\n💬 ' + esc(r.note) : ''}\n\n⚠️ Screenshots can be faked: check that the money really arrived first.`, reply_markup: { inline_keyboard: [[{ text: '✅ Accept payment', callback_data: 'ci:a:' + r.id }, { text: '❌ Not received', callback_data: 'ci:r:' + r.id }]] } }, r.id);
+  return ciSay(env, r.chat, 'checking', { id: r.id }, null, r.id);
+}
+async function ciPaid(env, r) {   // accepted (or paid in Stars)
+  r.status = 'paid'; r.paidAt = Date.now(); await ciSave(env, r);
+  await ciSay(env, r.chat, 'accepted', { id: r.id }, null, r.id);
+  if (!r.user.username && !r.contact) { await ciStep(env, r.chat, { id: r.id, step: 'contact' }); await ciSay(env, r.chat, 'ask_contact', { id: r.id }, null, r.id); }
+  return ciTell(env, r.id, `🛠 <b>#${r.id} is paid.</b> Make it and send it to them yourself:\n${ciWho(r)}${r.user.username ? '' : '\n(no @username: I asked them where to send it)'}\n\n✍️ ${esc(r.desc)}`, [[{ text: '📦 I delivered it', callback_data: 'ci:d:' + r.id }]]);
+}
+async function ciButton(env, q) {
+  const [, a, id] = q.data.split(':'), chat = q.message.chat.id, own = isOwner(env, q.from.id), bare = () => TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (a === 'start') return ciStart(env, chat, q.from);
+  if (a === 'ok') { if (!(await ciMenu(env, chat)).length) return ciSay(env, chat, 'closed'); await bare(); await ciStep(env, chat, { id: newId(), step: 'image' }); return ciSay(env, chat, 'ask_image', { n: IMG_MAX }, [[{ text: await ciB(env, chat, 'cancel_button'), callback_data: 'ci:x' }]]); }
+  if (a === 'x') { await env.ORDERS.delete('cidraft:' + chat); await bare(); return ciSay(env, chat, 'cancelled'); }
+  if (a === 'send') {
+    const d = await getJ(env, 'cidraft:' + chat); await bare(); if (!d || !d.desc || d.step !== 'desc') return ciSay(env, chat, 'gone');
+    await env.ORDERS.delete('cidraft:' + chat);
+    const f = q.from, r = { id: d.id, chat, user: { id: f.id, first_name: f.first_name || '', username: f.username || '' }, imgs: await ciImgs(env, d.id), desc: d.desc, status: 'new', created: Date.now() }; await ciSave(env, r);
+    await ciSay(env, chat, 'sent', { id: r.id }, null, r.id);
+    for (const [i, x] of r.imgs.entries()) await ciOwner(env, x.k === 'photo' ? 'sendPhoto' : 'sendDocument', { [x.k]: x.f, caption: `🎨 #${r.id} · image ${i + 1} of ${r.imgs.length}` }, r.id);
+    return ciTell(env, r.id, `🎨 <b>Custom image #${r.id}</b>\n${ciWho(r)}\n\n✍️ ${esc(r.desc)}\n\n<b>Reply to this message</b> with:\n• your payment link (you can add the price: <i>$20 https://…</i>)\n• or <i>500 stars</i> to charge Telegram Stars\n• or any text, to write to them`, [[{ text: '✖ Decline', callback_data: 'ci:n:' + r.id }, { text: '🚫 Decline + block', callback_data: 'ci:b:' + r.id }]]);
+  }
+  if (a === 'p' || a === 'q') {   // customer: I paid / answer
+    const r = await getJ(env, 'ci:' + id); if (!r || String(r.chat) !== String(chat) || (a === 'p' && !['pay', 'check'].includes(r.status))) return ciSay(env, chat, 'gone');
+    await ciStep(env, chat, { id, step: a === 'p' ? 'shot' : 'answer' }); return ciSay(env, chat, a === 'p' ? 'ask_screenshot' : 'ask_answer', { id }, null, id);
+  }
+  if (!own) return;
+  if (a === 't') return ciTexts(env, q, id, q.data.split(':')[3]);
+  const r = await getJ(env, 'ci:' + id); if (!r) return ciTell(env, null, 'That request no longer exists.');
+  const was = r.status, late = () => ciTell(env, id, `#${id}: ${CI_STATE[r.status]}.`);
+  if (a === 'a') { if (was !== 'check') return late(); await bare(); return ciPaid(env, r); }
+  if (a === 'r') { if (was !== 'check') return late(); await bare(); r.status = 'pay'; await ciSave(env, r); await ciStep(env, r.chat, { id, step: 'shot' }); await ciSay(env, r.chat, 'not_received', { id }, null, id); return ciTell(env, id, `❌ #${id}: I told them the payment wasn't found and asked for a clearer screenshot. Reply here to write to them.`); }
+  if (a === 'n' || a === 'b') {
+    if (!['new', 'pay'].includes(was)) return late(); await bare(); r.status = 'no'; await ciSave(env, r); await env.ORDERS.delete('cidraft:' + r.chat); await ciSay(env, r.chat, 'declined', { id });
+    if (a === 'b' && !isOwner(env, r.user.id)) await env.ORDERS.put('block:' + r.user.id, JSON.stringify({ name: r.user.first_name + (r.user.username ? ' @' + r.user.username : ''), at: Date.now() }));
+    return ciTell(env, id, `✖️ #${id} declined${a === 'b' ? ` and ${esc(r.user.first_name)} blocked (/unblock ${r.user.id} undoes it)` : ''}.`);
+  }
+  if (a === 'd') { if (was !== 'paid') return late(); await bare(); r.status = 'done'; r.doneAt = Date.now(); await ciSave(env, r); await ciSay(env, r.chat, 'delivered', { id }); return ciTell(env, id, `✅ #${id} done. I told them to check their messages.`); }
+}
+const CI_LINK = /(?:https?:\/\/|www\.)[^\s<>"]+|(?:[a-z0-9-]+\.)+(?:com|me|net|org|io|app|link|co|shop|store|page|mx|gg|to|cash)(?:\/[^\s<>"]*)?/i;
+async function ciOwnerReply(env, m, id, t) {   // you replied to one of a request's messages
+  const r = await getJ(env, 'ci:' + id), here = Object.assign({ chat_id: m.chat.id, reply_to_message_id: m.message_id, parse_mode: 'HTML' }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}), back = x => TG(env, 'sendMessage', Object.assign({ text: x }, here));
+  if (!r) { await back('That request is no longer kept (60 days).'); return true; }
+  const st = t.match(/^(\d{1,6})\s*(⭐️?|stars?)$/i), ln = !st && t.match(CI_LINK), open = ['new', 'pay'].includes(r.status);
+  if ((st || ln) && !open) { await back(`#${id} is already ${CI_STATE[r.status]}, so I didn't send a payment.`); return true; }
+  let s;
+  if (st) {
+    r.stars = Number(st[1]); r.status = 'pay'; r.link = ''; r.note = r.stars + '⭐'; await ciSave(env, r);
+    s = await ciRaw(env, 'sendInvoice', { chat_id: r.chat, title: (await ciB(env, r.chat, 'menu_button')).slice(0, 32), description: (r.desc || '#' + id).slice(0, 250), payload: 'i:' + id, currency: 'XTR', prices: [{ label: '#' + id, amount: r.stars }] });
+  } else if (ln) {
+    const url = /^https?:/i.test(ln[0]) ? ln[0] : 'https://' + ln[0]; r.link = url; r.stars = 0; r.note = t.replace(ln[0], '').trim().slice(0, 500); r.status = 'pay'; await ciSave(env, r); await env.ORDERS.put('cipay:' + r.chat, id, { expirationTtl: CI_TTL });
+    s = await ciSay(env, r.chat, 'payment', { id, note: esc(r.note) }, [[{ text: await ciB(env, r.chat, 'pay_button'), url }], [{ text: await ciB(env, r.chat, 'paid_button'), callback_data: 'ci:p:' + id }], [{ text: await ciB(env, r.chat, 'answer_button'), callback_data: 'ci:q:' + id }]], id);
+  } else {
+    const kb = [[{ text: await ciB(env, r.chat, 'answer_button'), callback_data: 'ci:q:' + id }]];
+    if (t) s = await ciSay(env, r.chat, 'message', { id, text: ciHtml(m) }, kb, id);
+    else { s = await ciRaw(env, 'copyMessage', { chat_id: r.chat, from_chat_id: m.chat.id, message_id: m.message_id, reply_markup: { inline_keyboard: kb } }); if (s.ok) await env.ORDERS.put(`cimsg:${r.chat}:${s.result.message_id}`, 'c:' + id, { expirationTtl: CI_TTL }); }
+  }
+  if (!s || !s.ok) { await back('⚠️ It did not reach them: ' + esc((s && s.description) || 'unknown error')); return true; }
+  await back(st ? `⭐ #${id}: sent a ${r.stars}⭐ invoice. When they pay it is accepted by itself.` : ln ? `💳 #${id}: payment link sent${r.note ? ` with “${esc(r.note)}”` : ''}. Next: their screenshot, here.` : `💬 #${id}: sent.`);
+  return true;
+}
+// returns true when the message belonged to a custom image
+async function ciMessage(env, m, chat, from, t) {
+  const own = isOwner(env, from.id), R = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null, cmd = t.split(/[\s@]/)[0].toLowerCase();
+  if (own && cmd === '/images') { await ciList(env, m, t); return true; }
+  if (own && cmd === '/imagetexts') { await ciTexts(env, { message: { chat: m.chat, message_thread_id: m.message_thread_id } }); return true; }
+  if (own) {
+    const e = await getJ(env, 'ciedit');
+    if (e && String(e.chat) === String(chat) && (e.thread || 0) === (m.message_thread_id || 0) && t) {
+      await env.ORDERS.delete('ciedit'); if (!t.startsWith('/')) { await ciSetText(env, m, e); return true; }
+    }
+  }
+  if (R && !t.startsWith('/')) {
+    const v = await env.ORDERS.get(`cimsg:${chat}:${R.message_id}`);
+    if (v && v[0] === 'o' && own) return ciOwnerReply(env, m, v.slice(2), t || (m.caption || '').trim());
+    if (v && v[0] === 'c' && m.chat.type === 'private' && t) { const dd = await getJ(env, 'cidraft:' + chat); if (!dd) { await ciFrom(env, m, v.slice(2), t); return true; } }
+  }
+  if (m.chat.type !== 'private') return false;
+  if (cmd === '/image') { await ciStart(env, chat, from); return true; }
+  if (t.startsWith('/')) { if (['/start', '/order', '/custom', '/cancel'].includes(cmd)) await env.ORDERS.delete('cidraft:' + chat); return false; }
+  const f = ciFile(m), d = await getJ(env, 'cidraft:' + chat);
+  if (!d) {   // a picture out of nowhere while a payment is open and no video order is being made: their screenshot
+    if (!f || own || await env.ORDERS.get('draft:' + chat)) return false;
+    const w = await env.ORDERS.get('cipay:' + chat), r = w && await getJ(env, 'ci:' + w); if (!r || r.status !== 'pay' || !r.link) return false;
+    await ciShot(env, r, f); return true;
+  }
+  if (d.step === 'image' || d.step === 'desc') {
+    if (f) {
+      if ((await ciImgs(env, d.id)).length < IMG_MAX) await putJ(env, `ciimg:${d.id}:${m.message_id}`, f, 3 * 86400);
+      const c = (m.caption || '').trim(), first = d.step === 'image'; if (c && !d.desc) d.desc = c.slice(0, 1500);
+      if (first || c) { d.step = 'desc'; await ciStep(env, chat, d); }
+      if (d.desc) { if (!m.media_group_id || c) { const k = await ciCheck(env, chat, d); if (k.ok) { d.mid = k.result.message_id; await ciStep(env, chat, d); } } else if (d.mid) await ciCheck(env, chat, d, d.mid); } else if (first) await ciSay(env, chat, 'ask_description');
+      return true;
+    }
+    if (d.step === 'image' || !t) { await ciSay(env, chat, d.step === 'image' ? 'need_image' : 'ask_description'); return true; }
+    d.desc = t.slice(0, 1500); await ciStep(env, chat, d); await ciCheck(env, chat, d); return true;
+  }
+  if (d.step === 'shot') {
+    if (!f) { if (t) await ciFrom(env, m, d.id, t, true); await ciSay(env, chat, 'need_image'); return true; }
+    const r = await getJ(env, 'ci:' + d.id); if (!r || !['pay', 'check'].includes(r.status)) { await env.ORDERS.delete('cidraft:' + chat); await ciSay(env, chat, 'gone'); return true; }
+    await ciShot(env, r, f); return true;
+  }
+  if (d.step === 'contact' || d.step === 'answer') {
+    if (!t && !(f && d.step === 'answer')) return false;
+    await env.ORDERS.delete('cidraft:' + chat);
+    if (d.step === 'contact') { const r = await getJ(env, 'ci:' + d.id); if (r) { r.contact = t.slice(0, 300); await ciSave(env, r); await ciTell(env, d.id, `📬 #${d.id}: send it to → <b>${esc(r.contact)}</b>`); } await ciSay(env, chat, 'contact_ok'); return true; }
+    await ciFrom(env, m, d.id, t); return true;
+  }
+  return false;
+}
+async function ciFrom(env, m, id, t, quiet) {   // a customer's words about a request, to you
+  const r = await getJ(env, 'ci:' + id); if (!r) return ciSay(env, m.chat.id, 'gone');
+  const f = ciFile(m); if (f) await ciOwner(env, f.k === 'photo' ? 'sendPhoto' : 'sendDocument', { [f.k]: f.f, caption: `💬 #${id}` + (m.caption ? ': ' + m.caption.slice(0, 900) : '') }, id);
+  else await ciTell(env, id, `💬 <b>#${id}</b> ${esc(r.user.first_name)}: ${esc(t.slice(0, 3000))}\n<i>Reply to answer.</i>`);
+  if (!quiet) return ciSay(env, m.chat.id, 'answer_ok');
+}
+async function ciStars(env, m) {   // paid in Stars: nothing to check by hand
+  const sp = m.successful_payment, r = await getJ(env, 'ci:' + sp.invoice_payload.slice(2)); if (!r) return say(env, m.chat.id, 'Payment received, but I could not find the order. Write in this chat with this code: ' + esc(sp.telegram_payment_charge_id));
+  r.charge = sp.telegram_payment_charge_id; r.paidStars = sp.total_amount; return ciPaid(env, r);
+}
+async function ciList(env, m, t) {
+  const wh = m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}, sw = (t.split(/\s+/)[1] || '').toLowerCase();
+  if (sw === 'on' || sw === 'off') { const c = await ciConf(env, true); if (sw === 'off') c.off = 1; else delete c.off; await putJ(env, 'imgtexts', c); CIC = { at: Date.now(), v: c }; return say(env, m.chat.id, sw === 'off' ? '🎨 Custom images are <b>off</b>: the button is gone and no new requests come in. Open ones continue. /images on brings it back.' : '🎨 Custom images are <b>on</b>.', wh); }
+  const L = (await ciAll(env)).filter(r => !['done', 'no'].includes(r.status)).slice(0, 20);
+  await say(env, m.chat.id, `🎨 <b>Open custom images: ${L.length}</b>\n/images off stops new ones · /imagetexts changes the texts`, wh);
+  for (const r of L) {
+    const kb = r.status === 'check' ? [[{ text: '✅ Accept payment', callback_data: 'ci:a:' + r.id }, { text: '❌ Not received', callback_data: 'ci:r:' + r.id }]] : r.status === 'paid' ? [[{ text: '📦 I delivered it', callback_data: 'ci:d:' + r.id }]] : [[{ text: '✖ Decline', callback_data: 'ci:n:' + r.id }]];
+    const x = await TG(env, 'sendMessage', Object.assign({ chat_id: m.chat.id, parse_mode: 'HTML', disable_web_page_preview: true, text: `<b>#${r.id}</b> ${CI_STATE[r.status]}\n${ciWho(r)}${r.contact ? '\n📬 ' + esc(r.contact) : ''}\n✍️ ${esc(r.desc.slice(0, 300))}`, reply_markup: { inline_keyboard: kb } }, wh));
+    if (x.ok) await env.ORDERS.put(`cimsg:${m.chat.id}:${x.result.message_id}`, 'o:' + r.id, { expirationTtl: CI_TTL });
+  }
+}
+// ---- changing the texts from Telegram ----
+const CI_LN = { en: '🇬🇧 English', es: '🇪🇸 Español', ru: '🇷🇺 Русский', pt: '🇧🇷 Português' };
+function ciHtml(m) {   // what you typed, with its bold / italic / links kept
+  const s = m.text || '', E = (m.entities || []).map(e => { const g = { bold: ['<b>', '</b>'], italic: ['<i>', '</i>'], underline: ['<u>', '</u>'], strikethrough: ['<s>', '</s>'], code: ['<code>', '</code>'], spoiler: ['<tg-spoiler>', '</tg-spoiler>'], text_link: [`<a href="${esc(e.url || '').replace(/"/g, '&quot;')}">`, '</a>'] }[e.type]; return g && { a: e.offset, b: e.offset + e.length, g }; }).filter(Boolean);
+  let out = ''; const stack = [];
+  for (let i = 0; i <= s.length; i++) {
+    while (stack.length && stack[stack.length - 1].b <= i) out += stack.pop().g[1];
+    for (const e of E.filter(e => e.a === i).sort((x, y) => y.b - x.b)) { if (stack.length && stack[stack.length - 1].b < e.b) e.b = stack[stack.length - 1].b; out += e.g[0]; stack.push(e); }
+    if (i < s.length) out += esc(s[i]);
+  }
+  return out.trim();
+}
+async function ciTexts(env, q, key, what) {   // the list · one text · edit it · put it back
+  const wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}), send = (text, kb) => TG(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: kb } }, wh)), conf = await ciConf(env, true), T = IMG_TEXTS[key];
+  if (!T) return send('✏️ <b>Custom image texts</b>\nIn the order customers see them. ✏️ = you changed it. Tap one:', Object.keys(IMG_TEXTS).map(k => [{ text: (conf[k] ? '✏️ ' : '') + IMG_TEXTS[k].about, callback_data: 'ci:t:' + k }]));
+  if (what === 'reset') { delete conf[key]; await putJ(env, 'imgtexts', conf); CIC = { at: Date.now(), v: conf }; return send(`↩️ “${esc(T.about)}” is back to the original in every language.`, [[{ text: '⬅ All texts', callback_data: 'ci:t:list' }]]); }
+  if (what) {
+    await putJ(env, 'ciedit', { key, lang: what, chat: q.message.chat.id, thread: q.message.message_thread_id || 0 }, 3600);
+    const v = [...new Set(T.en.match(/\{\w+\}/g) || [])];
+    return send(`✏️ Send me the new text for <b>${esc(T.about)}</b> (${what === 'all' ? 'the same text for every language' : CI_LN[what]}).${/_button$/.test(key) ? '\nIt\'s a button: keep it short.' : '\nBold, italic and links are kept.'}${v.length ? `\nFilled in by the bot: <code>${v.join('</code> <code>')}</code>` : ''}\n\n/cancel to leave it as it is.`, []);
+  }
+  let out = `<b>${esc(T.about)}</b>`; for (const l of Object.keys(CI_LN)) out += `\n\n${CI_LN[l]}${conf[key] && conf[key][l] ? ' ✏️' : ''}\n${ciPick(conf, key, l)}`;
+  return send(out.slice(0, 4000), [Object.keys(CI_LN).slice(0, 2), Object.keys(CI_LN).slice(2)].map(r => r.map(l => ({ text: '✏️ ' + CI_LN[l], callback_data: `ci:t:${key}:${l}` }))).concat([[{ text: '✏️ Same text for all', callback_data: `ci:t:${key}:all` }], conf[key] ? [{ text: '↩️ Original', callback_data: `ci:t:${key}:reset` }, { text: '⬅ All texts', callback_data: 'ci:t:list' }] : [{ text: '⬅ All texts', callback_data: 'ci:t:list' }]]));
+}
+async function ciSetText(env, m, e) {
+  const wh = Object.assign({ chat_id: m.chat.id }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}), btn = /_button$/.test(e.key), v = btn ? (m.text || '').trim().slice(0, 60) : ciHtml(m).slice(0, 3000), conf = await ciConf(env, true);
+  const r = await TG(env, 'sendMessage', Object.assign({ text: ciFill(btn ? esc(v) : v, { id: 'abc123', n: 1, desc: '(their description)', note: '(your note)', text: '(your message)' }), parse_mode: 'HTML', disable_web_page_preview: true }, wh));   // exactly what they'll see
+  if (!r.ok) return TG(env, 'sendMessage', Object.assign({ text: '⚠️ Telegram refused that text, so nothing changed: ' + (r.description || '') }, wh));
+  conf[e.key] = conf[e.key] || {}; for (const l of e.lang === 'all' ? Object.keys(CI_LN) : [e.lang]) conf[e.key][l] = v;
+  await putJ(env, 'imgtexts', conf); CIC = { at: Date.now(), v: conf };
+  return TG(env, 'sendMessage', Object.assign({ text: `✅ Saved (${e.lang === 'all' ? 'every language' : CI_LN[e.lang]}). That's how it looks ☝️ Customers get it within a minute.`, reply_markup: { inline_keyboard: [[{ text: '⬅ All texts', callback_data: 'ci:t:list' }, { text: '✏️ This one again', callback_data: 'ci:t:' + e.key }]] } }, wh));
+}
+
 async function onUpdate(env, u) {
   if (u.channel_post) {   // post /id in a channel where the bot is admin: it tells you the channel's ID (for SHOWCASE_NSFW) and removes the post
     const cp = u.channel_post;
@@ -1800,6 +2133,7 @@ async function onUpdate(env, u) {
       const ok = !blocked && o && o.status === 'quote' && o.quote === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
       return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This price is no longer valid. Ask for a new one by writing in this chat.' });
     }
+    if (pq.invoice_payload.startsWith('i:')) { const r = await getJ(env, 'ci:' + pq.invoice_payload.slice(2)), ok = !blocked && r && r.status === 'pay' && r.stars === pq.total_amount && String(r.user.id) === String(pq.from.id); return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'This price is no longer valid. Ask for a new one by writing in this chat.' }); }
     if (pq.invoice_payload.startsWith('x:')) { const [, x, st] = pq.invoice_payload.split(':').map(Number), ok = !blocked && levelsOn(env) && xpPacks(env).some(k => k[0] === x && k[1] === st) && st === pq.total_amount; return TG(env, 'answerPreCheckoutQuery', ok ? { pre_checkout_query_id: pq.id, ok: true } : { pre_checkout_query_id: pq.id, ok: false, error_message: 'That offer changed. Open /shop again.' }); }
     if (pq.invoice_payload.startsWith('u:')) {
       const o = await getJ(env, 'order:' + pq.invoice_payload.slice(2)), ok = !blocked && canUnlock(env, o) && unlockPrice(env, o) === pq.total_amount && String(o.user && o.user.id) === String(pq.from.id);
@@ -1823,6 +2157,8 @@ async function onUpdate(env, u) {
       const msg = why === 'price' ? `Thanks for telling me! Short videos start at <b>${fromPrice(env, u)}⭐</b>, and you can make free ones every day (/level).` : why === 'stars' ? STARS_HELP : why === 'quality' ? 'Thanks for being honest! Try another style, or send clips with more movement: it makes a big difference.' : 'No problem! Whenever you\'re ready, send /order.';
       return say(env, q.message.chat.id, msg, why === 'later' ? undefined : { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my next video', callback_data: 'order' }]] } });
     }
+    if (q.data.startsWith('ci:') && (isOwner(env, q.from.id) || !(await env.ORDERS.get('block:' + q.from.id)))) return ciButton(env, q);
+    if (q.data === 'order' || q.data === 'custom') await env.ORDERS.delete('cidraft:' + q.message.chat.id);
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
     if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 }); return showcasePost(env, q, w, id); }
@@ -1938,6 +2274,7 @@ async function onUpdate(env, u) {
   const m = u.message; if (!m || !m.chat) return;
   const chat = m.chat.id, from = m.from || {}, t = (m.text || '').trim();
   if (!isOwner(env, from.id) && await env.ORDERS.get('block:' + from.id)) { if (t === '/start' || t === '/order') return say(env, chat, 'Sorry, you can\'t place orders here.'); return; }
+  if (!m.successful_payment && (m.chat.type === 'private' || isOwner(env, from.id)) && await ciMessage(env, m, chat, from, t)) return;   // 🎨 custom images
   // waiting for a price you are typing (after 💰 Set price)
   if (isOwner(env, from.id) && t && !t.startsWith('/')) {
     const ask = JSON.parse(await env.ORDERS.get('ask:price') || 'null');
@@ -2022,6 +2359,7 @@ async function onUpdate(env, u) {
   }
 
   if (m.successful_payment) { try { const pu = await getJ(env, 'user:' + m.from.id); if (pu && !pu.paidOnce) { pu.paidOnce = Date.now(); await putJ(env, 'user:' + pu.id, pu); } } catch (e) {} }
+  if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('i:')) return ciStars(env, m);   // a custom image paid in Stars
   if (m.successful_payment && m.successful_payment.invoice_payload.startsWith('c:')) {
     const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
     if (o) { o.paid = m.successful_payment.total_amount; o.charge = m.successful_payment.telegram_payment_charge_id; o.status = 'custom'; o.paidAt = Date.now(); await saveOrder(env, o);
@@ -2057,7 +2395,7 @@ async function onUpdate(env, u) {
     await syncDesc(env);
     if (freeNow) {
       const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${trialClips(env)} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is away: you can order now and your video is made as soon as it is back.'}`;
-      const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]].concat(scButtons(env)).concat([[{ text: '🌐 Language', callback_data: 'langs' }]]) } };
+      const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]].concat(await ciMenu(env, chat)).concat(scButtons(env)).concat([[{ text: '🌐 Language', callback_data: 'langs' }]]) } };
       const sm = await getJ(env, 'sample');   // /sample: an example video, so they see what they get
       let r = sm ? await TG(env, 'sendVideo', Object.assign({ chat_id: chat, video: sm.file_id, caption: cap, parse_mode: 'HTML', supports_streaming: true }, kb)) : null;
       if (!r || !r.ok) r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: promoImg(env, await langOf(env, from.id)), caption: cap, parse_mode: 'HTML' }, kb));
@@ -2066,7 +2404,7 @@ async function onUpdate(env, u) {
     }
     const hh = await happyFor(env, su);
     if (hh && !isOwner(env, from.id)) await say(env, chat, `🎉 <b>HAPPY HOUR!</b> Free ${HAPPY_SECS} s videos for the next ${minsLeft(hh)} min. Spots left: <b>${hh.left}</b>. One per person.`, { reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free video', callback_data: 'order' }]] } });
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(await ciMenu(env, chat)).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
   if (isOwner(env, from.id)) { const g = t || (m.caption || '').trim(); if (/^\/(happyhour|sources?|sample|addsong|songs|delsong)\b/.test(g) || ((m.video || m.animation || m.audio || m.document) && /^(sample|addsong)\b/i.test(g))) { if (await growthCmd(env, m, chat, g.replace(/^(sample|addsong)/i, x => x.toLowerCase()))) return; } }
   if (isOwner(env, from.id) && /^\/announce\b/.test(t || (m.caption || '').trim())) return announceCmd(env, m, chat, t || m.caption.trim());
@@ -2348,7 +2686,8 @@ async function syncDesc(env) {   // per language too: Telegram shows each person
   const free = trialOn(env), ts = trialSecs(env), tc = trialClips(env);
   const sets = { en: [(free ? `🎁 YOUR FIRST VIDEO IS FREE!\n${ts} s · up to ${tc} photos or videos · no payment\n\n` : '') + '🎬 Send a song and your photos or videos: I cut them into a music video synced to the beat.\n\n👇 Press START to make yours', free ? '🎁 First video FREE · music videos cut to the beat of your song' : 'Music videos cut to the beat of your song'] };
   for (const l of Object.keys(DESC_TR)) { const d = DESC_TR[l]; sets[l] = [(free ? d[0].replace('{1}', ts).replace('{2}', tc) : '') + d[1], free ? d[2] : d[3]]; }
-  const keep = k => !((k === 'custom' && !customOn(env)) || (['daily', 'invite'].includes(k) && !creditsOn(env) && !levelsOn(env)) || (k === 'credits' && !creditsOn(env)) || (['level', 'shop'].includes(k) && !levelsOn(env)));
+  const imgOff = env.CUSTOM_IMAGE === '0' || !!(await ciConf(env)).off;
+  const keep = k => !((k === 'custom' && !customOn(env)) || (k === 'image' && imgOff) || (['daily', 'invite'].includes(k) && !creditsOn(env) && !levelsOn(env)) || (k === 'credits' && !creditsOn(env)) || (['level', 'shop'].includes(k) && !levelsOn(env)));
   const cmds = l => CMD_KEYS.map((k, i) => ({ command: k, description: (l === 'en' ? CMD_EN : CMD_TR[l])[i] })).filter(c => keep(c.command));
   const key = await sha(JSON.stringify([sets, cmds('en'), cmds('es')]) + '|v2');
   if (await env.ORDERS.get('meta:desc') === key) return;
@@ -2540,8 +2879,8 @@ async function handle(req, env) {
       const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
       await env.ORDERS.delete('meta:desc'); await syncDesc(env);
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
-      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }, { command: 'language', description: 'Change language' }] });
-      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'top', description: 'Top spenders and inviters' }, { command: 'user', description: 'A customer: /user USER_ID' }, { command: 'stats', description: 'How many people use the bot' }, { command: 'early', description: 'First people who joined (+ thank-you credits)' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
+      const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }, { command: 'language', description: 'Change language' }, { command: 'image', description: 'Custom image' }] });
+      try { await TG(env, 'setMyCommands', { scope: { type: 'chat', chat_id: Number(env.OWNER_ID) }, commands: [{ command: 'admin', description: 'All your commands' }, { command: 'top', description: 'Top spenders and inviters' }, { command: 'user', description: 'A customer: /user USER_ID' }, { command: 'stats', description: 'How many people use the bot' }, { command: 'early', description: 'First people who joined (+ thank-you credits)' }, { command: 'help', description: 'Customer commands + yours' }, { command: 'orders', description: 'Open orders' }, { command: 'images', description: 'Open custom images (/images off, /images on)' }, { command: 'imagetexts', description: 'Change the custom image texts' }, { command: 'station', description: 'Private link to render from a computer' }, { command: 'clearqueue', description: 'Remove all unfinished orders' }, { command: 'here', description: '(in a group) open a topic per order there' }, { command: 'blocked', description: 'Blocked customers' }, { command: 'pinlink', description: 'Pin the 18+ link in your public channel' }, { command: 'styles', description: 'Your own styles' }, { command: 'give', description: 'Give credits: /give USER_ID N' }, { command: 'mine', description: 'Your own edit: what is in it' }, { command: 'newedit', description: 'Your own edit: start over' }, { command: 'order', description: 'Test an order' }, { command: 'status', description: 'Order status' }] }); } catch (e) {}
       if (a.error_code === 401) return text(req, 'Telegram says the BOT_TOKEN is wrong (401 Unauthorized). Get it again: @BotFather → /mybots → your bot → API Token, copy it, set BOT_TOKEN again (Secret, Settings → Variables and Secrets), Deploy, retry. The token looks like 1234567890:AA… (' + tok(env).length + ' characters saved now; a real one is about 46).', 400);
       if (b.error_code === 400 && /chat not found/i.test(b.description || '')) return text(req, 'Webhook is set, but Telegram does not know OWNER_ID ' + env.OWNER_ID + ' yet: open your bot in Telegram, press Start, then open this link again.', 400);
       return text(req, (a.ok && b.ok && c.ok) ? '✅ Done. Open your bot in Telegram: the menu button opens RhythmForge.' : 'Something failed: ' + JSON.stringify({ webhook: a, menu: b, commands: c }));
