@@ -280,6 +280,10 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
 .secKeys { display: flex; gap: 8px; } .secKey { flex: 1; padding: 14px 6px !important; font-size: 16px !important; font-weight: 700; background: #15151c !important; border: 2px solid; border-radius: 12px; }
 
 .partBox { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; } .partLab { font-size: 15px; } .partStrip { width: 100%; height: 54px; background: #15151c; border-radius: 10px; touch-action: none; cursor: grab; } .partStrip:active { cursor: grabbing; }
+/* Station link: nothing but the queue screen until the owner is confirmed (a helper never gets past it) */
+body.rfLock > *:not(.tgStation):not(.rfLockMsg) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !important; pointer-events: none !important; }
+.rfLockMsg { position: fixed; inset: 0; z-index: 65; background: #0b0b10; color: #e8e8ee; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font: 16px/1.4 system-ui, sans-serif; }
 
 </style>
 </head>
@@ -10864,12 +10868,23 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
   var state = { owner: false, orders: [], active: null };
   function api(path, opts) {
     opts = opts || {}; opts.headers = Object.assign(KEY ? { 'X-Station-Key': KEY } : { 'X-Init-Data': TG.initData }, opts.headers || {});
+    if (KEY) path += (path.indexOf('?') < 0 ? '?' : '&') + 'hv=2';
     if (!API) return Promise.reject(new Error('Open RhythmForge from the bot\'s menu button (the bot server address is missing).'));
     return fetch(API + path, opts).then(function (r) { return r.ok ? r : r.text().then(function (t) { throw new Error(t || ('Error ' + r.status)); }); });
   }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
   function note(t, bad) { var s = document.getElementById('status'); if (s) { s.textContent = t; s.className = bad ? 'err' : 'ok'; } }
   function haptic(kind) { try { TG.HapticFeedback.notificationOccurred(kind || 'success'); } catch (e) {} }
+
+  // Station link: the editor stays hidden until the bot says this is the owner. A helper only ever gets the queue screen.
+  var HELPER = false, lockMsg = null;
+  function lock(on, txt) {
+    document.body.classList.toggle('rfLock', on);
+    if (on && !lockMsg) { lockMsg = el('div', 'rfLockMsg'); document.body.appendChild(lockMsg); }
+    if (lockMsg) { lockMsg.textContent = txt || 'Connecting…'; if (!on) { lockMsg.remove(); lockMsg = null; } }
+  }
+  if (KEY) lock(true);
+  ['keydown', 'keyup', 'keypress'].forEach(function (k) { window.addEventListener(k, function (e) { if (document.body.classList.contains('rfLock')) e.stopImmediatePropagation(); }, true); });   // no editor shortcuts (play, etc.)
 
   // ---- floating Telegram button + panel ----
   var fab = el('button', 'tgFab', '✈︎ Orders'), panel = el('div', 'tgPanel hidden');
@@ -11790,8 +11805,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var now = el('div', 'stCard'); now.appendChild(el('div', 'stLabel', 'NOW'));
     if (auto.cur) {
       var o = auto.cur, p = progress();
-      now.appendChild(el('div', 'stBig', whoOf(o)));
-      now.appendChild(el('div', 'muted', '#' + o.id + ' · 🎵 ' + o.song.name + ' · ' + (o.preset || '') + ' · ' + ({ v: 'vertical', h: 'horizontal', q: 'square' }[o.shape || 'v']) + ' · ' + (o.seconds ? o.seconds + ' s · ' : '') + o.clips.length + ' files'));
+      now.appendChild(el('div', 'stBig', HELPER ? '#' + o.id : whoOf(o)));
+      now.appendChild(el('div', 'muted', (HELPER ? '' : '#' + o.id + ' · 🎵 ' + o.song.name + ' · ') + (o.preset || '') + ' · ' + ({ v: 'vertical', h: 'horizontal', q: 'square' }[o.shape || 'v']) + ' · ' + (o.seconds ? o.seconds + ' s · ' : '') + o.clips.length + ' files'));
       var bar = el('div', 'stBar'), fill = el('div', 'stFill'); fill.style.width = p[0] + '%'; bar.appendChild(fill); now.appendChild(bar);
       now.appendChild(el('div', 'stRow', p[0] + '% · ' + p[1] + ' · ' + mins(Date.now() - auto.curStart)));
       document.title = p[0] + '% · ' + (o.user && o.user.first_name || '#' + o.id) + ' · RhythmForge';
@@ -11813,12 +11828,13 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
       var t = el('div', 'stTxt'); t.appendChild(el('div', '', (o.priority ? '⚡ ' : '') + (o.custom ? '✨ ' : '') + whoOf(o)));
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '') + (o.custom || !o.seconds ? '' : ' · ' + o.seconds + ' s' + (typeof o.from === 'number' ? ' 🎯 ' + fmtT(o.from) + '–' + fmtT(o.from + o.seconds) : ''))));
       r.appendChild(t);
+      if (HELPER) { q.appendChild(r); return; }   // no sections, cuts or cancel
       if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);
     });
-    if (queued.length + other.length) { var cl = el('button', 'small stClear', '🧹 Clear all'); cl.onclick = function () { twoTap(cl, 'Tap again to remove all ' + (queued.length + other.length), function () { return api('/api/clear' + (auto.cur ? '?skip=' + encodeURIComponent(auto.cur.id) : '')).then(function (r) { return r.json(); }).then(function (d) { stErr = d.refunded ? d.refunded + ' refunded' : ''; return pollStation(); }); }); }; q.appendChild(cl); }
+    if (queued.length + other.length && !HELPER) { var cl = el('button', 'small stClear', '🧹 Clear all'); cl.onclick = function () { twoTap(cl, 'Tap again to remove all ' + (queued.length + other.length), function () { return api('/api/clear' + (auto.cur ? '?skip=' + encodeURIComponent(auto.cur.id) : '')).then(function (r) { return r.json(); }).then(function (d) { stErr = d.refunded ? d.refunded + ' refunded' : ''; return pollStation(); }); }); }; q.appendChild(cl); }
     box.appendChild(q);
     // sent
     var sent = stOrders.filter(function (o) { return o.status === 'done' || o.status === 'check'; }).sort(function (a, b) { return (b.delivered || b.renderedAt || 0) - (a.delivered || a.renderedAt || 0); }).slice(0, 8);
@@ -11832,7 +11848,8 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     });
     var today = stOrders.filter(function (o) { return o.delivered && new Date(o.delivered).toDateString() === new Date().toDateString(); }).length;
     sc.appendChild(el('div', 'muted stFoot', today + ' delivered today' + (stInfo ? ' · ' + stInfo : '') + (stErr ? ' · ⚠️ ' + stErr : '')));
-    box.appendChild(sc);
+    if (!HELPER) box.appendChild(sc);
+    else if (stInfo || stErr) box.appendChild(el('div', 'muted stFoot', stErr ? '⚠️ ' + stErr : stInfo));
     var ec = el('div', 'stCard stEnc'); ec.appendChild(el('div', 'stLabel', 'ENCODER'));
     var row = el('div', 'stEncRow'), g = el('button', 'small' + (safeEnc() ? '' : ' primary'), '⚡ GPU (fast)'), sf = el('button', 'small' + (safeEnc() ? ' primary' : ''), '🛡 Safe (CPU)');
     g.onclick = function () { try { localStorage.setItem('rfEnc', 'gpu'); } catch (e) {} applyEnc(); drawStation(); };
@@ -11859,7 +11876,7 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     var sp = el('span', 'stSpace'); head.appendChild(sp);
     var mdb = el('button', 'small stMode', ''); mdb.title = 'PC mode renders at 1080p and lets customers send up to 50 files. Phone mode: 720p, 15 files.'; mdb.onclick = function () { setPc(!pcMode()); drawStation(); }; head.appendChild(mdb);
     var go = el('button', 'small stGo', ''); go.onclick = function () { if (auto.on) stopAuto(); else startAuto(); drawStation(); render(); }; head.appendChild(go);
-    var ed = el('button', 'small', 'Editor'); ed.title = 'Hide this window and show the full editor (rendering keeps going)'; ed.onclick = closeStation; head.appendChild(ed);
+    var ed = el('button', 'small', 'Editor'); ed.title = 'Hide this window and show the full editor (rendering keeps going)'; ed.onclick = closeStation; if (!HELPER) head.appendChild(ed);
     station.appendChild(head); station.appendChild(el('div', 'stBody'));
     document.body.appendChild(station); document.body.classList.add('tgStationOn');
     try { localStorage.setItem('rfStation', '1'); } catch (e) {}
@@ -11867,20 +11884,21 @@ body.tgStationOn .tgFab, body.tgStationOn .tgPanel { display: none; }
     stTimer = setInterval(drawStation, 1000); stPoll = setInterval(function () { if (!document.hidden || auto.on) pollStation(); }, 30000);   // every 30 s (fewer storage reads on Cloudflare's free plan)
   }
   function closeStation() {
-    if (!station) return; station.remove(); station = null; clearInterval(stTimer); clearInterval(stPoll);
+    if (!station || HELPER) return; station.remove(); station = null; clearInterval(stTimer); clearInterval(stPoll);
     document.body.classList.remove('tgStationOn'); document.title = 'RhythmForge';
     try { localStorage.setItem('rfStation', '0'); } catch (e) {}
   }
   // computers open straight into the Station view (the phone keeps the editor first); it remembers your last choice
-  api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
+  (function hello() { api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
+    HELPER = !!me.helper || me.name === 'Helper'; if (KEY && !HELPER) lock(false);
     if (me.bot) state.bot = me.bot;
     if (!me.owner) return;
     loadStyles();
     setTimeout(wipeOrder, 2500);
     var saved = null; try { saved = localStorage.getItem('rfStation'); } catch (e) {}
     var desktop = /tdesktop|macos|weba|webk|web|unigram/.test(TG.platform || '');
-    if (q.get('station') === '1' || saved === '1' || (saved === null && desktop)) openStation();
-  }).catch(function () {});
+    if (HELPER || q.get('station') === '1' || saved === '1' || (saved === null && desktop)) openStation();
+  }).catch(function (e) { if (KEY) { lock(true, e.message || 'No connection. Trying again…'); if (!/no longer valid|Ctrl/.test(e.message || '')) setTimeout(hello, 5000); } }); })();
 
   // ---- phone-friendly first start inside Telegram: 720p vertical at 30 fps keeps exports small and within memory ----
   setTimeout(function () { try {

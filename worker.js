@@ -1525,6 +1525,8 @@ async function fixVideoCounts(env) {
   }
   await env.ORDERS.put('meta:vidfix', '1');
 }
+// what a helper gets of an order: what the render needs, nothing about who it is for
+const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'charge', 'note', 'result', 'quote', 'paid', 'contact']) delete x[k]; return x; };
 async function showStats(env, chat, extra) {
   await fixVideoCounts(env);
   const users = (await allUsers(env)).filter(u => !isOwner(env, u.id)), orders = await listOrders(env), now = Date.now(), D = 86400000;
@@ -2493,7 +2495,7 @@ async function onUpdate(env, u) {
     const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
     await env.ORDERS.put('station:helper', await sha(key));
     const link = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
-    return say(env, chat, '🤝 <b>Helper Station link</b>\nThey can render orders, and every finished video comes to you first to approve. They can\'t cancel or clear orders, change your styles, or see your own edits. Your own /station link keeps working.\n\nSending /helper again makes a new link and the old one stops working; /helper_off switches it off.\n<code>' + esc(link) + '</code>');
+    return say(env, chat, '🤝 <b>Helper Station link</b>\nThey can render orders, and every finished video comes to you first to approve. They only see the queue: no editor, no preview, no customer names or song titles. They can\'t cancel, clear or change anything, or see your own edits.\n\n⚠️ The files are still downloaded to their computer to render them, so only give this to someone you trust. Your own /station link keeps working.\n\nSending /helper again makes a new link and the old one stops working; /helper_off switches it off.\n<code>' + esc(link) + '</code>');
   }
   if (t === '/helper_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station:helper'); return say(env, chat, '🤝 Helper link switched off. It no longer works.'); }
   if (t === '/station_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station'); return say(env, chat, 'Station link switched off.'); }
@@ -2905,15 +2907,22 @@ async function handle(req, env) {
         else if (hh && hh === ks) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; }
         else return text(req, 'This Station link is no longer valid. Ask the bot\'s owner for a new one.', 401);
       }
-      // a helper link renders orders and sends them to your review; it can't cancel, clear, change styles or touch your own edits
-      if (helper && (['/api/cancel', '/api/clear', '/api/styles/save', '/api/styles/del', '/api/sections', '/api/mine/clear', '/api/hold'].includes(path) || (path === '/api/send' && url.searchParams.get('mine')) || (url.searchParams.get('order') === 'mine') || (url.searchParams.get('id') === 'mine' && path !== '/api/file')))
-        return text(req, 'A helper link can\'t do this. Only the owner can.', 403);
+      // A helper link only renders: it gets waiting orders without names, notes or song titles, and only the files of those orders. Everything not listed here is refused.
+      if (helper) {
+        if (url.searchParams.get('hv') !== '2') return text(req, 'This page was updated. Press Ctrl+Shift+R to reload it.', 403);   // an old copy of the page still had the editor
+        const no = () => text(req, 'A helper link can\'t do this. Only the owner can.', 403), id = url.searchParams.get('order') || url.searchParams.get('id') || '';
+        if (!(['/api/me', '/api/orders', '/api/queue', '/api/ping', '/api/styles', '/api/mode', '/api/note', '/api/file', '/api/mark', '/api/send', '/api/brandcopy', '/api/resultpart'].includes(path) || path.startsWith('/api/hd/')) || url.searchParams.get('mine') || id === 'mine') return no();
+        const live = o => o && ['queued', 'rendering'].includes(o.status);
+        if (path === '/api/mode') return json(req, { ok: true, pc: (await env.ORDERS.get('mode')) === 'pc', maxClips: maxClips(env) });   // how many files customers can send stays your choice
+        if (path === '/api/mark' || path === '/api/send') { if (!live(await getJ(env, 'order:' + id))) return no(); }
+        if (path === '/api/file' && !(await listOrders(env)).some(o => live(o) && ((o.song && o.song.file_id === id) || (o.clips || []).some(c => c.file_id === id && !c.declined)))) return no();
+      }
       if (!user) return text(req, 'Open RhythmForge from the bot again (sign-in expired).', 401);
       const owner = isOwner(env, user.id);
-      if (path === '/api/me') return json(req, { owner, name: user.first_name, bot: owner ? await botName(env) : '' });
+      if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
+      if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status)).map(o => forHelper(withMark(env, o))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
@@ -2947,7 +2956,7 @@ async function handle(req, env) {
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
