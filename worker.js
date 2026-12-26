@@ -1203,6 +1203,19 @@ async function placeOrder(env, o) {
 }
 
 // ---- Is your Station rendering right now? It checks in every minute while auto-render runs.
+// A render that stops midway (page closed, crash, PC asleep) goes back to its place in the queue. The Station says every minute which order
+// it is making (beat:<id>); after 6 silent minutes the order is free again. A page from before this update sends no beats: 90 minutes then.
+const STALL_MS = 6 * 60000, STALL_OLD = 90 * 60000, STALL_MAX = 3;
+async function freeStalled(env) {
+  for (const x of (await listOrders(env)).filter(o => o.status === 'rendering')) {
+    const b = env.ORDERS.fresh ? JSON.parse(await env.ORDERS.fresh('beat:' + x.id) || 'null') : await getJ(env, 'beat:' + x.id), mine = b && b.by === x.claim, at = Math.max(mine ? b.at : 0, x.renderStart || x.created || 0);
+    if (Date.now() - at < (mine ? STALL_MS : STALL_OLD)) continue;
+    const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'rendering') continue;
+    o.stalls = (o.stalls || 0) + 1; delete o.claim; await env.ORDERS.delete('beat:' + o.id);
+    if (o.stalls >= STALL_MAX) { o.status = 'failed'; o.failedAt = Date.now(); o.note = 'the render stopped midway ' + o.stalls + ' times'; await saveOrder(env, o); await sayO(env, o, `⚠️ #${o.id}: the render stopped midway ${o.stalls} times, so I took it out of the queue. One of its files may be crashing the Station. /retry ${o.id} tries again, /review ${o.id} shows its files.`); continue; }
+    o.status = 'queued'; await saveOrder(env, o); await sayO(env, o, `🔄 #${o.id}: its render stopped midway (Station closed, crashed or asleep). It's back in the queue, in its old place.`);
+  }
+}
 async function stationOn(env) { const s = await getJ(env, 'station:seen'); return !!(s && !s.off && Date.now() - s.at < 3 * 60000); }
 const AWAY = '🌙 <b>The bot is away right now.</b> Your order is saved and keeps its place in the queue; your video will be made as soon as it is back.';
 async function awayNote(env) { return (await stationOn(env)) ? '' : '\n\n' + AWAY; }
@@ -2480,7 +2493,7 @@ async function onUpdate(env, u) {
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
     if (!o || o.status === 'done') return say(env, chat, `Use: ${t.startsWith('/retry') ? '/retry' : '/review'} ORDER_ID (an order that isn't delivered yet).`);
-    if (t.startsWith('/retry')) { o.status = 'queued'; delete o.claim; delete o.retries; delete o.notBefore; await saveOrder(env, o); return say(env, chat, `🔄 #${o.id} is back in the queue. If a file still can't be downloaded, the customer is asked for that one automatically.`); }
+    if (t.startsWith('/retry')) { o.status = 'queued'; delete o.claim; delete o.retries; delete o.notBefore; delete o.errs; delete o.stalls; await saveOrder(env, o); return say(env, chat, `🔄 #${o.id} is back in the queue. If a file still can't be downloaded, the customer is asked for that one automatically.`); }
     o.clips.forEach(c => delete c.declined); if (!(o.custom && o.status === 'quote')) o.status = 'review'; await saveOrder(env, o); return sendForReview(env, o, o.clips.map((c, i) => i));
   }
   if (t.startsWith('/resong') && isOwner(env, from.id)) {   // ask a customer to send their song again
@@ -2845,6 +2858,7 @@ export default {
   async scheduled(ev, env, ctx) {   // a Cron Trigger (every 10 min): follow-ups go out even when no Station is open
     const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
+    try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
     try { await annRun(ev2); } catch (e) { console.log('announce', e && e.message); }
     try { await followups(st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env); }
     catch (e) { console.log('followups', e && e.message); }
@@ -2897,6 +2911,15 @@ async function handle(req, env) {
       return new Response('ok');
     }
 
+    if (path === '/api/release' && req.method === 'POST') {   // a Station's page is closing: its order is free right away (the sign-in is in the body, so browsers can send it while closing)
+      let b = {}; try { b = JSON.parse(await req.text()); } catch (e) {}
+      const ks = b.key ? await sha(String(b.key)) : '', iu = !b.key && b.init ? await checkInit(env, b.init) : null;
+      if (!(iu && isOwner(env, iu.id)) && !(ks && (ks === await env.ORDERS.get('station') || ks === await env.ORDERS.get('station:helper')))) return text(req, 'No.', 403);
+      const o = b.order && b.by ? await getJ(env, 'order:' + b.order) : null;
+      if (o && o.status === 'rendering' && o.claim === b.by) { o.status = 'queued'; delete o.claim; await saveOrder(env, o); await env.ORDERS.delete('beat:' + o.id); }
+      return json(req, { ok: true });
+    }
+
     if (path.startsWith('/api/')) {
       let user = await checkInit(env, req.headers.get('X-Init-Data'));
       const sk = req.headers.get('X-Station-Key');
@@ -2923,7 +2946,10 @@ async function handle(req, env) {
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
       if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status)).map(o => forHelper(withMark(env, o))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
-      if (path === '/api/ping') { const off = url.searchParams.get('on') === '0'; await putJ(env, 'station:seen', { at: Date.now(), off }); return json(req, { ok: true }); }   // the Station checks in every minute
+      if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
+        if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
+        if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
+        return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || '').replace(/[<>]/g, '').trim().slice(0, 40), desc = (url.searchParams.get('desc') || '').replace(/[<>]/g, '').trim().slice(0, 140);
@@ -2956,6 +2982,7 @@ async function handle(req, env) {
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
+      if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
@@ -2990,9 +3017,10 @@ async function handle(req, env) {
           await new Promise(r => setTimeout(r, 700));   // if another Station claimed it in the same instant, the last one written wins
           const o2 = await getJ(env, 'order:' + o.id); if (!o2 || o2.claim !== by) return text(req, 'taken', 409);
         }
-        if (st === 'failed' && by && o.claim && o.claim !== by) return json(req, { ok: true });   // not ours to fail
+        if (st !== 'rendering' && by && o.claim !== by && (o.claim || o.status !== 'rendering')) return json(req, { ok: true });   // not ours (any more)
+        if (st === 'queued' && by) { if (o.status !== 'rendering') return json(req, { ok: true }); delete o.claim; await env.ORDERS.delete('beat:' + o.id); }   // the page is closing: free it right away
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
-        if (st === 'rendering') await say(env, o.chat, `🎬 Making your video now (#${o.id})…`);
+        if (st === 'rendering' && !o.toldMaking) { o.toldMaking = true; await saveOrder(env, o); await say(env, o.chat, `🎬 Making your video now (#${o.id})…`); }
         const gone = /wrong file_id|temporarily unavailable|file is too big|could not give the file/i.test(o.note);
         if (st === 'failed' && gone && /temporarily|wrong file_id/i.test(o.note) && (o.retries || 0) < 2) {   // often a hiccup on Telegram's side: try again in a bit
           o.retries = (o.retries || 0) + 1; o.status = 'queued'; delete o.claim; o.notBefore = Date.now() + 5 * 60000; await saveOrder(env, o);
@@ -3024,6 +3052,10 @@ async function handle(req, env) {
           await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'resong', replaceFor: o.id }, 7 * 86400);
           await say(env, o.chat, `⚠️ The song for order #${o.id} couldn't be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.`);
           await sayO(env, o, `⚠️ #${o.id}: the song couldn't be read (${esc(o.note)}). The customer was asked to send it again; it re-queues by itself when they do.`);
+        }
+        else if (st === 'failed' && !(o.errs >= 1)) {   // anything else that went wrong: one more try by itself, a minute later
+          o.errs = 1; o.status = 'queued'; delete o.claim; o.notBefore = Date.now() + 60000; await saveOrder(env, o);
+          await sayO(env, o, `🔄 #${o.id} didn't finish: ${esc(o.note)}. It's back in the queue for one more try.`);
         }
         else if (st === 'failed') { await say(env, o.chat, `⚠️ Something went wrong with #${o.id}. It has been reported and will be sorted out.`); await sayO(env, o, `⚠️ #${o.id} failed: ${esc(o.note)}`); }
         return json(req, { ok: true });
@@ -3091,6 +3123,8 @@ async function handle(req, env) {
         rp.ids[i] = d.file_id; await putJ(env, 'rparts:' + id, rp, 30 * 86400); return json(req, { ok: true });
       }
       if (path === '/api/send' && req.method === 'POST') {
+        const sBy = url.searchParams.get('by'), sO = sBy && url.searchParams.get('order') ? await getJ(env, 'order:' + url.searchParams.get('order')) : null;
+        if (sO && ((sO.claim && sO.claim !== sBy) || (!sO.claim && sO.result && sO.status !== 'rendering'))) return text(req, 'taken', 409);   // this Station was silent for so long that another one took the order: no double delivery
         const name = (url.searchParams.get('name') || 'video.mp4').replace(/[^\w.\- ()]/g, '_').slice(0, 120), oid = url.searchParams.get('order');
         const blob = await req.blob();
         if (blob.size > 50 * 1024 * 1024) return text(req, 'Telegram bots can send files up to 50 MB; this one is ' + (blob.size / 1048576).toFixed(1) + ' MB. Export shorter, at 720p, or at a lower quality.', 413);

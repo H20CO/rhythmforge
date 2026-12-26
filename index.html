@@ -11100,7 +11100,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
-    var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
+    var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).then(function () { auto.claimed = o.id; beat(); }).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     // the song and the clips download at the same time (3 at once) instead of one after another
     var nDone = 0, songMb = '', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
@@ -11682,9 +11682,12 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       return n > 0 && Math.sqrt(e / n) > 0.002;
     } catch (e) { return false; }
   }
+  // every minute: this Station is alive, and which order it is making. If this goes quiet, the bot puts that order back in the queue.
+  function beat() { var c = auto.cur && !auto.cur.mine ? auto.cur.id : ''; if (auto.on || c) api('/api/ping?on=' + (auto.on ? 1 : 0) + '&by=' + STATION_ID + (c ? '&cur=' + encodeURIComponent(c) : '')).catch(function () {}); }
+  window.addEventListener('pagehide', function () { var c = auto.cur && !auto.cur.mine && auto.claimed === auto.cur.id && auto.cur.id; if (c && API) try { navigator.sendBeacon(API + '/api/release', JSON.stringify({ key: KEY, init: KEY ? '' : TG.initData, order: c, by: STATION_ID })); } catch (e) {} });   // sent even while the page closes or reloads
   async function startAuto() {
     if (auto.on) return; auto.on = true; render();
-    var ping = function () { if (auto.on) api('/api/ping?on=1').catch(function () {}); }; ping(); clearInterval(auto.ping); auto.ping = setInterval(ping, 60000);   // tells the bot you are online
+    var ping = beat; ping(); clearInterval(auto.ping); auto.ping = setInterval(ping, 60000);   // tells the bot you are online
     try { await api('/api/mode?pc=' + (pcMode() ? 1 : 0)); } catch (e) {}
     hdTidy().catch(function () {});
     try { if (navigator.wakeLock) auto.lock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -11702,13 +11705,13 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
         var o = L[0];
         try { await renderOrder(o, q.maxSeconds); auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: true }); setMsg('#' + o.id + ' sent ✅'); }
-        catch (e) { if (e.taken) { auto.cur = null; setMsg('#' + o.id + ' is being made by your other Station; taking the next one.'); await wipeOrder(); continue; } auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&by=' + STATION_ID + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
+        catch (e) { if (e.taken || /^taken$/.test(e.message)) { auto.cur = null; setMsg('#' + o.id + ' is being made by your other Station; taking the next one.'); await wipeOrder(); continue; } auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&by=' + STATION_ID + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
         await wipeOrder();
         await sleep(1500);
       } catch (e) { setMsg('Connection problem: ' + e.message + ' (retrying)'); await sleep(15000); }
     }
   }
-  function stopAuto() { auto.on = false; clearInterval(auto.ping); api('/api/ping?on=0').catch(function () {}); try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg('Auto-render stopped.'); }
+  function stopAuto() { auto.on = false; clearInterval(auto.ping); if (auto.cur) auto.ping = setInterval(function () { if (auto.cur) beat(); else clearInterval(auto.ping); }, 60000); api('/api/ping?on=0&by=' + STATION_ID).catch(function () {}); try { auto.lock && auto.lock.release(); } catch (e) {} auto.lock = null; setMsg(auto.cur ? 'Stopping after this video…' : 'Auto-render stopped.'); }
 
   // ---- exports: Telegram can't save downloads, so finished files are sent through the bot ----
   // the finished video's real size and length, read from the file itself, so Telegram shows it in the right shape
@@ -11729,7 +11732,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     btns.forEach(function (b) { b.disabled = true; });
     note('Sending ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB) to Telegram…');
     var jobQ = orderId === 'mine' && auto.lastJob && !(btns && btns.length) ? '&job=' + encodeURIComponent(JSON.stringify(auto.lastJob)) : '';
-    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (orderId && partCount(blob) ? '&parts=' + partCount(blob) : '') + (extraQ || ''), { method: 'POST', body: blob })
+    return api('/api/send?name=' + encodeURIComponent(name) + (orderId === 'mine' ? '&mine=1' + jobQ : orderId ? '&order=' + encodeURIComponent(orderId) : '') + (orderId && orderId !== 'mine' && auto.cur && auto.cur.id === orderId ? '&by=' + STATION_ID : '') + (orderId && partCount(blob) ? '&parts=' + partCount(blob) : '') + (extraQ || ''), { method: 'POST', body: blob })
       .then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (sent) {
         if (orderId && sent && sent.rp) storeParts(blob, orderId, sent.rp);
         var bcp = window.RF.lastBrandCopy;   // the watermarked copy goes to the bot too, used only if this is posted to a channel
