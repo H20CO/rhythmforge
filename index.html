@@ -11406,6 +11406,14 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   function labelPlay(audio, pb) {   // the button always shows what the song is really doing, also after a media key or the browser's own pause
     var f = function () { pb.textContent = audio.paused ? '▶ Play' : '⏸ Pause'; }; ['play', 'pause', 'ended'].forEach(function (n) { audio.addEventListener(n, f); }); f();
   }
+  // 🧲 beats of the loaded song, for the panels: snapping, and thin ticks on the wave
+  function beatsOf() { var S = window.RF.app.state, a = S.audio && (S.audio.an || S.audio.analysis); return (a && a.beats) || []; }
+  function snapT(t, B) { var lo = 0, hi = B.length - 1; if (hi < 0) return t; while (lo < hi) { var m = (lo + hi) >> 1; if (B[m] < t) lo = m + 1; else hi = m; } return lo > 0 && t - B[lo - 1] <= B[lo] - t ? B[lo - 1] : B[lo]; }
+  function drawBeats(g, W, H, T0, TL) {   // only when there is room to tell them apart
+    var B = beatsOf(), n = B.length; if (n < 2) return; var px = (B[n - 1] - B[0]) / (n - 1) / TL * W; if (px < 5) return;
+    g.fillStyle = 'rgba(255,255,255,.35)'; for (var i = 0; i < n; i++) if (B[i] >= T0 && B[i] <= T0 + TL) g.fillRect((B[i] - T0) / TL * W, H - 12, 1, 6);
+  }
+  function said(b, txt) { var t0 = b._t0 = b._t0 || b.textContent; b.textContent = txt; clearTimeout(b._tm); b._tm = setTimeout(function () { b.textContent = t0; }, 2200); }
   async function openCuts(o) {
     var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
     head.appendChild(el('b', '', '✂ Cuts · ' + (o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
@@ -11433,7 +11441,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       P.draw(marks, audio.currentTime); var T0 = P.a(), TL = P.b() - T0, key = W + '|' + T0 + '|' + TL; if (!peaks || key !== pkey) { peaks = wavePeaks(buf, W, T0, T0 + TL, P.ref); pkey = key; }
       var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, H / 2 - h / 2, 1, h); }
-      g.fillStyle = '#ff6fb5'; var ins = marks.filter(function (m) { return m > T0 && m < T0 + TL; }); ins.forEach(function (m) { g.fillRect((m - T0) / TL * W - 1, 0, 2, H); });
+      drawBeats(g, W, H, T0, TL); g.fillStyle = '#ff6fb5'; var ins = marks.filter(function (m) { return m > T0 && m < T0 + TL; }); ins.forEach(function (m) { g.fillRect((m - T0) / TL * W - 1, 0, 2, H); });
       var px = (audio.currentTime - T0) / TL * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
       if (flash > 0) { g.fillStyle = 'rgba(255,111,181,' + flash + ')'; g.fillRect(0, 0, W, 6); flash = Math.max(0, flash - 0.08); }
       var avg = ins.length > 1 ? (ins[ins.length - 1] - ins[0]) / (ins.length - 1) : 0, off = marks.length - ins.length;
@@ -11460,6 +11468,12 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     big.addEventListener('pointerdown', function (e) { e.preventDefault(); cut(); }); big.onclick = null;   // fires on touch-down, not release, so it lands where you tapped
     btn(foot, '↩ Undo', '', function () { if (undo.length) marks = undo.pop(); });
     btn(foot, '✖ Delete nearest', '', nearestDel);
+    var sn = btn(foot, '🧲 Snap to beat', '', function () {   // two cuts that would land on the same beat: the second goes to the half beat, so none is lost
+      var B = beatsOf(); if (!marks.length) return said(sn, 'No cuts yet'); if (B.length < 2) return said(sn, 'No beat found');
+      var half = []; B.forEach(function (b, i) { half.push(b); if (i + 1 < B.length) half.push((b + B[i + 1]) / 2); });
+      var out = [], moved = 0; marks.forEach(function (m) { var t = snapT(m, B), used = function (x) { return out.some(function (y) { return Math.abs(y - x) < 0.04; }); }; if (used(t)) t = snapT(m, half); if (used(t)) t = m; if (used(t) || t < 0.05) return; if (Math.abs(t - m) > 0.004) moved++; out.push(Math.round(t * 1000) / 1000); });
+      if (!moved) return said(sn, '✓ All on the beat'); undo.push(marks.slice()); marks = out.sort(function (a, b) { return a - b; }); said(sn, '✓ ' + moved + ' moved'); haptic();
+    });
     btn(foot, '🧹 Clear', '', function () { undo.push(marks.slice()); marks = []; });
     var sv = btn(foot, '✅ Save', 'primary', function () {
       sv.disabled = true; sv.textContent = 'Saving…';
@@ -11467,7 +11481,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
-    ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part, so those are the only cuts you need to make. Play and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where you tapped (no snapping to the beat). Save with no marks = automatic cuts again.'));
+    ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part, so those are the only cuts you need to make. Play and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where they are. 🧲 Snap to beat moves every mark to the nearest beat (↩ Undo brings them back). Save with no marks = automatic cuts again.'));
     function onKey(e) { var k = (e.key || '').toLowerCase(); if (e.repeat) return; if (k === 'c' || k === 'x' || k === 'enter' || e.code === 'NumpadEnter') { e.preventDefault(); cut(); } else if (k === ' ') { e.preventDefault(); pb.click(); } else if (k === 'backspace' || k === 'delete') { e.preventDefault(); nearestDel(); } else if (k === 'z' && (e.ctrlKey || e.metaKey)) { if (undo.length) marks = undo.pop(); } else if (k === 'escape') close(); }
     me.keys = onKey; labelPlay(audio, pb);
     tick();
@@ -11521,7 +11535,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       S.audio.st.sections.forEach(function (x) { var a = (x.t0 - T0) / TL * W, b = (x.t1 - T0) / TL * W; if (b <= 0 || a >= W) return; g.fillStyle = LV[x.level][1]; g.globalAlpha = 0.28; g.fillRect(a, 0, b - a, H); g.globalAlpha = 1; g.fillRect(a, H - 6, b - a, 6); });
       g.fillStyle = '#e8e8ee'; for (var i = 0; i < peaks.length; i++) { var h = Math.max(1, peaks[i] * (H - 20)); g.fillRect(i, (H - 6) / 2 - h / 2, 1, h); }
-      g.fillStyle = '#fff'; (S.audio.st.drops || []).forEach(function (d) { g.fillRect((d - T0) / TL * W - 1, 0, 2, 14); });
+      drawBeats(g, W, H, T0, TL); g.fillStyle = '#fff'; (S.audio.st.drops || []).forEach(function (d) { g.fillRect((d - T0) / TL * W - 1, 0, 2, 14); });
       var px = (audio.currentTime - T0) / TL * W; g.fillStyle = '#2aabee'; g.fillRect(px - 1, 0, 2, H);
       var c = { quiet: 0, mid: 0, high: 0 }; S.audio.st.sections.forEach(function (x) { c[x.level] += Math.max(0, Math.min(x.t1, T0 + TL) - Math.max(x.t0, T0)); });
       info.innerHTML = (list ? '✋ <b>Your sections</b>' : '🤖 <b>Automatic sections</b>') + ' · video ' + fmtT(Math.max(0, audio.currentTime - T0)) + ' / ' + fmtT(TL) + '<br><span style="color:' + LV.quiet[1] + '">■ Calm ' + Math.round(c.quiet) + ' s</span> · <span style="color:' + LV.mid[1] + '">■ Medium ' + Math.round(c.mid) + ' s</span> · <span style="color:' + LV.high[1] + '">■ Hard ' + Math.round(c.high) + ' s</span> · ▮ drops in this part ' + (S.audio.st.drops || []).filter(function (d) { return d >= T0 && d < T0 + TL; }).length;
@@ -11550,6 +11564,11 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     ['quiet', 'mid', 'high'].forEach(function (lv, i) { var b = btn(keys, (i + 1) + ' · ' + LV[lv][0], 'secKey', function () { mark(lv); }); b.style.borderColor = LV[lv][1]; b.style.color = LV[lv][1]; });
     btn(foot, '🧹 Clear', '', function () { undo.push(list ? list.slice() : null); list = [{ t: 0, level: 'mid' }]; apply(); });
     btn(foot, '↩ Undo', '', function () { if (!undo.length) return; list = undo.pop(); apply(); });
+    var sn = btn(foot, '🧲 Snap to beat', '', function () {
+      var B = beatsOf(), L = list || current(), moved = 0; if (B.length < 2) return said(sn, 'No beat found');
+      var out = []; L.forEach(function (x) { var t = x.t < 0.05 ? 0 : snapT(x.t, B); if (Math.abs(t - x.t) > 0.004) moved++; if (out.length && Math.abs(out[out.length - 1].t - t) < 0.04) out.pop(); out.push({ t: t, level: x.level }); });
+      if (!moved) return said(sn, '✓ All on the beat'); undo.push(list ? list.slice() : null); list = out; apply(); said(sn, '✓ ' + moved + ' moved'); haptic();
+    });
     btn(foot, '🤖 Automatic', '', function () { undo.push(list ? list.slice() : null); list = null; apply(); });
     var sv = btn(foot, '✅ Save', 'primary', function () {
       sv.disabled = true; sv.textContent = 'Saving…';
@@ -11560,7 +11579,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
-    ov.appendChild(el('div', 'muted', o.lib ? 'These sections are saved with the song: every edit that uses it follows them, also orders already waiting. Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Going into a hard part counts as a drop, and the bot picks the best part of the song from that.' : (o.listSecs ? '🎶 These come from your song list. Saving here changes only this order. ' : '') + 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
+    ov.appendChild(el('div', 'muted', o.lib ? 'These sections are saved with the song: every edit that uses it follows them, also orders already waiting. Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧲 Snap to beat moves every change to the nearest beat. 🧹 Clear starts over from one medium part. Going into a hard part counts as a drop, and the bot picks the best part of the song from that.' : (o.listSecs ? '🎶 These come from your song list. Saving here changes only this order. ' : '') + 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧲 Snap to beat moves every change to the nearest beat. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
     function onKey(e) { var k = e.key, c = e.code; if (k === '1' || c === 'Numpad1') mark('quiet'); else if (k === '2' || c === 'Numpad2') mark('mid'); else if (k === '3' || c === 'Numpad3') mark('high'); else if (e.key === ' ') { e.preventDefault(); pb.click(); } else if (e.key === 'Escape') close(); }
     me.keys = onKey; labelPlay(audio, pb);
     tick();
