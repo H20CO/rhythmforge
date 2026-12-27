@@ -171,8 +171,9 @@ const I18N = [
   ['✨ Custom edit (made by hand)', '✨ Edición personalizada (hecha a mano)', '✨ Индивидуальный монтаж (вручную)', '✨ Edição personalizada (feita à mão)'],
   ['👋 Hi! I make music videos cut to the beat of your song.', '👋 ¡Hola! Hago videos musicales cortados al ritmo de tu canción.', '👋 Привет! Я делаю музыкальные видео, смонтированные в ритм вашей песни.', '👋 Oi! Eu faço videoclipes cortados no ritmo da sua música.'],
   ['🟢 <b>Online</b>: new videos usually arrive within minutes.', '🟢 <b>En línea</b>: los videos nuevos suelen llegar en minutos.', '🟢 <b>Онлайн</b>: новые видео обычно приходят за несколько минут.', '🟢 <b>Online</b>: os vídeos novos costumam chegar em minutos.'],
-  ['🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.', '🌙 <b>El bot no está disponible ahora.</b> Igual puedes pedir: tu video se hace en cuanto vuelva.', '🌙 <b>Бот сейчас недоступен.</b> Заказать всё равно можно: видео сделают, как только он вернётся.', '🌙 <b>O bot está ausente agora.</b> Você ainda pode pedir: seu vídeo é feito assim que ele voltar.'],
-  ['🌙 <b>The bot is away right now.</b> Your order is saved and keeps its place in the queue; your video will be made as soon as it is back.', '🌙 <b>El bot no está disponible ahora.</b> Tu pedido está guardado y conserva su lugar en la fila; tu video se hará en cuanto vuelva.', '🌙 <b>Бот сейчас недоступен.</b> Ваш заказ сохранён и остаётся в очереди; видео сделают, как только бот вернётся.', '🌙 <b>O bot está ausente agora.</b> Seu pedido está salvo e mantém o lugar na fila; seu vídeo será feito assim que ele voltar.'],
+  ["🌙 <b>The bot is off right now.</b> It's still new, so we can't keep it running all day yet. You can still order: your video is made as soon as it's back on.", "🌙 <b>El bot está apagado ahora.</b> Todavía es nuevo, así que aún no podemos dejarlo encendido todo el día. Igual puedes pedir: tu video se hace en cuanto vuelva a encenderse.", "🌙 <b>Бот сейчас выключен.</b> Он ещё новый, поэтому пока не может работать весь день. Заказать всё равно можно: видео сделают, как только он снова включится.", "🌙 <b>O bot está desligado agora.</b> Ele ainda é novo, então por enquanto não dá para deixá-lo ligado o dia todo. Você ainda pode pedir: seu vídeo é feito assim que ele voltar."],
+  ["🌙 <b>The bot is off right now.</b> It's still new, so we can't keep it running all day yet and it has to be turned off sometimes. Your order is saved, keeps its place in the queue, and gets made as soon as the bot is back on.", "🌙 <b>El bot está apagado ahora.</b> Todavía es nuevo, así que aún no podemos dejarlo encendido todo el día y a veces hay que apagarlo. Tu pedido está guardado, conserva su lugar en la fila y se hará en cuanto el bot vuelva a encenderse.", "🌙 <b>Бот сейчас выключен.</b> Он ещё новый, поэтому пока не может работать весь день, и иногда его приходится выключать. Ваш заказ сохранён, остаётся в очереди и будет сделан, как только бот снова включится.", "🌙 <b>O bot está desligado agora.</b> Ele ainda é novo, então por enquanto não dá para deixá-lo ligado o dia todo e às vezes precisa ser desligado. Seu pedido está salvo, mantém o lugar na fila e será feito assim que o bot voltar."],
+  ["🌙 <b>Your video #{1} isn't made yet, because the bot had to be turned off for now.</b> It's still new, so we can't keep it running all day yet. Your order is saved and keeps its place. There's nothing you need to do: the video arrives here once the bot is back on.", "🌙 <b>Tu video #{1} aún no está hecho, porque tuvimos que apagar el bot por ahora.</b> Todavía es nuevo, así que aún no podemos dejarlo encendido todo el día. Tu pedido está guardado y conserva su lugar. No tienes que hacer nada: el video llegará aquí cuando el bot vuelva a encenderse.", "🌙 <b>Ваше видео #{1} ещё не готово: бота пришлось пока выключить.</b> Он ещё новый, поэтому пока не может работать весь день. Заказ сохранён и остаётся в очереди. Делать ничего не нужно: видео придёт сюда, когда бот снова включится.", "🌙 <b>Seu vídeo #{1} ainda não foi feito, porque tivemos que desligar o bot por enquanto.</b> Ele ainda é novo, então por enquanto não dá para deixá-lo ligado o dia todo. Seu pedido está salvo e mantém o lugar. Você não precisa fazer nada: o vídeo chega aqui quando o bot voltar."],
   ['🎁 <b>Remember: your first video is free.</b>', '🎁 <b>Recuerda: tu primer video es gratis.</b>', '🎁 <b>Напоминаем: первое видео бесплатно.</b>', '🎁 <b>Lembre-se: seu primeiro vídeo é grátis.</b>'],
   ['🎁 Your credits: <b>{1}</b> · /daily to claim today\'s · /invite to earn more · /credits to check', '🎁 Tus créditos: <b>{1}</b> · /daily para reclamar el de hoy · /invite para ganar más · /credits para ver', '🎁 Ваши кредиты: <b>{1}</b> · /daily — забрать сегодняшний · /invite — заработать больше · /credits — проверить', '🎁 Seus créditos: <b>{1}</b> · /daily para pegar o de hoje · /invite para ganhar mais · /credits para conferir'],
   ['Type /help any time to see all commands.', 'Escribe /help cuando quieras para ver todos los comandos.', 'Напишите /help, чтобы увидеть все команды.', 'Digite /help a qualquer momento para ver todos os comandos.'],
@@ -429,7 +430,7 @@ const I18N = [
   ['🎁 <b>YOUR FIRST VIDEO IS FREE!</b> {1} s, up to {2} photos or videos, no payment.', '🎁 <b>¡TU PRIMER VIDEO ES GRATIS!</b> {1} s, hasta {2} fotos o videos, sin pagar.', '🎁 <b>ПЕРВОЕ ВИДЕО БЕСПЛАТНО!</b> {1} с, до {2} фото или видео, без оплаты.', '🎁 <b>SEU PRIMEIRO VÍDEO É GRÁTIS!</b> {1} s, até {2} fotos ou vídeos, sem pagar.'],
   ['1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it\'s made', '1️⃣ Envía una canción (o un video con música)\n2️⃣ Envía tus fotos o videos\n3️⃣ Un toque y se hace', '1️⃣ Отправьте песню (или видео с музыкой)\n2️⃣ Отправьте фото или видео\n3️⃣ Одно нажатие, и всё готово', '1️⃣ Envie uma música (ou um vídeo com música)\n2️⃣ Envie suas fotos ou vídeos\n3️⃣ Um toque e está feito'],
   ['🟢 Online now: your video usually takes minutes.', '🟢 En línea ahora: tu video suele tardar minutos.', '🟢 Сейчас онлайн: видео обычно готово за несколько минут.', '🟢 Online agora: seu vídeo costuma levar minutos.'],
-  ['🌙 The bot is away: you can order now and your video is made as soon as it is back.', '🌙 El bot está ausente: puedes pedir ahora y tu video se hace en cuanto vuelva.', '🌙 Бот сейчас отошёл: заказывайте, и видео будет сделано, как только он вернётся.', '🌙 O bot está ausente: você pode pedir agora e seu vídeo é feito assim que ele voltar.'],
+  ["🌙 The bot is off right now. It's still new, so we can't keep it running all day yet. You can still order: your video is made as soon as it's back on.", "🌙 El bot está apagado ahora. Todavía es nuevo, así que aún no podemos dejarlo encendido todo el día. Igual puedes pedir: tu video se hace en cuanto vuelva a encenderse.", "🌙 Бот сейчас выключен. Он ещё новый, поэтому пока не может работать весь день. Заказать всё равно можно: видео сделают, как только он снова включится.", "🌙 O bot está desligado agora. Ele ainda é novo, então por enquanto não dá para deixá-lo ligado o dia todo. Você ainda pode pedir: seu vídeo é feito assim que ele voltar."],
   ['🎉 <b>HAPPY HOUR!</b> Free {1} s videos for the next {2} min. Spots left: <b>{3}</b>. One per person.', '🎉 <b>¡HAPPY HOUR!</b> Videos gratis de {1} s durante los próximos {2} min. Lugares: <b>{3}</b>. Uno por persona.', '🎉 <b>СЧАСТЛИВЫЙ ЧАС!</b> Бесплатные видео {1} с ещё {2} мин. Осталось мест: <b>{3}</b>. Одно на человека.', '🎉 <b>HAPPY HOUR!</b> Vídeos grátis de {1} s pelos próximos {2} min. Vagas: <b>{3}</b>. Um por pessoa.'],
   ['🎉 Get my free video', '🎉 Quiero mi video gratis', '🎉 Получить бесплатное видео', '🎉 Quero meu vídeo grátis'],
   ['🎉 <b>Happy hour:</b> this one can be free ({1} s).', '🎉 <b>Happy hour:</b> este puede ser gratis ({1} s).', '🎉 <b>Счастливый час:</b> это видео может быть бесплатным ({1} с).', '🎉 <b>Happy hour:</b> este pode ser grátis ({1} s).'],
@@ -1275,12 +1276,22 @@ async function waitCmd(env, chat, t, wh) {   // /waiting · /reminders 4 · /rem
   const L = await waitingOnYou(env); return TG(env, 'sendMessage', Object.assign(L.length ? waitMsg(L, `⏰ <b>Waiting for you: ${L.length}</b>`) : { text: '✅ Nothing is waiting for you.' }, to));
 }
 async function stationOn(env) { const s = await getJ(env, 'station:seen'); return !!(s && !s.off && Date.now() - s.at < 3 * 60000); }
-const AWAY = '🌙 <b>The bot is away right now.</b> Your order is saved and keeps its place in the queue; your video will be made as soon as it is back.';
+const AWAY = '🌙 <b>The bot is off right now.</b> It\'s still new, so we can\'t keep it running all day yet and it has to be turned off sometimes. Your order is saved, keeps its place in the queue, and gets made as soon as the bot is back on.';
 async function awayNote(env) { return (await stationOn(env)) ? '' : '\n\n' + AWAY; }
+async function awayTell(env) {   // the Station has been off for 15 minutes: tell the people in the queue why their video isn't here (once per time off, at most once in 20 h)
+  const s = await getJ(env, 'station:seen'), now = Date.now(); if (!s || now - s.at < 15 * 60000 || await stationOn(env)) return; let n = 0;
+  for (const x of (await listOrders(env)).filter(o => o.status === 'queued' && !o.anyway && !isOwner(env, o.chat) && !(o.awayAt && (o.awayAt >= s.at || now - o.awayAt < 20 * 3600000))).sort(queueSort)) {
+    if (++n > 6) break; const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'queued') continue;
+    o.awayAt = now; await saveOrder(env, o); if (env.ORDERS.flush) await env.ORDERS.flush();
+    if (isGone(await say(env, o.chat, `🌙 <b>Your video #${o.id} isn't made yet, because the bot had to be turned off for now.</b> It's still new, so we can't keep it running all day yet. Your order is saved and keeps its place. There's nothing you need to do: the video arrives here once the bot is back on.`, { disable_notification: true }))) await parkGone(env, o);
+  }
+}
 async function queueOrder(env, o) {
   o.clips = o.clips.filter(c => !c.declined); o.status = 'queued'; o.queuedAt = Date.now(); await saveOrder(env, o);
   const L = (await listOrders(env)).filter(x => x.status === 'queued' || x.status === 'rendering'), q = L.filter(x => x.status === 'rendering').length + L.filter(x => x.status === 'queued').sort(queueSort).findIndex(x => x.id === o.id) + 1;
-  await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.${await awayNote(env)}`);
+  const aw = await awayNote(env); if (aw) { o.awayAt = Date.now(); await saveOrder(env, o); }
+  const told = await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.${aw}`);
+  if (isGone(told)) return parkGone(env, o);   // they blocked the bot while they waited for your review
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.`);
 }
@@ -1477,7 +1488,7 @@ async function onStart(env, from, payload) {   // registers the user; a first st
   const gu = await getJ(env, 'user:' + from.id);
   if (gu && gu.gone) {   // they had blocked the bot and are back
     delete gu.gone; await putJ(env, 'user:' + from.id, gu);
-    for (const o of (await listOrders(env)).filter(o => o.user && String(o.user.id) === String(from.id) && (o.status === 'check' && o.result || o.status === 'failed' && /blocked the bot/.test(o.note || '')))) await sayO(env, o, `👋 ${esc(from.first_name || 'The customer')} is back, and #${o.id} is still waiting.`, { reply_markup: goneKb(o) });
+    for (const o of (await listOrders(env)).filter(o => o.user && String(o.user.id) === String(from.id) && (o.status === 'check' && o.result || o.status === 'failed' && /blocked the bot/.test(o.note || '')))) { if (o.status === 'failed') { o.note = 'the customer is back'; await saveOrder(env, o); } await sayO(env, o, `👋 ${esc(from.first_name || 'The customer')} is back, and #${o.id} is still waiting.`, { reply_markup: goneKb(o) }); }
   }
   const u = await userRec(env, from);
   if (/^y./.test(payload || '')) { const n = unb64u(payload.slice(1)); if (n && (await allPresets(env)).includes(n)) u.wantStyle = n; }
@@ -1745,7 +1756,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /done ID: mark an order delivered (e.g. you sent the video yourself)
 
 <b>Customers</b>
-/blocked: list blocked customers
+/blocked: list customers you blocked
+/gone: unfinished orders from people who blocked the bot
 /unblock USER_ID: let them use the bot again
 /give USER_ID N: give XP (a negative N takes it away). Levels: 40, 120, 300 and 700 XP
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
@@ -1949,6 +1961,47 @@ async function sendQuote(env, o, stars) {
 const isGone = r => !!(r && !r.ok && (r.error_code === 403 || /bot was blocked|user is deactivated|chat not found/i.test(r.description || '')));
 const goneKb = o => ({ inline_keyboard: [[{ text: '🗑 Cancel order' + (o.paid ? ` + refund ${o.paid}⭐` : ''), callback_data: 'z:' + o.id }], [o.result ? { text: '🔄 Try sending again', callback_data: 'd:' + o.id } : { text: '🎬 Make it anyway', callback_data: 'G:' + o.id }]] });
 async function markGone(env, o) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (u && !u.gone) { u.gone = Date.now(); await putJ(env, 'user:' + u.id, u); } }   // no more reminders or announcements to them
+const reach = async (env, o) => !isGone(await TG(env, 'sendChatAction', { chat_id: o.chat, action: 'typing' }));   // can the bot still write to them? (they see nothing but "typing…")
+const goneNote = o => o.status === 'failed' && /blocked the bot/.test(o.note || '');
+async function parkGone(env, o) {   // out of the queue; you decide what happens with it
+  await markGone(env, o); if (!['queued', 'review', 'replace', 'resong'].includes(o.status)) return;
+  o.goneFrom = o.status === 'queued' ? 'queued' : 'review'; o.status = 'failed'; o.failedAt = Date.now(); o.note = 'the customer blocked the bot'; delete o.claim; await saveOrder(env, o);
+  await sayO(env, o, `🔕 #${o.id}: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot, so I took it out of the queue. /gone lists all of these.`, { reply_markup: goneKb(o) });
+}
+async function onBlock(env, m) {   // Telegram says it the moment someone blocks the bot
+  if (!m.chat || m.chat.type !== 'private' || !m.new_chat_member || m.new_chat_member.status !== 'kicked' || isOwner(env, m.chat.id)) return;
+  const u = await getJ(env, 'user:' + m.chat.id); if (u && !u.gone) { u.gone = Date.now(); await putJ(env, 'user:' + u.id, u); }
+  for (const x of (await listOrders(env)).filter(o => String(o.chat) === String(m.chat.id) && ['queued', 'review', 'replace', 'resong'].includes(o.status))) { const o = await getJ(env, 'order:' + x.id); if (o) await parkGone(env, o); }
+}
+async function sweepGone(env) {   // every 10 minutes: anyone in the queue who blocked the bot without us noticing (each order is checked at most every 6 h)
+  let n = 0;
+  for (const x of (await listOrders(env)).filter(o => o.status === 'queued' && !o.anyway && !isOwner(env, o.chat) && !(Date.now() - (o.reachAt || 0) < 6 * 3600000)).sort(queueSort)) {
+    if (++n > 5) break; const ok = await reach(env, x), o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'queued') continue;
+    if (!ok) { await parkGone(env, o); continue; } o.reachAt = Date.now(); await saveOrder(env, o);
+  }
+}
+async function goneList(env, chat, wh) {   // /gone
+  const L = [], R = (await listOrders(env)).filter(o => !['done', 'cancelled', 'rendering'].includes(o.status) && !isOwner(env, o.chat)); let n = 0;
+  for (const x of R) {
+    if (goneNote(x)) { L.push(x); continue; } if (x.anyway) continue;
+    const u = x.user && await getJ(env, 'user:' + x.user.id); let g = !!(u && u.gone);
+    if (!g && n < 15) { n++; g = !(await reach(env, x)); }
+    if (!g) continue; const o = await getJ(env, 'order:' + x.id); if (!o) continue; await markGone(env, o);
+    if (['queued', 'review', 'replace', 'resong'].includes(o.status)) { o.goneFrom = o.status === 'queued' ? 'queued' : 'review'; o.status = 'failed'; o.failedAt = Date.now(); o.note = 'the customer blocked the bot'; delete o.claim; await saveOrder(env, o); }
+    L.push(o);
+  }
+  const to = Object.assign({ chat_id: chat }, wh || {}); if (!L.length) return TG(env, 'sendMessage', Object.assign({ text: '✅ No unfinished orders from people who blocked the bot.' }, to));
+  const S = L.slice(0, 20), rows = []; S.forEach((o, i) => { if (i % 2 === 0) rows.push([]); rows[rows.length - 1].push({ text: `👀 Show #${o.id}`, callback_data: 'w:' + o.id }); });
+  const free = L.filter(o => !o.paid).length; if (free) rows.push([{ text: `🗑 Cancel the free ones (${free})`, callback_data: 'gx:0' }]);
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔕 <b>${L.length} from people who blocked the bot</b>\nNone of these are in the queue.\n\n` + S.map(o => `<b>#${o.id}</b> ${esc((o.user && o.user.first_name) || '')}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${o.result ? '🎬 finished, not delivered' : o.status === 'failed' ? 'not made' : STAGE[o.status] + ' ' + o.status} · ${agoTxt(Date.now() - (o.created || Date.now()))}`).join('\n') + (L.length > 20 ? `\n…and ${L.length - 20} more` : ''), reply_markup: { inline_keyboard: rows } }, to));
+}
+async function goneTap(env, q) {   // cancel all the free ones; paid ones are decided one by one, because of the refund
+  const kb = k => TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: k } });
+  if (q.data === 'gx:0') return kb([[{ text: '⚠️ Yes, cancel the free ones', callback_data: 'gx:1' }], [{ text: '↩️ No, keep them', callback_data: 'gx:2' }]]);
+  await kb([]); const to = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}); if (q.data !== 'gx:1') return TG(env, 'sendMessage', Object.assign({ text: 'Kept. /gone shows them again.' }, to));
+  let n = 0, more = 0; for (const o of (await listOrders(env)).filter(o => !o.paid && !['done', 'cancelled', 'rendering', 'queued'].includes(o.status))) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (!goneNote(o) && !(u && u.gone)) continue; if (n >= 15) { more++; continue; } await cancelOrder(env, o, false, true); n++; }
+  return TG(env, 'sendMessage', Object.assign({ text: `🗑 ${n} cancelled.${more ? ` ${more} left: send /gone again.` : ''}` }, to));
+}
 async function ownerCancel(env, o) {
   if (o.status === 'done') return `#${o.id} was already delivered, so there is nothing to cancel.`;
   const paid = o.paid, refunded = await cancelOrder(env, o, true); await env.ORDERS.delete('beat:' + o.id);
@@ -1959,6 +2012,11 @@ async function ownerButton(env, q) {
   const reply = (t, x) => say(env, chat, t, Object.assign(q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}, x || {}));
   if (!o) return reply('That order no longer exists.');
   if (kind === 'w') { // from a reminder: show it again, right here
+    const gu = goneNote(o) ? { gone: 1 } : o.user && o.status !== 'done' && await getJ(env, 'user:' + o.user.id);
+    if (gu && gu.gone) {   // from /gone
+      const cap = `🔕 #${o.id} · ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot${o.paid ? ` · paid ${o.paid}⭐` : ''}\n${esc(o.preset || 'custom')}, ${o.clips.length} files${o.result ? ', finished' : ', not made'}`, kb = o.result || o.status === 'failed' ? goneKb(o) : { inline_keyboard: goneKb(o).inline_keyboard.slice(0, 1) };
+      if (!o.result) return reply(cap, { reply_markup: kb }); const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ chat_id: chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: cap, parse_mode: 'HTML', reply_markup: kb }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); return r.ok ? undefined : reply(cap, { reply_markup: kb });
+    }
     if (o.status === 'check' && o.result) { const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ chat_id: chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `#${o.id} finished (${o.preset || 'custom'}). Send it?`, reply_markup: { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] } }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); return r.ok ? undefined : reply('Could not show it: ' + esc(r.description || '')); }
     if (o.status === 'review') { await sendForReview(env, o, o.clips.map((c, i) => i)); return env._hub ? reply(`🔎 #${o.id}: sent again in its topic.`) : undefined; }
     if (o.status === 'custom') return reply(`✨ <b>#${o.id}</b>${o.paid ? ` · paid ${o.paid}⭐` : ''}${o.notes ? '\n📝 ' + esc(o.notes) : ''}\n\nMake it in RhythmForge (✈ Orders → Open in editor), then Deliver. Already sent it yourself? /done ${o.id}`);
@@ -1994,7 +2052,9 @@ async function ownerButton(env, q) {
   if (kind === 'z') return bare({ inline_keyboard: [[{ text: '⚠️ Yes, cancel it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: 'Z:' + o.id }], [{ text: '↩️ No, keep it', callback_data: 'y:' + o.id }]] });
   if (kind === 'y') return bare(goneKb(o));
   if (kind === 'Z') { const t = await ownerCancel(env, o); await bare({ inline_keyboard: [] }); return reply(t); }
-  if (kind === 'G') { if (o.status !== 'failed') return reply(`#${o.id} is already ${o.status}.`); o.status = 'queued'; o.toldMaking = true; delete o.claim; delete o.errs; await saveOrder(env, o); await bare({ inline_keyboard: [] }); return reply(`🎬 #${o.id} is back in the queue.`); }
+  if (kind === 'G') { if (o.status !== 'failed') return reply(`#${o.id} is already ${o.status}.`); const gb = o.user && await getJ(env, 'user:' + o.user.id);
+    if (o.goneFrom === 'review') { o.status = 'review'; delete o.goneFrom; await saveOrder(env, o); await bare({ inline_keyboard: [] }); return sendForReview(env, o, o.clips.map((c, i) => i)); }   // you never got to review its files
+    o.status = 'queued'; if (gb && gb.gone) o.anyway = o.toldMaking = true; delete o.goneFrom; delete o.note; delete o.claim; delete o.errs; await saveOrder(env, o); await bare({ inline_keyboard: [] }); return reply(`🎬 #${o.id} is back in the queue.`); }
   if (kind === 'd') { // result approved: send it to the customer
     if (o.status === 'done') return reply(`#${o.id} was already sent.`);
     if (!o.result) return reply(`#${o.id} has no finished video yet.`);
@@ -2006,6 +2066,7 @@ async function ownerButton(env, q) {
     return onDelivered(env, o);
   }
   if (kind === 'o') { // redo with a new take
+    if (!o.anyway && !(await reach(env, o))) { await markGone(env, o); return reply(`🔕 #${o.id}: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot, so I didn't queue a new take.`, { reply_markup: goneKb(o) }); }
     o.status = 'queued'; o.seed = (o.seed || 1) + 7919; o.result = null; await saveOrder(env, o);
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '🔁 Back in the queue (new take)', callback_data: 'noop' }]] } });
     return say(env, o.chat, `🎬 Your video (#${o.id}) is getting a final polish, it'll be here soon.`);
@@ -2233,6 +2294,7 @@ async function ciSetText(env, m, e) {
 }
 
 async function onUpdate(env, u) {
+  if (u.my_chat_member) return onBlock(env, u.my_chat_member);
   if (u.channel_post) {   // post /id in a channel where the bot is admin: it tells you the channel's ID (for SHOWCASE_NSFW) and removes the post
     const cp = u.channel_post;
     if ((cp.text || '').trim().split('@')[0] === '/id') { await say(env, env.OWNER_ID, `🆔 <b>${esc(cp.chat.title || 'Channel')}</b>: <code>${cp.chat.id}</code>\nPaste it into SHOWCASE_SFW or SHOWCASE_NSFW in Cloudflare.`); try { await TG(env, 'deleteMessage', { chat_id: cp.chat.id, message_id: cp.message_id }); } catch (e) {} }
@@ -2322,6 +2384,7 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
     if (q.data.startsWith('early:') && isOwner(env, q.from.id)) { const [, n, c] = q.data.split(':'); try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return showEarly(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, Number(n), Number(c), true); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
+    if (q.data.startsWith('gx:')) return isOwner(env, q.from.id) ? goneTap(env, q) : undefined;
     if (q.data.startsWith('mg:') && isOwner(env, q.from.id)) {
       const b = await getJ(env, 'mine'), W = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}); if (!b) return;
       if (q.data === 'mg:ok') return TG(env, 'sendMessage', Object.assign({ text: duoBoth(b.clips) ? '✅ Sorted. Now pick Babecock in your Station (⚡ Auto-generate), or open it in the editor.' : 'I need at least one 👩 and one 🍆.' }, W));
@@ -2427,6 +2490,7 @@ async function onUpdate(env, u) {
       return say(env, chat, '✅ Orders will open here from now on: one topic per order, named with its status (🔎 review, 🔁 replacements, ⏳ queued, 🎬 rendering, 👀 your OK, ✅ sent). Finished topics close by themselves.\n\nWrite in an order\'s topic and I pass it to that customer; their replies come back to the topic. /here_off goes back to your private chat.');
     }
     const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
+    if (cmd === '/gone') return goneList(env, chat, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/waiting' || cmd === '/reminders') return waitCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/top' || cmd === '/payinvites' || cmd === '/user' || cmd === '/early' || cmd === '/stats') {   // also inside the orders group (in an order topic, /user = that customer)
       const wh = tid ? { message_thread_id: tid } : null;
@@ -2516,7 +2580,7 @@ async function onUpdate(env, u) {
     const freeNow = trialOn(env) && !su.trialUsed && !isOwner(env, from.id);
     await syncDesc(env);
     if (freeNow) {
-      const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${trialClips(env)} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is away: you can order now and your video is made as soon as it is back.'}`;
+      const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${trialClips(env)} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is off right now. It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}`;
       const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]].concat(await ciMenu(env, chat)).concat(scButtons(env)).concat([[{ text: '🌐 Language', callback_data: 'langs' }]]) } };
       const sm = await getJ(env, 'sample');   // /sample: an example video, so they see what they get
       let r = sm ? await TG(env, 'sendVideo', Object.assign({ chat_id: chat, video: sm.file_id, caption: cap, parse_mode: 'HTML', supports_streaming: true }, kb)) : null;
@@ -2526,7 +2590,7 @@ async function onUpdate(env, u) {
     }
     const hh = await happyFor(env, su);
     if (hh && !isOwner(env, from.id)) await say(env, chat, `🎉 <b>HAPPY HOUR!</b> Free ${HAPPY_SECS} s videos for the next ${minsLeft(hh)} min. Spots left: <b>${hh.left}</b>. One per person.`, { reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free video', callback_data: 'order' }]] } });
-    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is away right now.</b> You can still order: your video is made as soon as it is back.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(await ciMenu(env, chat)).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
+    return say(env, chat, `👋 Hi! I make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is off right now.</b> It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(await ciMenu(env, chat)).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
   if (isOwner(env, from.id)) { const g = t || (m.caption || '').trim(); if (/^\/(happyhour|sources?|sample|addsong|songs|delsong)\b/.test(g) || ((m.video || m.animation || m.audio || m.document) && /^(sample|addsong)\b/i.test(g))) { if (await growthCmd(env, m, chat, g.replace(/^(sample|addsong)/i, x => x.toLowerCase()))) return; } }
   if (isOwner(env, from.id) && /^\/announce\b/.test(t || (m.caption || '').trim())) return announceCmd(env, m, chat, t || m.caption.trim());
@@ -2547,6 +2611,7 @@ async function onUpdate(env, u) {
     await say(env, u.id, on ? '🧪 You\'re now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!' : 'Your tester access ended. Thanks for testing!');
     return say(env, chat, `🧪 ${uName(u)} is ${on ? 'now a tester: free automatic edits, with the bottom tag' : 'no longer a tester'}.`);
   }
+  if (t === '/gone' && isOwner(env, from.id)) return goneList(env, chat);
   if (/^\/(waiting|reminders)\b/.test(t) && isOwner(env, from.id)) return waitCmd(env, chat, t);
   if ((t === '/top' || t === '/payinvites' || t === '/user' || t.startsWith('/user ') || t === '/early' || t.startsWith('/early ') || t === '/stats') && isOwner(env, from.id)) {
     if (t === '/stats') return showStats(env, chat);
@@ -2601,6 +2666,7 @@ async function onUpdate(env, u) {
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
     if (!o || o.status === 'done') return say(env, chat, `Use: ${t.startsWith('/retry') ? '/retry' : '/review'} ORDER_ID (an order that isn't delivered yet).`);
+    if (t.startsWith('/retry') && !(await reach(env, o))) { await markGone(env, o); if (!o.result) { o.status = 'failed'; o.failedAt = Date.now(); o.note = 'the customer blocked the bot'; delete o.claim; await saveOrder(env, o); } return say(env, chat, `🔕 #${o.id}: this customer blocked the bot, so I didn't queue it.`, { reply_markup: goneKb(o) }); }
     if (t.startsWith('/retry')) { o.status = 'queued'; delete o.claim; delete o.retries; delete o.notBefore; delete o.errs; delete o.stalls; await saveOrder(env, o); return say(env, chat, `🔄 #${o.id} is back in the queue. If a file still can't be downloaded, the customer is asked for that one automatically.`); }
     o.clips.forEach(c => delete c.declined); if (!(o.custom && o.status === 'quote')) o.status = 'review'; await saveOrder(env, o); return sendForReview(env, o, o.clips.map((c, i) => i));
   }
@@ -3010,6 +3076,8 @@ export default {
     const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
+    try { await sweepGone(ev2); } catch (e) { console.log('sweep', e && e.message); }
+    try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
     try { await remindYou(ev2); } catch (e) { console.log('remind', e && e.message); }
     try { await annRun(ev2); } catch (e) { console.log('announce', e && e.message); }
     try { await followups(st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env); }
@@ -3028,6 +3096,7 @@ export default {
   }
 };
 
+const HOOK_UPD = ['message', 'callback_query', 'pre_checkout_query', 'channel_post', 'my_chat_member'];
 const FULL_PARTS = 22, FULL_KEEP = 7 * 86400;   // a free Worker may make 50 requests per visit, and each piece takes two
 // /v/<token> = a page to watch and save the video, /v/<token>/file = the video itself, read from Telegram piece by piece
 async function fullLink(req, env, path) {
@@ -3088,7 +3157,7 @@ async function handle(req, env) {
       const secret = (await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok(env) + String(env.SETUP_KEY).trim())));
       const sec = [...new Uint8Array(secret)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
       const app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(url.origin);
-      const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: ['message', 'callback_query', 'pre_checkout_query', 'channel_post'], max_connections: 1 });   // one at a time: album photos never overwrite each other
+      const a = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: HOOK_UPD, max_connections: 1 });   // one at a time: album photos never overwrite each other
       await env.ORDERS.delete('meta:desc'); await syncDesc(env);
       const b = await TG(env, 'setChatMenuButton', { chat_id: Number(env.OWNER_ID), menu_button: { type: 'web_app', text: 'RhythmForge', web_app: { url: app } } });
       const c = await TG(env, 'setMyCommands', { commands: [{ command: 'order', description: 'Order a music video' }, { command: 'custom', description: 'Custom edit, made by hand' }, { command: 'daily', description: 'Claim your free daily credit' }, { command: 'invite', description: 'Invite friends, get credits' }, { command: 'credits', description: 'My credits' }, { command: 'status', description: 'My orders' }, { command: 'cancel', description: 'Cancel' }, { command: 'rules', description: 'What you can send' }, { command: 'help', description: 'All commands' }, { command: 'language', description: 'Change language' }, { command: 'image', description: 'Custom image' }] });
@@ -3104,6 +3173,7 @@ async function handle(req, env) {
       if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== sec) return new Response('no', { status: 403 });
       let upd = null;
       try { upd = await req.json(); await onUpdate(env, upd); } catch (e) { console.log('update error', e && e.stack); if (upd && isKvLimit(e)) await onOutage(env, upd); }
+      if (await env.ORDERS.get('meta:hook') !== '2') { const h = await TG(env, 'setWebhook', { url: url.origin + '/tg', secret_token: sec, allowed_updates: HOOK_UPD, max_connections: 1 }); if (h.ok) await env.ORDERS.put('meta:hook', '2'); }   // once: also hear when someone blocks the bot
       return new Response('ok');
     }
 
@@ -3226,12 +3296,14 @@ async function handle(req, env) {
         if (st !== 'rendering' && by && o.claim !== by && (o.claim || o.status !== 'rendering')) return json(req, { ok: true });   // not ours (any more)
         if (st === 'queued' && by) { if (o.status !== 'rendering') return json(req, { ok: true }); delete o.claim; await env.ORDERS.delete('beat:' + o.id); }   // the page is closing: free it right away
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
-        if (st === 'rendering' && !o.toldMaking) { o.toldMaking = true; await saveOrder(env, o);
-          if (isGone(await say(env, o.chat, `🎬 Making your video now (#${o.id})…`))) {   // they blocked the bot: don't spend a render on it
-            o.status = 'failed'; o.note = 'the customer blocked the bot'; delete o.claim; o.toldMaking = false; await saveOrder(env, o); await markGone(env, o);
+        if (st === 'rendering') {   // they blocked the bot: don't spend a render on it (redone and retried orders are checked too)
+          let bad; if (!o.toldMaking) { o.toldMaking = true; await saveOrder(env, o); bad = isGone(await say(env, o.chat, `🎬 Making your video now (#${o.id})…`)); } else bad = !o.anyway && !(await reach(env, o));
+          if (bad) {
+            o.status = 'failed'; o.failedAt = Date.now(); o.note = 'the customer blocked the bot'; delete o.claim; o.toldMaking = false; await saveOrder(env, o); await markGone(env, o);
             await sayO(env, o, `🔕 #${o.id}: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot, so I didn't make this video.`, { reply_markup: goneKb(o) });
             return text(req, 'taken', 409);   // the Station takes the next one
-          } }
+          }
+        }
         const gone = /wrong file_id|temporarily unavailable|file is too big|could not give the file/i.test(o.note);
         if (st === 'failed' && gone && /temporarily|wrong file_id/i.test(o.note) && (o.retries || 0) < 2) {   // often a hiccup on Telegram's side: try again in a bit
           o.retries = (o.retries || 0) + 1; o.status = 'queued'; delete o.claim; o.notBefore = Date.now() + 5 * 60000; await saveOrder(env, o);
