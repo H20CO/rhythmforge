@@ -1492,6 +1492,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         cascade: { on: false, beats: 4, layout: 'grid4' }, // cascade build: before each drop the grid fills one panel at a time // mirrorOffset: mirrored panels play their clip this many beats apart
         customRows: 2, customCols: 3,
         multiCut: 'lead',         // 'together' | 'stagger' | 'lead' (main cell cuts, others hold)
+        duo: false,               // Babecock: the two clip groups follow the song (calm = centre group full screen, medium = side by side, hard = triptych)
         pools: 'same',            // 'same' | 'separate': centre cells use clips tagged Centre/Both, side cells Side/Both
         sideHold: 2, transFrames: 8,
         fit: 'smart',             // 'smart' | 'fill' | 'fitBlur' | 'fit'
@@ -2178,6 +2179,48 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     return count;
   }
 
+  function duoParts(tl, an, st, S) {
+    var beats = an.beats, nb = beats.length, fps = S.comp.fps, L = S.layout, bpb = st.beatsPerBar, tall = S.comp.h > S.comp.w * 1.1; if (nb < 8) return;
+    var bl = (beats[nb - 1] - beats[0]) / (nb - 1), snap = function (t) { return Math.round(t * fps) / fps; };
+    var at = function (b) { var i = Math.min(nb - 1, Math.floor(b)), n = Math.min(nb - 1, i + 1); return beats[i] + (b - i) * (n > i ? beats[n] - beats[i] : bl); };
+    var near = function (t) { var k = 0; for (var i = 1; i < nb; i++) if (Math.abs(beats[i] - t) < Math.abs(beats[k] - t)) k = i; return k; };
+    var cells = function (n) { return layoutCells(n, L, tall); }, segs = [], cuts = [], first = tl.cuts[0], manual = S.manual && S.manual.mode === 'only';
+    var parts = []; st.sections.forEach(function (x) { var b = parts.length ? near(x.t0) : 0, p = parts[parts.length - 1]; if (p && (p.level === x.level || b <= p.b0)) { if (b <= p.b0) p.level = x.level; return; } parts.push({ b0: b, level: x.level }); });
+    function cut(b, level, o) {
+      var w = Math.floor(b), whole = Math.abs(b - w) < 1e-6, c = { t: cuts.length ? snap(at(b)) : first.t, beat: whole ? w : -1, bar: whole && ((w - st.downbeatPhase) % bpb + bpb) % bpb === 0, drop: false, level: level, energy: st.beatEnergy[Math.min(nb - 1, w)] || 0.5 };
+      if (!whole) c.nb = w; for (var k in o || {}) c[k] = o[k]; if (cuts.length && c.t - cuts[cuts.length - 1].t < 2 / fps) return; cuts.push(c);
+    }
+    function seg(b, layout, o) { var g = { t0: segs.length ? snap(at(b)) : first.t, layout: layout, cells: cells(layout) }; for (var k in o || {}) g[k] = o[k]; segs.push(g); }
+    parts.forEach(function (p, i) {
+      var b0 = p.b0, b1 = i + 1 < parts.length ? parts[i + 1].b0 : nb - 1, nx = parts[i + 1], b, len = b1 - b0;
+      if (manual) { seg(b0, p.level === 'quiet' ? 'single' : p.level === 'mid' ? 'split2' : 'triptych'); return; }
+      if (p.level === 'high') {
+        for (b = b0; b < b1; ) {   // the drop: babe full screen for 4 hits, then the triptych; again every 8 bars
+          var stop = Math.min(b1, b + 8 * bpb), hero = stop - b >= 12 || b === b0;
+          if (hero) { seg(b, 'single', { mom: 1 }); cut(b, 'high', { drop: b === b0 && i > 0 }); b += 4; if (b >= b1) break; }
+          seg(b, 'triptych'); for (; b < stop; b += 2) cut(b, 'high');
+          b = stop;
+        }
+        return;
+      }
+      var up = nx && nx.level === 'high' ? (len >= 12 ? 8 : len >= 7 ? 4 : 0) : 0, body = b1 - up, quiet = p.level === 'quiet';
+      seg(b0, quiet ? 'single' : 'split2');
+      for (b = b0; b < body; b += quiet ? 8 : 2) if (b === b0 || body - b >= (quiet ? 4 : 1)) cut(b, p.level);
+      if (up) {   // back and forth, faster and faster; the last one is always the side group, so the drop answers it
+        var steps = up === 8 ? (quiet ? [0, 2, 4, 5, 6, 7, 7.5] : [0, 2, 4, 5, 6, 6.5, 7, 7.5]) : (quiet ? [0, 1, 2, 3, 3.5] : [0, 1, 2, 2.5, 3, 3.5]);
+        seg(body, 'single', { alt: true });
+        steps.forEach(function (x, n) { cut(body + x, 'mid', { role: (steps.length - n) % 2 ? 'side' : 'center', energy: 0.5 + 0.5 * n / steps.length }); });
+      }
+    });
+    if (!manual) { tl.cuts = cuts; cuts.forEach(function (c, i) { c.t1 = i + 1 < cuts.length ? cuts[i + 1].t : tl.end; }); }
+    var cutAt = function (t) { for (var q = 0; q < tl.cuts.length; q++) if (tl.cuts[q].t >= t - 0.5 / fps) return q; return tl.cuts.length; };
+    segs.forEach(function (g) { g.cut0 = cutAt(g.t0); });
+    segs = segs.filter(function (g, q) { return g.cut0 < tl.cuts.length && (q === segs.length - 1 || segs[q + 1].cut0 > g.cut0); });
+    if (segs.length) segs[0].cut0 = 0;
+    segs.forEach(function (g, q) { var nx = segs[q + 1]; g.t0 = tl.cuts[g.cut0].t; g.cut1 = nx ? nx.cut0 : tl.cuts.length; g.t1 = nx ? tl.cuts[nx.cut0].t : tl.end; });
+    if (segs.length) tl.segs = segs;
+  }
+
   // ---------- main entry ------------------------------------------------------
 
   /**
@@ -2213,7 +2256,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var byId = {};
     for (i = 0; i < clips.length; i++) byId[clips[i].id] = clips[i];
 
-    var tl = buildTimeline(an, st, S, rand), moments = syncMoments(tl, an, st, S, clips), cuts = tl.cuts, segs = tl.segs;
+    var tl = buildTimeline(an, st, S, rand), moments = S.layout.duo ? 0 : syncMoments(tl, an, st, S, clips); if (S.layout.duo) duoParts(tl, an, st, S);
+    var cuts = tl.cuts, segs = tl.segs;
     var nSlots = 1;
     for (i = 0; i < segs.length; i++) nSlots = Math.max(nSlots, segs[i].cells.length);
 
@@ -2238,7 +2282,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         var starts = [], lastMainCH = cuts[seg.cut0] ? cuts[seg.cut0].t : 0, beatLenCH = an.beats && an.beats.length > 1 ? (an.beats[an.beats.length - 1] - an.beats[0]) / (an.beats.length - 1) : 0.5;
         for (k = seg.cut0; k < seg.cut1; k++) {
           var rel = k - seg.cut0, take;
-          if (seg.mom) take = rel === 0 || !cells[j].main;   // held for 4 hits: only the sides switch
+          if (L.duo && nc > 1 && cells[j].main && rel > 0) take = cuts[k].t - lastMainCH >= (nc === 2 ? 8 : 4) * beatLenCH - 0.06;   // the babe stays while the other side cuts: 2 bars side by side, 1 bar in the triptych
+          else if (seg.mom) take = rel === 0 || !cells[j].main;   // held for 4 hits: only the sides switch
           else if (L.multiCut === 'centerHold' && centred && rel > 0 && cells[j].main) {   // the centre only changes on a bar, after holding 1 (loud) or 2 bars
             var holdB = (cuts[k].level === 'high' ? (L.mainBeatsHigh || 4) : (L.mainBeats || 8)) * beatLenCH;
             take = !!cuts[k].bar && cuts[k].t - lastMainCH >= holdB - 0.06;
@@ -2252,7 +2297,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           var c0 = cuts[starts[k]], t1 = k + 1 < starts.length ? cuts[starts[k + 1]].t : seg.t1;
           var sh = {
             id: 0, slot: j, seg: i, t0: c0.t, t1: t1, rect: seg.rects[j], main: cells[j].main, mirror: false,
-            mom: seg.mom || 0, level: c0.level, energy: c0.energy, bar: c0.bar, drop: c0.drop, first: k === 0, beats: 0, vel: !!(c0.vel && cells[j].main), sec: tl.secIdx(c0.t + 0.01),
+            mom: seg.mom || 0, grp: c0.role || null, level: c0.level, energy: c0.energy, bar: c0.bar, drop: c0.drop, first: k === 0, beats: 0, vel: !!(c0.vel && cells[j].main), sec: tl.secIdx(c0.t + 0.01),
             scaleCurves: []
           };
           // Layout morph: at a layout change the cell animates from its old size, so start
@@ -2380,7 +2425,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       if (s.absorbed) continue; // taken over by a held shot
       for (j = active.length - 1; j >= 0; j--) if (active[j].t1 <= s.t0 + 1e-6) active.splice(j, 1);
       key = s.slot + '@' + Math.round(s.t0 * fps); pin = pins && pins[key];
-      var chosen = pin && byId[pin.clipId] ? byId[pin.clipId] : null, role = s.main ? 'center' : 'side';
+      var chosen = pin && byId[pin.clipId] ? byId[pin.clipId] : null, role = s.grp || (s.main ? 'center' : 'side');
       if (!hasPool[role]) poolFallback++;
       var secCh = CH ? CH.sec[s.sec] : -1;
       var castR = castRules(s, role), castOk = castFilter(castR, clips);
@@ -3010,6 +3055,19 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           pulse: 0, pulseShape: 'build', bounceY: 0, barAccent: 0, beatLift: 0, chromaBase: 0, tilt: 0, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
           cine: { bars: 'off', dof: false, beat: 0 },
           trans: { on: true, prob: 0.06, frames: 8, types: ['leak', 'zoom'] } }
+      }
+    },
+    'Babecock': {
+      audio: { lockFrames: true },
+      about: 'Two groups of clips on the beat. Tag the babe clips Centre and the cock clips Sides in Media. Calm: the babe full screen, long slow shots. Medium: side by side, the babe holds while the other side cuts. Before a drop: quick back and forth, faster and faster. Drop: a flash, then the babe full screen for 4 hits. Hard: the babe in the centre with mirrored sides, moving on every beat.',
+      settings: {
+        timing: { density: 'adaptive', quietBeats: 8, midBeats: 2, highBeats: 2, burst: 0, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: true, pushAmount: 5, snap: 'grid', stutter: false, motionSync: 1, syncPanels: true, syncPrefer: 1, syncHold: 0 },
+        layout: { mode: 'triptych', duo: true, pools: 'separate', changeBars: 8, gap: 0, centerWidth: 0.44, mirrorSides: true, mirrorOffset: 0, multiCut: 'centerHold', mainBeats: 8, mainBeatsHigh: 4, transFrames: 0, fit: 'smart', focus: true },
+        select: { energyMatch: 0.8, consistency: 0.6, focusMatch: 0.7, chapters: false, colorMatch: true, colorStrength: 0.6, autoColor: 0.5 },
+        fx: { intensity: 1, flash: { on: true, amt: 0.6, prob: 0, color: '#ffffff' }, zoom: { on: false, amt: 0.4, prob: 0 }, shake: { on: false, amt: 0, prob: 0 }, chroma: { on: false, amt: 0.4, prob: 0 },
+          glow: { on: true, amt: 0.22, style: 'soft' }, impact: { on: false, amt: 0.5 }, glitch: { on: false, amt: 0.3, prob: 0 }, blur: { on: true }, drift: 0.12, react: 0.3, look: 'pinkpop', vignette: 0.1, grain: 0.03, letterbox: 0,
+          pulse: 0, pulseShape: 'build', bounceY: 0, barAccent: 0, beatLift: 0, chromaBase: 0, tilt: 0, follow: 0, strobe: { on: false, amt: 0.5 }, overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, tintColor: '#ff3fa4',
+          cine: { bars: 'off', dof: false, beat: 0 }, trans: { on: false, prob: 0, frames: 6, types: ['leak'] } }
       }
     },
     'Minimal': {
@@ -10989,7 +11047,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   }
   function startMine(b) {
     var __secs = b.sections;
-    var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names[Math.floor(Math.random() * names.length)] : mineOpts.preset;
+    if (mineOpts.preset === 'Babecock' && !(b.clips.some(function (c) { return c.grp === 'center'; }) && b.clips.some(function (c) { return c.grp === 'side'; }))) { note('Babecock needs two groups: send /babecock to the bot to sort your clips, then tap Generate again.', true); return; }
+    var names = Object.keys((window.RF.presets && window.RF.presets.builtin) || {}), pre = mineOpts.preset === '🎲' || names.indexOf(mineOpts.preset) < 0 ? names.filter(function (n) { return n !== 'Babecock'; })[Math.floor(Math.random() * (names.length - 1))] : mineOpts.preset;
     var job = { from: b.from, sections: __secs, cuts: b.cuts, id: 'mine', mine: true, song: b.song, clips: b.clips, preset: pre, shape: mineOpts.shape, seconds: Number(mineOpts.len) || 99999, seed: Math.floor(Math.random() * 1e6), user: { first_name: '🎬 My edit' }, watermark: false, look: mineOpts.look || '' };
     mineOpts.open = false; saveMineOpts(); mineBusy = true;
     if (auto.on) { auto.mineJob = job; note('Your edit is next in line.'); render(); if (station) drawStation(); return; }
@@ -11014,6 +11073,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       for (var i = 0; i < b.clips.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + b.clips.length + '…'; files.push(await fetchFile(b.clips[i].file_id, b.clips[i].kind, i)); }
       await A.loadAudio(song); await A.addFiles(files);
       auto.holdFiles = files.map(function (f, k) { return { file: f, kind: b.clips[k].kind }; });   // kept a minute after sending, for a Before/After
+      setGroups(A.state.clips, b.clips);
       armed = null; state.active = { id: 'mine', mine: true, song: b.song }; render(); panel.classList.add('hidden'); if (station) closeStation(); haptic();
       note('My edit loaded: ' + b.clips.length + ' files. Make it, export, then tap "Send to Telegram".');
     } catch (e) { armed = null; btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -11106,6 +11166,9 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var nm = decodeURIComponent(r.headers.get('X-File-Name') || ''), ext = (nm.match(/\.([a-z0-9]{2,4})$/i) || [0, kind === 'photo' ? 'jpg' : 'mp4'])[1];
     return new File([b], (kind === 'song' ? 'song' : 'clip' + (i + 1)) + '.' + ext, { type: b.type && b.type !== 'application/octet-stream' ? b.type : (kind === 'photo' ? 'image/jpeg' : kind === 'song' ? 'audio/mpeg' : 'video/mp4') });
   }
+  function setGroups(clips, src) {   // Babecock: babe clips go in the centre, cock clips at the sides (files are named clip1, clip2… in the order's order)
+    clips.forEach(function (c) { var m = /^clip(\d+)\./.exec(c.name || ''), x = m && src[m[1] - 1]; c.pool = (x && x.grp) || 'both'; });
+  }
   async function renderOrder(o, maxSeconds) {
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
@@ -11137,6 +11200,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
     await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 300000, 'the clips');
     if (!S.clips.some(function (c) { return c.analyzed; })) throw new Error('None of the clips could be opened.');
+    setGroups(S.clips, o.clips);
     if (A.findMovement && S.clips.some(function (c) { return c.analyzed && !c.still && !c.motion; })) { setMsg('#' + o.id + ': measuring movement in the clips…'); try { await A.findMovement(); } catch (e) {} }
     var bad = S.clips.filter(function (c) { return c.failed; });
     if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened on this device (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
