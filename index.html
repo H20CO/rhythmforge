@@ -11542,6 +11542,17 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     try { await makePromo(job); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(job.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); }
     promoBusy = false; pollStation();
   }
+  // the moment of the finished edit where the music gets louder the most (between a and b): 2 s after against 2 s before, then the exact onset
+  function findDrop(buf, dur, a, b) {
+    var mid = Math.max(a, Math.min(b, dur / 2)); if (!buf || b <= a) return mid;
+    var ch = buf.getChannelData(0), hop = Math.round(buf.sampleRate * 0.02), n = Math.floor(ch.length / hop), e = new Float32Array(n + 1), cum = new Float64Array(n + 2), i, j;
+    for (i = 0; i < n; i++) { var x = 0; for (j = i * hop; j < (i + 1) * hop; j += 2) x += ch[j] * ch[j]; e[i] = x / (hop / 2); } for (i = 0; i <= n; i++) cum[i + 1] = cum[i] + e[i];
+    var avg = function (p, q) { p = Math.max(0, p); q = Math.min(n, q); return q > p ? (cum[q] - cum[p]) / (q - p) : 0; }, best = -1e9, at = -1, w = 100, lo = Math.max(1, Math.ceil(a / 0.02)), hi = Math.min(n - 10, Math.floor(b / 0.02));
+    for (i = lo; i <= hi; i++) { var up = 10 * Math.log10((avg(i, i + w) + 1e-7) / (avg(i - w, i) + 1e-7)), sc = up + 1.2 * (1 - Math.abs(i * 0.02 - dur / 2) / (dur / 2)); if (sc > best) { best = sc; at = i; } }
+    if (at < 0 || 10 * Math.log10((avg(at, at + w) + 1e-7) / (avg(at - w, at) + 1e-7)) < 1) return mid;   // no real jump: the middle, as the edit is centred on its drop
+    var on = at, rise = -1; for (i = Math.max(lo, at - 8); i <= Math.min(hi, at + 8); i++) { var r = avg(i, i + 3) - avg(i - 3, i); if (r > rise) { rise = r; on = i; } }
+    return on * 0.02;
+  }
   async function makePromo(job, local) {
     setMsg('🎞 Before/after: getting the clips…');
     var raws = [], i;
@@ -11560,8 +11571,11 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     function img(file) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('a photo would not open')); }; im.src = URL.createObjectURL(file); }); }
     var items = []; for (i = 0; i < raws.length; i++) { try { items.push(raws[i].kind === 'photo' ? { im: await img(raws[i].file) } : { v: await vid(raws[i].file, true) }); } catch (e) {} }
     var R = await vid(resF, false), dur = R.duration || 20;
-    var W = 720, H = 1280, FPS = 30, BEFORE = 5, FLASH = 0.5, AFTER = Math.min(8, Math.max(3, dur - 1)), END = 2, TOTAL = BEFORE + FLASH + AFTER + END;
-    var drop = dur / 2, s0 = Math.max(0, Math.min(dur - (BEFORE + FLASH + AFTER + END), drop - BEFORE - FLASH));   // the edit is cut around its drop, so the middle is the drop
+    // One clock for picture and sound: at second t the promo is at second s0 + t of the finished edit, in both. The flash is on the edit's drop.
+    var W = 720, H = 1280, FPS = 30, BEFORE = dur >= 16 ? 5 : Math.max(1.5, dur * 0.33), FLASH = 0.5, END = 2, dec = null;
+    try { dec = await new OfflineAudioContext(2, 44100, 44100).decodeAudioData(await resF.arrayBuffer()); } catch (e) { dec = null; }
+    var drop = findDrop(dec, dur, BEFORE, dur - Math.min(6, dur * 0.35)), s0 = Math.max(0, drop - BEFORE), left = dur - s0 - BEFORE - FLASH;
+    var AFTER = Math.min(8, Math.max(Math.min(left, 3), left - END)), TOTAL = BEFORE + FLASH + AFTER + END, SND = Math.min(TOTAL, dur - s0);   // short edits: a shorter promo, so the song doesn't run out
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var g = cv.getContext('2d');
     var blurCv = document.createElement('canvas'); blurCv.width = 72; blurCv.height = 128; var bg = blurCv.getContext('2d');
     function draw(el, ew, eh, alpha) {   // fill the frame; if the shapes differ a lot, show it whole on a blurred copy of itself
@@ -11584,10 +11598,10 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     // sound: the finished edit from s0, muffled during BEFORE, opening up on the drop, fading out at the very end
     var abuf = null;
     try {
-      var dctx = new OfflineAudioContext(2, 44100, 44100), dec = await dctx.decodeAudioData(await resF.arrayBuffer()), sr = dec.sampleRate;
+      var sr = dec.sampleRate;
       var octx = new OfflineAudioContext(2, Math.ceil(TOTAL * sr), sr), src = octx.createBufferSource(), lp = octx.createBiquadFilter(), gn = octx.createGain();
       src.buffer = dec; lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, 0); lp.frequency.setValueAtTime(500, BEFORE); lp.frequency.exponentialRampToValueAtTime(20000, BEFORE + 0.12);
-      gn.gain.setValueAtTime(0.7, 0); gn.gain.setValueAtTime(0.7, BEFORE); gn.gain.linearRampToValueAtTime(1, BEFORE + 0.12); gn.gain.setValueAtTime(1, TOTAL - 0.7); gn.gain.linearRampToValueAtTime(0, TOTAL);
+      gn.gain.setValueAtTime(0.7, 0); gn.gain.setValueAtTime(0.7, BEFORE); gn.gain.linearRampToValueAtTime(1, BEFORE + 0.12); gn.gain.setValueAtTime(1, SND - 0.7); gn.gain.linearRampToValueAtTime(0, SND);
       src.connect(lp); lp.connect(gn); gn.connect(octx.destination); src.start(0, s0);
       abuf = await octx.startRendering();
     } catch (e) { abuf = null; }
@@ -11611,7 +11625,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, W, H);
           pill('BEFORE', 'your clips + a song', 170, 'rgba(40,40,48,0.85)');
         } else {
-          await seekTo(R, s0 + (t - BEFORE) + 0.5 / FPS);   // half a frame in, so each seek lands on its own frame (not the one before)   // if the edit runs out first, its last frame stays under the end card
+          await seekTo(R, s0 + t + 0.5 / FPS);   // half a frame in, so each seek lands on its own frame (not the one before)   // if the edit runs out first, its last frame stays under the end card
           if (t < BEFORE + FLASH + AFTER) {
             draw(R, R.videoWidth, R.videoHeight);
             var ft = t - BEFORE;
