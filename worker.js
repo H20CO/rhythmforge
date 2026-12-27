@@ -2907,12 +2907,56 @@ export default {
   }
 };
 
+const FULL_PARTS = 22, FULL_KEEP = 7 * 86400;   // a free Worker may make 50 requests per visit, and each piece takes two
+// /v/<token> = a page to watch and save the video, /v/<token>/file = the video itself, read from Telegram piece by piece
+async function fullLink(req, env, path) {
+  const m = path.match(/^\/v\/([0-9a-f]{40})(\/file)?$/), F = m && await getJ(env, 'full:' + m[1]), H = { 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-store' };
+  let whole = !!F; if (F) for (let j = 0; j < F.n; j++) if (!F.ids[j]) whole = false;
+  if (!whole) return new Response('This link has expired. Render the edit again to get a new one.', { status: 404, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, H) });
+  if (!m[2]) return new Response(fullPage(F), { headers: Object.assign({ 'Content-Type': 'text/html; charset=utf-8' }, H) });
+  let a = 0, z = F.size - 1; const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('Range') || '');
+  if (rg && (rg[1] || rg[2])) { if (rg[1]) { a = Number(rg[1]); if (rg[2]) z = Math.min(z, Number(rg[2])); } else a = Math.max(0, F.size - Number(rg[2])); }
+  Object.assign(H, { 'Content-Type': F.ext === 'mov' ? 'video/quicktime' : 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Disposition': (/[?&]dl=1/.test(req.url) ? 'attachment' : 'inline') + `; filename="rhythmgen-edit.${F.ext}"` });
+  if (a > z) { H['Content-Range'] = 'bytes */' + F.size; return new Response(null, { status: 416, headers: H }); }
+  const len = z - a + 1, part = !!(rg && (rg[1] || rg[2])); H['Content-Length'] = String(len); if (part) H['Content-Range'] = `bytes ${a}-${z}/${F.size}`;
+  if (req.method === 'HEAD') return new Response(null, { status: part ? 206 : 200, headers: H });
+  const open = async i => {   // piece i, only the bytes asked for
+    const from = Math.max(0, a - i * F.ps), full = Math.min(F.ps, F.size - i * F.ps), to = Math.min(full - 1, z - i * F.ps), g = await TG(env, 'getFile', { file_id: F.ids[i] }); if (!g.ok) throw new Error('getFile: ' + g.description);
+    const cut = from > 0 || to < full - 1, r = await fetch(`https://api.telegram.org/file/bot${tok(env)}/${g.result.file_path}`, cut ? { headers: { Range: `bytes=${from}-${to}` } } : {}); if (!r.ok) throw new Error('piece ' + i + ': ' + r.status);
+    if (!cut || r.status === 206) return r.body;
+    let at = 0; return r.body.pipeThrough(new TransformStream({ transform(c, ctl) { const s = Math.max(0, from - at), e = Math.min(c.byteLength, to + 1 - at); at += c.byteLength; if (e > s) ctl.enqueue(c.subarray(s, e)); } }));   // the server ignored the range
+  };
+  const first = Math.floor(a / F.ps), end = Math.floor(z / F.ps), b0 = await open(first), pipe = typeof FixedLengthStream === 'function' ? new FixedLengthStream(len) : new TransformStream();
+  const run = (async () => { try { for (let i = first; i <= end; i++) await (i === first ? b0 : await open(i)).pipeTo(pipe.writable, { preventClose: true }); await pipe.writable.close(); } catch (e) { try { await pipe.writable.abort(e); } catch (e2) {} } })();
+  if (CTX && CTX.waitUntil) CTX.waitUntil(run);
+  return new Response(pipe.readable, { status: part ? 206 : 200, headers: H });
+}
+const fullPage = F => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Your edit</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0d0d12;color:#f2f2f5;font:16px/1.45 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}video{max-width:100%;max-height:62vh;border-radius:12px;background:#000}button,a.b{display:block;width:100%;max-width:420px;padding:15px;border:0;border-radius:12px;font:600 17px system-ui,-apple-system,sans-serif;text-align:center;text-decoration:none;color:#fff;background:#ff7a1a}a.b{background:#24242e}button:disabled{opacity:.75}p{margin:0;color:#a9a9b6;max-width:420px;text-align:center;font-size:14px}</style>
+<video controls playsinline preload="metadata"></video><button id="s">Save to Photos</button><a class="b" href="#" id="d">Download the file</a><p id="m">${Math.round(F.size / 1048576)} MB${F.w ? ` · ${F.w}×${F.h}` : ''} · full quality</p>
+<script>
+var U=location.pathname.replace(/\\/$/,'')+'/file',B=document.getElementById('s'),M=document.getElementById('m'),V=document.querySelector('video'),file=null,N='rhythmgen-edit.${F.ext}',T='${F.ext === 'mov' ? 'video/quicktime' : 'video/mp4'}';
+V.src=U;document.getElementById('d').href=U+'?dl=1';
+var can=false;try{can=!!navigator.canShare&&navigator.canShare({files:[new File(['x'],N,{type:T})]});}catch(e){}
+if(!can)B.style.display='none';
+function share(){navigator.share({files:[file]}).then(function(){M.textContent='Done.';}).catch(function(e){if(e.name!=='AbortError')M.textContent='Your phone did not allow it. Use “Download the file” instead.';});}
+B.onclick=async function(){
+  if(file)return share();
+  B.disabled=true;V.pause();
+  try{var r=await fetch(U);if(!r.ok)throw new Error(await r.text());var rd=r.body.getReader(),c=[],g=0;for(;;){var x=await rd.read();if(x.done)break;c.push(x.value);g+=x.value.length;B.textContent='Getting it… '+Math.floor(g*100/${F.size})+'%';}
+    if(g!==${F.size})throw new Error('The download stopped early.');
+    file=new File(c,N,{type:T});B.textContent='Ready: tap to save';M.textContent='Then choose “Save Video”.';}
+  catch(e){B.textContent='Save to Photos';M.textContent=e.message+' Try again.';}
+  B.disabled=false;
+};
+</script></html>`;
 async function handle(req, env) {
   {
     const url = new URL(req.url), path = url.pathname; ORIGIN = url.origin;
     if (env.ORDERS) { if (Date.now() - CFG.at > 30000) { try { const [md, hb] = await Promise.all([env.ORDERS.get('mode'), env.ORDERS.get('hub')]); CFG = { at: Date.now(), pc: md === 'pc', hub: hb || '' }; } catch (e) {} } env = Object.assign({}, env, { _pc: CFG.pc, _hub: CFG.hub }); }
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
 
+    if (path.startsWith('/v/') && env.ORDERS) return fullLink(req, env, path);
     if (path === '/setup') { // one-time: connect the webhook and give the owner the menu button
       const want = String(env.SETUP_KEY || '').trim(), got = String(url.searchParams.get('key') || '').trim();
       if (!want) return text(req, 'This worker has no SETUP_KEY yet. Add it under Settings → Variables and Secrets on THIS worker (' + url.host + '), tap Deploy, then try again.', 403);
@@ -3157,6 +3201,25 @@ async function handle(req, env) {
         if (f) await putJ(env, 'bcopy:' + u, { file_id: f.file_id, kind: x.video ? 'video' : 'document' }, 60 * 86400);
         try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: x.message_id }); } catch (e) {}
         await env.ORDERS.delete('bc:last:' + id); return json(req, { ok: true });
+      }
+      // 📥 your own edit in full quality: the Station sends it in pieces, then you get a private link that puts them together
+      if (path === '/api/full/start') {
+        const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), last = await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
+        const t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 40);
+        await putJ(env, 'full:' + t, { n, size: q('size'), ps: q('ps'), w: q('w'), h: q('h'), ext: url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4', ids: [], where: (last && last.where) || { chat_id: env.OWNER_ID } }, FULL_KEEP); return json(req, { t });
+      }
+      if (path === '/api/full/part' && req.method === 'POST') {
+        const k = 'full:' + url.searchParams.get('t'), i = Number(url.searchParams.get('i')), F = await getJ(env, k); if (!F || !(i >= 0 && i < F.n)) return text(req, 'No such upload.', 404);
+        const blob = await req.blob(); if (blob.size !== Math.min(F.ps, F.size - i * F.ps)) return text(req, 'Incomplete piece.', 400);
+        const r = await sendFile(env, env.OWNER_ID, blob, 'part' + (i + 1) + '.bin', '', undefined, undefined, { silent: true }), d = r.ok && r.result && r.result.document; if (!d) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+        try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: r.result.message_id }); } catch (e) {}
+        F.ids[i] = d.file_id; await putJ(env, k, F, FULL_KEEP);
+        if (i === F.n - 1) {
+          for (let j = 0; j < F.n; j++) if (!F.ids[j]) return text(req, 'A piece is missing.', 409);
+          const link = url.origin + '/v/' + url.searchParams.get('t');
+          await TG(env, 'sendMessage', Object.assign({ text: `📥 <b>Your edit in full quality</b> (${Math.round(F.size / 1048576)} MB${F.w ? `, ${F.w}×${F.h}` : ''})\n\nOpen it on your phone and save it. The link works for 7 days. Anyone who has it can watch the video, so keep it to yourself.`, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '📥 Open and save', url: link }]] } }, F.where));
+        }
+        return json(req, { ok: true });
       }
       if (path === '/api/resultpart' && req.method === 'POST') {
         const id = url.searchParams.get('id') || '', i = Number(url.searchParams.get('i')), ok = x => x && x.t === url.searchParams.get('t') && i >= 0 && i < x.n;

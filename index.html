@@ -9125,13 +9125,19 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       enc2.configure(cfg); bcCv = document.createElement('canvas'); bcCv.width = w; bcCv.height = h;
     }
 
+    var mux3 = null, enc3 = null, enc3Err = null;
+    if (!pv && window.RF && RF.tgFullRate) {
+      mux3 = new RF.mp4.Muxer({ container: container, video: { width: w, height: h, timescale: Math.round(fps * 1000), description: null }, audio: { codec: container === 'mov' ? 'pcm' : 'aac', sampleRate: sr, channels: 2, bitrate: 192000 } });
+      enc3 = new VideoEncoder({ output: function (chunk, m) { if (m && m.decoderConfig && m.decoderConfig.description) { var d = m.decoderConfig.description; mux3.video.description = d.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d); } var u = new Uint8Array(chunk.byteLength); chunk.copyTo(u); mux3.addVideo(u, 1000, chunk.type === 'key'); }, error: function (e) { enc3Err = e; } });
+      try { enc3.configure(Object.assign({}, cfg, { bitrate: RF.tgFullRate((f1 - f0) / fps) })); } catch (e7) { enc3 = null; }
+    }
     var wasPlaying = !player.paused; player.pause();
     state.exporting = true; renderer.exporting = true; state.exportSize = [w, h]; clearPool(pool); resizeView();
     var brand = !pv && window.RF && RF.tgBrand ? String(RF.tgBrand) : '', wmCv = (pv || brand) ? document.createElement('canvas') : null; if (wmCv) { wmCv.width = w; wmCv.height = h; }
     var xp = {}, started = performance.now(), total = f1 - f0, a0 = Math.round(f0 / fps * sr), gop = Math.max(1, Math.round(fps * ((window.RF && RF.gopSec) || 2))), view = $('#view');
     try {
       if (state.x.interp) await prepareInterp(plan, fps);
-      if (container === 'mp4') { status('Encoding audio…'); await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux); if (mux2) await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux2); }
+      if (container === 'mp4') { status('Encoding audio…'); await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux); if (mux2) await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux2); if (enc3) await encodeAAC(buf, a0, Math.min(buf.length, Math.round(f1 / fps * sr)), mux3); }
       for (var f = f0; f < f1; f++) {
         if (state.cancel) throw new Error('Render cancelled.');
         if (encErr) throw encErr;
@@ -9187,7 +9193,10 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         var frameSrc = view;
         if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly, f / fps); frameSrc = wmCv; }
         var vf = new VideoFrame(frameSrc, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
-        enc.encode(vf, { keyFrame: (f - f0) % gop === 0 }); vf.close();
+        enc.encode(vf, { keyFrame: (f - f0) % gop === 0 });
+        if (enc3 && enc3Err) { try { enc3.close(); } catch (e8) {} enc3 = null; }
+        if (enc3) enc3.encode(vf, { keyFrame: (f - f0) % gop === 0 });
+        vf.close();
         if (enc2) {   // the channel copy: the same picture plus the full watermark (bottom tag + end card)
           if (enc2Err) { try { enc2.close(); } catch (e4) {} enc2 = null; mux2 = null; }
           else {
@@ -9197,8 +9206,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
             enc2.encode(vf2, { keyFrame: (f - f0) % gop === 0 }); vf2.close();
           }
         }
-        if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) { mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); if (mux2) mux2.addAudio(pcmBlock(buf, s0, s1), s1 - s0); } }
-        while (enc.encodeQueueSize > 6 || (enc2 && enc2.encodeQueueSize > 6)) await tickAsync();
+        if (container === 'mov') { var s0 = Math.round(f / fps * sr), s1 = Math.min(buf.length, Math.round((f + 1) / fps * sr)); if (s1 > s0) { mux.addAudio(pcmBlock(buf, s0, s1), s1 - s0); if (mux2) mux2.addAudio(pcmBlock(buf, s0, s1), s1 - s0); if (enc3) mux3.addAudio(pcmBlock(buf, s0, s1), s1 - s0); } }
+        while (enc.encodeQueueSize > 6 || (enc2 && enc2.encodeQueueSize > 6) || (enc3 && enc3.encodeQueueSize > 6)) await tickAsync();
         if ((f - f0) % 5 === 0) {
           var done = f - f0 + 1, el = (performance.now() - started) / 1000, eta = el / done * (total - done);
           progress(done / total); status('Rendering frame ' + done + ' / ' + total + ' · about ' + (eta > 90 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' left');
@@ -9209,7 +9218,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       if (encErr) throw encErr;
       if (!mux.video.description) throw new Error('The encoder did not return its configuration.');
       var blob = mux.finish(), name = (state.audio.name.replace(/\.[^.]+$/, '') || 'RhythmForge') + (pv ? '_preview.' : '_edit.') + container;
-      if (window.RF) RF.lastBrandCopy = null;
+      if (window.RF) { RF.lastBrandCopy = null; RF.lastFull = null; }
+      if (enc3) { try { await enc3.flush(); if (!enc3Err && mux3.video.description) RF.lastFull = { main: blob, blob: mux3.finish(), ext: container }; } catch (e9) {} }
       if (enc2) { try { await enc2.flush(); if (!enc2Err && mux2.video.description) RF.lastBrandCopy = { main: blob, blob: mux2.finish() }; } catch (e5) {} }
       download(blob, name);
       if (cfg._cbrFallback) note += ' This browser\'s encoder cannot do constant bitrate at this size, so it used variable.';
@@ -9220,6 +9230,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     } finally {
       try { enc.close(); } catch (e3) {}
       if (enc2) { try { enc2.close(); } catch (e6) {} }
+      if (enc3) { try { enc3.close(); } catch (e10) {} }
       clearPool(xp); dropInterp(); state.exporting = false; renderer.exporting = false; state.exportSize = null; textKey = ''; resizeView();
       if (wasPlaying) player.play().catch(function () {});
     }
@@ -10986,13 +10997,14 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   async function runMine(job) {
     auto.lastJob = { preset: job.preset, shape: job.shape, seconds: job.seconds, look: job.look || '', seed: job.seed, adv: job.adv || null };
     mineBusy = true; render(); if (station) drawStation();
-    try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
+    try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); if (!/link failed/.test(auto.msg || '')) setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
     catch (e) { auto.log.unshift({ o: job, at: Date.now(), ok: false, err: e.message }); setMsg('🎬 My edit failed: ' + e.message); }
     auto.cur = null; mineBusy = false; await wipeOrder(); render(); if (station) pollStation();
   }
   async function openMine(btn) {
     var b = state.mine; btn.disabled = true; armed = btn;   // pause Station redraws while loading
     window.RF.tgBrand = '';   // your own edits never get the tag
+    window.RF.tgFullRate = fullRate;   // …and also come in full quality, as a link
     window.RF.tgBrandCopy = state.bot ? 'made with @' + state.bot : '';   // …but the copy for channel posts does
     try {
       var A = window.RF.app, clr = document.getElementById('clipsClear'); if (clr) clr.click();
@@ -11096,6 +11108,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   async function renderOrder(o, maxSeconds) {
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
+    window.RF.tgFullRate = o.mine ? fullRate : null;   // your own edits only: a full-quality copy for the link
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
@@ -11514,6 +11527,19 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   // over 20 MB, bots can't download it back later: store it in pieces too, in the background, so Before/After works any time
   var PART = 19 * 1000 * 1000;
   function partCount(blob) { return blob.size > PART ? Math.ceil(blob.size / PART) : 0; }
+  function fullRate(sec) { return Math.min(pcMode() ? 30e6 : 12e6, (390 * 8 / Math.max(1, sec) - 1.6) * 1e6); }   // 30 Mbps, less only when the file would pass ~400 MB
+  async function sendFullLink(F) {   // your edit's full-quality copy, in pieces; the bot answers with a link you can save it from
+    var n = Math.ceil(F.blob.size / PART), mb = Math.round(F.blob.size / 1048576), q = (await videoMeta(F.blob)) || '';
+    try {
+      var t = (await (await api('/api/full/start?n=' + n + '&ps=' + PART + '&size=' + F.blob.size + '&ext=' + F.ext + q)).json()).t;
+      for (var i = 0; i < n; i++) for (var tr = 0; ; tr++) {
+        setMsg('🎬 sending the full-quality copy (' + mb + ' MB)… ' + Math.round(i * 100 / n) + '%');
+        try { await api('/api/full/part?t=' + t + '&i=' + i, { method: 'POST', body: F.blob.slice(i * PART, (i + 1) * PART, 'application/octet-stream') }); break; }
+        catch (e) { if (tr >= 3) throw e; await sleep(4000 * (tr + 1)); }
+      }
+      setMsg('🎬 Full-quality link sent ✅');
+    } catch (e) { setMsg('⚠️ The full-quality link failed: ' + e.message + ' (the normal video was sent)'); api('/api/note?msg=' + encodeURIComponent('⚠️ The full-quality link for your edit failed: ' + e.message + '. Tap Redo under the video to try again.')).catch(function () {}); }
+  }
   async function storeParts(blob, id, t) {
     for (var i = 0; i < partCount(blob); i++) {
       for (var tr = 0; ; tr++) {
@@ -11687,7 +11713,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   }
   async function wipeOrder() {
     try { if (window.RF.app.setLutText) window.RF.app.setLutText(null); } catch (e) {}
-    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false; window.RF.tgBrandTagOnly = false; window.RF.tgBrandCopy = '';
+    window.RF.tgBrand = ''; window.RF.tgBrandEndOnly = false; window.RF.tgBrandTagOnly = false; window.RF.tgBrandCopy = ''; window.RF.tgFullRate = null;
     try {
       var clr = document.getElementById('clipsClear'); if (clr) clr.click();
       var S = window.RF.app.state; if (S.audio) { try { S.audio.buffer = null; } catch (e) {} }
@@ -11769,11 +11795,14 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         if (orderId && bcp && bcp.main === blob) { window.RF.lastBrandCopy = null; api('/api/brandcopy?order=' + encodeURIComponent(orderId) + ((extraQ || '').match(/&[whd]=[^&]*/g) || []).join(''), { method: 'POST', body: bcp.blob }).catch(function () {}); }
         if (orderId === 'mine' && auto.holdFiles) { startHold(blob, auto.holdFiles); auto.holdFiles = null; }
         haptic(); closeSheet();
+        var fl = window.RF.lastFull; window.RF.lastFull = null;
+        var flink = orderId === 'mine' && fl && fl.main === blob ? sendFullLink(fl) : null;
         if (orderId === 'mine') { state.mine = null; state.active = null; wipeOrder().then(function () { note('Sent to Telegram. Your files were cleared from this device.'); }); }
         else if (orderId) { note(auto.on ? 'Sent (#' + orderId + ').' : 'Delivered (#' + orderId + ').'); state.orders.forEach(function (o) { if (o.id === orderId) o.status = 'done'; }); state.active = null;
           if (btns.length) wipeOrder().then(function () { note('Delivered (#' + orderId + '). The customer\'s files were cleared from this device.'); });   // delivered by hand (custom edit): clean up right away
         }
         else note('Sent to your Telegram chat. Open it there and tap Save to keep it in Photos.');
+        return flink;
       })
       .catch(function (e) { btns.forEach(function (b) { b.disabled = false; }); note(e.message, true); haptic('error'); if (!btns.length) throw e; });
   }
@@ -11819,6 +11848,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   function mins(ms) { var s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; }
   function progress() {   // rough 0–100 for the order being made, from what the runner is doing
     var m = auto.msg || '', st = (document.getElementById('status') || {}).textContent || '', S = window.RF.app && window.RF.app.state, x;
+    if (/full-quality copy/.test(m)) { x = m.match(/(\d+)%$/); return [98, 'Uploading the full-quality copy' + (x ? ' · ' + x[1] + '%' : '')]; }
     if (/sending/.test(m)) return [97, 'Uploading to Telegram'];
     if (/rendering|plain audio/.test(m)) { x = st.match(/frame (\d+) \/ (\d+)/); var f = x ? +x[1] / +x[2] : 0; return [30 + Math.round(65 * f), (/plain audio/.test(m) ? 'Rendering again with plain audio' : 'Rendering') + (x ? ' · frame ' + x[1] + ' / ' + x[2] : '') + ((x = st.match(/about ([^·]+) left/)) ? ' · ' + x[1].trim() + ' left' : '')]; }
     if (/looking at the clips/.test(m)) { var n = S && S.clips ? S.clips.length : 0, a = n ? S.clips.filter(function (c) { return c.analyzed || c.failed; }).length : 0; return [20 + Math.round(10 * (n ? a / n : 0)), 'Looking at the clips' + (n ? ' · ' + a + ' / ' + n : '')]; }
