@@ -2783,10 +2783,10 @@ async function sendFile(env, chat, blob, name, caption, markup, thread, meta) {
   const send = async asVideo => {
     const fd = new FormData();
     fd.append('chat_id', String(chat)); if (meta && meta.silent) fd.append('disable_notification', 'true'); if (thread) fd.append('message_thread_id', String(thread)); if (caption) fd.append('caption', caption); if (markup) fd.append('reply_markup', JSON.stringify(markup));
-    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); if (meta && meta.width) { fd.append('width', String(meta.width)); fd.append('height', String(meta.height)); if (meta.duration) fd.append('duration', String(meta.duration)); } } else fd.append('document', blob, name);
+    if (asVideo) { fd.append('video', blob, name); fd.append('supports_streaming', 'true'); if (meta && meta.width) { fd.append('width', String(meta.width)); fd.append('height', String(meta.height)); if (meta.duration) fd.append('duration', String(meta.duration)); } } else { fd.append('document', blob, name); if (meta && meta.asDoc) fd.append('disable_content_type_detection', 'true'); }
     return (await fetch(`https://api.telegram.org/bot${tok(env)}/${asVideo ? 'sendVideo' : 'sendDocument'}`, { method: 'POST', body: fd })).json();
   };
-  if (/\.(mp4|mov)$/i.test(name)) { const r = await send(true); if (r.ok) return r; }   // MOV usually works as a video too; if not, it goes as a file
+  if (/\.(mp4|mov)$/i.test(name) && !(meta && meta.asDoc)) { const r = await send(true); if (r.ok) return r; }   // MOV usually works as a video too; if not, it goes as a file
   return send(false);
 }
 
@@ -3203,6 +3203,11 @@ async function handle(req, env) {
         await env.ORDERS.delete('bc:last:' + id); return json(req, { ok: true });
       }
       // 📥 your own edit in full quality: the Station sends it in pieces, then you get a private link that puts them together
+      if (path === '/api/full/file' && req.method === 'POST') {   // under 50 MB: straight into your chat as a file, no link needed
+        const blob = await req.blob(), last = await getJ(env, 'mine:last'), D = (last && last.where) || { chat_id: env.OWNER_ID }, wh = [url.searchParams.get('w'), url.searchParams.get('h')].map(Number);
+        const r = await sendFile(env, D.chat_id, blob, 'rhythmgen-edit.' + (url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4'), `📥 Your edit in full quality (${Math.round(blob.size / 1048576)} MB${wh[0] ? `, ${wh[0]}×${wh[1]}` : ''}). Open it, then Share → Save Video.`, undefined, D.message_thread_id, { asDoc: true });
+        return r.ok ? json(req, { ok: true }) : text(req, 'Telegram refused it: ' + (r.description || ''), 502);
+      }
       if (path === '/api/full/start') {
         const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), last = await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
         const t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 40);

@@ -1987,7 +1987,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var ca = clip.w && clip.h ? clip.w / clip.h : 1, va = S.comp.w / S.comp.h;
       // the other way round from the video (a square counts too): only a small crop is allowed. Same way round: as before.
       var other = va >= 1 ? taller && ca <= 1.05 : !taller && ca >= 0.95;
-      fit = loss > (other ? 0.24 : taller ? 0.45 : 0.76) ? 'fitBlur' : 'fill';
+      var wideInTall = ca > 1.05 && shot.rect.w / shot.rect.h < 0.95;   // a horizontal clip in an upright panel (triptych, split, columns, grid): shown at its full width
+      fit = loss > (other || wideInTall ? 0.24 : taller ? 0.45 : 0.76) ? 'fitBlur' : 'fill';
     }
     shot.fit = fit;
 
@@ -10997,7 +10998,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   async function runMine(job) {
     auto.lastJob = { preset: job.preset, shape: job.shape, seconds: job.seconds, look: job.look || '', seed: job.seed, adv: job.adv || null };
     mineBusy = true; render(); if (station) drawStation();
-    try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); if (!/link failed/.test(auto.msg || '')) setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
+    try { await renderOrder(job, 99999); auto.log.unshift({ o: job, at: Date.now(), ok: true }); if (!/copy failed/.test(auto.msg || '')) setMsg('🎬 My edit sent ✅'); state.mine = null; stMine = null; }
     catch (e) { auto.log.unshift({ o: job, at: Date.now(), ok: false, err: e.message }); setMsg('🎬 My edit failed: ' + e.message); }
     auto.cur = null; mineBusy = false; await wipeOrder(); render(); if (station) pollStation();
   }
@@ -11213,6 +11214,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: T.scrollAuto && T.scrollAuto.rapidSwap === 'all' ? 'all' : true, rapidRate: 12, rapidAccel: true, rapidPunch: true });   // scroll parts; every 2nd one is rapid cuts
     }
     T.fx.follow = 0;
+    if (T.layout && T.layout.fit === 'fill') T.layout.fit = 'smart';   // saved styles too: nothing is cropped hard
     var a = o.adv || {};
     if (a.fx === 'subtle') T.fx.intensity = (T.fx.intensity || 1) * 0.65; else if (a.fx === 'extreme') T.fx.intensity = (T.fx.intensity || 1) * 1.35;
     if (a.pace === 'calm') Object.assign(T.timing, { density: 'adaptive', quietBeats: 16, midBeats: 8, highBeats: 4, burst: 0.1 });
@@ -11328,6 +11330,18 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   }
   function mineSecs(b) { return b.partLen || (b.redoJob && b.redoJob.seconds) || Number(mineOpts.len) || 99999; }
   // ---- ✂ Cuts: play the song and tap where the edit should cut. Only your marks are used, exactly where you tap (no beat snapping). ----
+  // While a Cuts / Sections panel is open it has the keyboard and the sound to itself: the editor behind it stays silent and hears no keys.
+  var solo = null;   // { close, keys }
+  function mainPlayer() { return document.getElementById('player'); }
+  function goSolo(close) { if (solo) solo.close(); solo = { close: close, keys: null }; var m = mainPlayer(); if (m) { m.pause(); if (!m._solo) { m._solo = true; m.addEventListener('play', function () { if (solo) m.pause(); }); } } return solo; }
+  ['keydown', 'keyup', 'keypress'].forEach(function (k) { window.addEventListener(k, function (e) {
+    if (!solo) return; e.stopImmediatePropagation();
+    if (k === 'keydown') { if (solo.keys) solo.keys(e); else if (e.key === 'Escape') solo.close(); else if (e.key === ' ') e.preventDefault(); }
+    else if (e.key === ' ') e.preventDefault();   // a focused button must not be pressed a second time when the key comes up
+  }, true); });
+  function labelPlay(audio, pb) {   // the button always shows what the song is really doing, also after a media key or the browser's own pause
+    var f = function () { pb.textContent = audio.paused ? '▶ Play' : '⏸ Pause'; }; ['play', 'pause', 'ended'].forEach(function (n) { audio.addEventListener(n, f); }); f();
+  }
   async function openCuts(o) {
     var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
     head.appendChild(el('b', '', '✂ Cuts · ' + (o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
@@ -11336,8 +11350,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
     (station || document.body).appendChild(ov);
     var audio = null, url = null, marks = (o.cuts || []).slice(), undo = [], raf = 0, done = false, peaks = null, pkey = '', buf = null, flash = 0, P = null;
-    function close() { done = true; cancelAnimationFrame(raf); if (audio) audio.pause(); if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
-    xb.onclick = close;
+    function close() { done = true; cancelAnimationFrame(raf); if (audio) { audio.pause(); audio.removeAttribute('src'); } if (url) URL.revokeObjectURL(url); ov.remove(); if (solo === me) solo = null; auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
+    xb.onclick = close; var me = goSolo(close);
     auto.paused = true;
     if (auto.cur) { info.textContent = '⏳ Finishing the current render first (' + (auto.cur.mine ? 'My edit' : '#' + auto.cur.id) + ')…'; while (auto.cur && !done) await sleep(1000); if (done) return; }
     info.textContent = 'Loading the song…';
@@ -11374,7 +11388,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     }
     function nearestDel() { if (!marks.length) return; var t = audio.currentTime, bi = 0; marks.forEach(function (m, i) { if (Math.abs(m - t) < Math.abs(marks[bi] - t)) bi = i; }); undo.push(marks.slice()); marks.splice(bi, 1); }
     function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
-    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play().catch(function () {}); } else audio.pause(); });
     btn(ctl, '⏪ 5 s', '', function () { go(audio.currentTime - 5); });
     btn(ctl, '5 s ⏩', '', function () { go(audio.currentTime + 5); });
     btn(ctl, '⏮', '', function () { go(P.a()); });
@@ -11391,8 +11405,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     });
     ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part, so those are the only cuts you need to make. Play and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where you tapped (no snapping to the beat). Save with no marks = automatic cuts again.'));
     function onKey(e) { var k = (e.key || '').toLowerCase(); if (e.repeat) return; if (k === 'c' || k === 'x' || k === 'enter' || e.code === 'NumpadEnter') { e.preventDefault(); cut(); } else if (k === ' ') { e.preventDefault(); pb.click(); } else if (k === 'backspace' || k === 'delete') { e.preventDefault(); nearestDel(); } else if (k === 'z' && (e.ctrlKey || e.metaKey)) { if (undo.length) marks = undo.pop(); } else if (k === 'escape') close(); }
-    document.addEventListener('keydown', onKey);
-    audio.onended = function () { pb.textContent = '▶ Play'; };
+    me.keys = onKey; labelPlay(audio, pb);
     tick();
   }
   // ---- 🎚 Sections check: the song's waveform with its calm / medium / hard parts; redo them by ear with 1 2 3 ----
@@ -11418,8 +11431,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
     (station || document.body).appendChild(ov);
     var audio = null, url = null, list = null, undo = [], raf = 0, done = false, peaks = null, pkey = '', P = null;
-    function close(resume) { done = true; cancelAnimationFrame(raf); if (audio) { audio.pause(); } if (url) URL.revokeObjectURL(url); ov.remove(); document.removeEventListener('keydown', onKey); if (resume !== false) auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
-    xb.onclick = function () { close(); };
+    function close(resume) { done = true; cancelAnimationFrame(raf); if (audio) { audio.pause(); audio.removeAttribute('src'); } if (url) URL.revokeObjectURL(url); ov.remove(); if (solo === me) solo = null; if (resume !== false) auto.paused = false; render(); if (station) { drawStation(); pollStation(); } }
+    xb.onclick = function () { close(); }; var me = goSolo(function () { close(); });
     // wait until nothing is rendering, then hold the queue
     auto.paused = true;
     if (auto.cur) { info.textContent = '⏳ Finishing the current render first (' + (auto.cur.mine ? 'My edit' : '#' + auto.cur.id) + ')…'; while (auto.cur && !done) await sleep(1000); if (done) return; }
@@ -11466,7 +11479,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       apply();
     }
     function btn(parent, label, cls, fn) { var b = el('button', 'small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; parent.appendChild(b); return b; }
-    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play(); pb.textContent = '⏸ Pause'; } else { audio.pause(); pb.textContent = '▶ Play'; } });
+    var pb = btn(ctl, '▶ Play', 'primary', function () { if (audio.paused) { if (!P.inside(audio.currentTime)) audio.currentTime = P.a(); audio.play().catch(function () {}); } else audio.pause(); });
     btn(ctl, '⏪ 5 s', '', function () { go(audio.currentTime - 5); });
     btn(ctl, '5 s ⏩', '', function () { go(audio.currentTime + 5); });
     btn(ctl, '⏮', '', function () { go(P.a()); });
@@ -11485,8 +11498,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     });
     ov.appendChild(el('div', 'muted', o.lib ? 'These sections are saved with the song: every edit that uses it follows them, also orders already waiting. Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Going into a hard part counts as a drop, and the bot picks the best part of the song from that.' : (o.listSecs ? '🎶 These come from your song list. Saving here changes only this order. ' : '') + 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
     function onKey(e) { var k = e.key, c = e.code; if (k === '1' || c === 'Numpad1') mark('quiet'); else if (k === '2' || c === 'Numpad2') mark('mid'); else if (k === '3' || c === 'Numpad3') mark('high'); else if (e.key === ' ') { e.preventDefault(); pb.click(); } else if (e.key === 'Escape') close(); }
-    document.addEventListener('keydown', onKey);
-    audio.onended = function () { pb.textContent = '▶ Play'; };
+    me.keys = onKey; labelPlay(audio, pb);
     tick();
   }
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
@@ -11527,10 +11539,17 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   // over 20 MB, bots can't download it back later: store it in pieces too, in the background, so Before/After works any time
   var PART = 19 * 1000 * 1000;
   function partCount(blob) { return blob.size > PART ? Math.ceil(blob.size / PART) : 0; }
-  function fullRate(sec) { return Math.min(pcMode() ? 30e6 : 12e6, (390 * 8 / Math.max(1, sec) - 1.6) * 1e6); }   // 30 Mbps, less only when the file would pass ~400 MB
+  function fullRate(sec) {   // 30 Mbps; a little less when that lets the file go straight into Telegram (50 MB) instead of through a link
+    var fits = (47 * 8 / Math.max(1, sec) - 1.6) * 1e6, pc = pcMode(); if (fits >= (pc ? 20e6 : 10e6)) return Math.min(pc ? 30e6 : 12e6, fits);
+    return Math.min(pcMode() ? 30e6 : 12e6, (390 * 8 / Math.max(1, sec) - 1.6) * 1e6);   // longer: a link, up to ~400 MB
+  }
   async function sendFullLink(F) {   // your edit's full-quality copy, in pieces; the bot answers with a link you can save it from
     var n = Math.ceil(F.blob.size / PART), mb = Math.round(F.blob.size / 1048576), q = (await videoMeta(F.blob)) || '';
     try {
+      if (F.blob.size <= 49.3 * 1048576) {
+        for (var k = 0; ; k++) { setMsg('🎬 sending the full-quality copy (' + mb + ' MB)…'); try { await api('/api/full/file?ext=' + F.ext + q, { method: 'POST', body: F.blob }); break; } catch (e) { if (k >= 2) throw e; await sleep(4000 * (k + 1)); } }
+        setMsg('🎬 Full-quality file sent ✅'); return;
+      }
       var t = (await (await api('/api/full/start?n=' + n + '&ps=' + PART + '&size=' + F.blob.size + '&ext=' + F.ext + q)).json()).t;
       for (var i = 0; i < n; i++) for (var tr = 0; ; tr++) {
         setMsg('🎬 sending the full-quality copy (' + mb + ' MB)… ' + Math.round(i * 100 / n) + '%');
@@ -11538,7 +11557,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         catch (e) { if (tr >= 3) throw e; await sleep(4000 * (tr + 1)); }
       }
       setMsg('🎬 Full-quality link sent ✅');
-    } catch (e) { setMsg('⚠️ The full-quality link failed: ' + e.message + ' (the normal video was sent)'); api('/api/note?msg=' + encodeURIComponent('⚠️ The full-quality link for your edit failed: ' + e.message + '. Tap Redo under the video to try again.')).catch(function () {}); }
+    } catch (e) { setMsg('⚠️ The full-quality copy failed: ' + e.message + ' (the normal video was sent)'); api('/api/note?msg=' + encodeURIComponent('⚠️ The full-quality copy of your edit failed: ' + e.message + '. Tap Redo under the video to try again.')).catch(function () {}); }
   }
   async function storeParts(blob, id, t) {
     for (var i = 0; i < partCount(blob); i++) {
