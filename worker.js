@@ -957,11 +957,11 @@ async function growthCmd(env, m, chat, t) {
   if (cmd === '/addsong' || cmd === 'addsong') {
     const f = aud(m) || aud(R); if (!f) { await say(env, chat, 'Reply /addsong to an audio file (or send one with the caption "addsong"). Customers without a song can pick it. Only add music you made or have the rights to (royalty-free).'); return true; }
     const L = (await getJ(env, 'songs')) || [], name = (a.join(' ') || [f.performer, f.title].filter(Boolean).join(' - ') || (f.file_name || 'Song').replace(/\.[^.]+$/, '')).slice(0, 50);
-    L.push({ file_id: f.file_id, name, dur: f.duration || 0 }); await putJ(env, 'songs', L.slice(-20)); await say(env, chat, `🎶 Added: <b>${esc(name)}</b> (${Math.min(20, L.length)} in the list). /songs shows them.`); return true;
+    L.push({ file_id: f.file_id, name, dur: f.duration || 0 }); await putJ(env, 'songs', L.slice(-20)); await say(env, chat, `🎶 Added: <b>${esc(name)}</b> (${Math.min(20, L.length)} in the list). /songs shows them.\n🎚 Want to set its calm / medium / hard parts yourself? Open your Station → 🎶 Songs.`); return true;
   }
   if (cmd === '/songs' || cmd === '/delsong') {
     const L = (await getJ(env, 'songs')) || []; if (cmd === '/delsong') { const k = Number(a[0]) - 1; if (L[k]) { L.splice(k, 1); await putJ(env, 'songs', L); } }
-    await say(env, chat, L.length ? '🎶 <b>Songs customers can pick</b>\n' + L.map((x, k) => `${k + 1}. ${esc(x.name)}`).join('\n') + '\n\n/delsong NUMBER removes one.' : 'No songs yet. Reply /addsong to an audio file you have the rights to.'); return true;
+    await say(env, chat, L.length ? '🎶 <b>Songs customers can pick</b>\n' + L.map((x, k) => `${k + 1}. ${esc(x.name)}${x.sections ? ' · 🎚 your sections' : ''}`).join('\n') + '\n\n/delsong NUMBER removes one. Set their sections in your Station → 🎶 Songs.' : 'No songs yet. Reply /addsong to an audio file you have the rights to.'); return true;
   }
   return false;
 }
@@ -1069,6 +1069,9 @@ const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
 const needsMark = (env, o) => !!o && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
 const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse && !o.lvFree) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
+// 🎶 Your song list: sections set once in the Station are used by every edit with that song. Sections set on the order itself win; [] there = automatic on purpose.
+async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if (x.sections && x.sections.length) m.set(x.file_id, x.sections); return m; }
+const withSecs = (m, o) => o && o.song && o.sections === undefined && m.has(o.song.file_id) ? Object.assign({}, o, { sections: m.get(o.song.file_id), listSecs: true }) : o;
 const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
 const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
@@ -1415,6 +1418,11 @@ async function onDelivered(env, o) {
   return offerNext(env, o);
 }
 async function onStart(env, from, payload) {   // registers the user; a first start through someone's link gives them credits
+  const gu = await getJ(env, 'user:' + from.id);
+  if (gu && gu.gone) {   // they had blocked the bot and are back
+    delete gu.gone; await putJ(env, 'user:' + from.id, gu);
+    for (const o of (await listOrders(env)).filter(o => o.user && String(o.user.id) === String(from.id) && (o.status === 'check' && o.result || o.status === 'failed' && /blocked the bot/.test(o.note || '')))) await sayO(env, o, `👋 ${esc(from.first_name || 'The customer')} is back, and #${o.id} is still waiting.`, { reply_markup: goneKb(o) });
+  }
   const u = await userRec(env, from);
   if (/^y./.test(payload || '')) { const n = unb64u(payload.slice(1)); if (n && (await allPresets(env)).includes(n)) u.wantStyle = n; }
   if (u.isNew) {
@@ -1667,6 +1675,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 
 <b>Orders</b>
 /orders: list unfinished orders
+/cancel ORDER_ID: cancel one (paid ones are refunded)
 /images: open custom images (reply to one with a payment link) · /images off, /images on
 /imagetexts: change every custom image text
 /clearqueue: remove every unfinished order (paid ones are refunded)
@@ -1869,6 +1878,15 @@ async function sendQuote(env, o, stars) {
   return sayO(env, o, r.ok ? `💰 Sent the customer a price of ${stars}⭐ for #${o.id}. You'll see it here when they pay.` : 'Could not send the invoice: ' + esc(r.description || ''));
 }
 
+// The customer blocked the bot (or deleted their account): nothing can reach them. You choose: cancel, or keep it and try again later.
+const isGone = r => !!(r && !r.ok && (r.error_code === 403 || /bot was blocked|user is deactivated|chat not found/i.test(r.description || '')));
+const goneKb = o => ({ inline_keyboard: [[{ text: '🗑 Cancel order' + (o.paid ? ` + refund ${o.paid}⭐` : ''), callback_data: 'z:' + o.id }], [o.result ? { text: '🔄 Try sending again', callback_data: 'd:' + o.id } : { text: '🎬 Make it anyway', callback_data: 'G:' + o.id }]] });
+async function markGone(env, o) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (u && !u.gone) { u.gone = Date.now(); await putJ(env, 'user:' + u.id, u); } }   // no more reminders or announcements to them
+async function ownerCancel(env, o) {
+  if (o.status === 'done') return `#${o.id} was already delivered, so there is nothing to cancel.`;
+  const paid = o.paid, refunded = await cancelOrder(env, o, true); await env.ORDERS.delete('beat:' + o.id);
+  return `🗑 #${o.id} cancelled${refunded ? `, ${paid}⭐ refunded` : paid ? `. ⚠️ The ${paid}⭐ refund did NOT go through` : ''}.`;
+}
 async function ownerButton(env, q) {
   const [kind, id, n] = q.data.split(':'), o = await getJ(env, 'order:' + id), chat = q.message.chat.id;
   const reply = (t, x) => say(env, chat, t, Object.assign(q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}, x || {}));
@@ -1899,9 +1917,16 @@ async function ownerButton(env, q) {
     for (const i of bad) { const c = o.clips[i]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', { chat_id: o.chat, [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: '❌ please replace this one' }); } catch (e) {} }
     return reply(`#${o.id}: asked the customer for ${bad.length} replacement${bad.length === 1 ? '' : 's'}.`);
   }
+  const bare = kb => TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: kb });
+  if (kind === 'z') return bare({ inline_keyboard: [[{ text: '⚠️ Yes, cancel it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: 'Z:' + o.id }], [{ text: '↩️ No, keep it', callback_data: 'y:' + o.id }]] });
+  if (kind === 'y') return bare(goneKb(o));
+  if (kind === 'Z') { const t = await ownerCancel(env, o); await bare({ inline_keyboard: [] }); return reply(t); }
+  if (kind === 'G') { if (o.status !== 'failed') return reply(`#${o.id} is already ${o.status}.`); o.status = 'queued'; o.toldMaking = true; delete o.claim; delete o.errs; await saveOrder(env, o); await bare({ inline_keyboard: [] }); return reply(`🎬 #${o.id} is back in the queue.`); }
   if (kind === 'd') { // result approved: send it to the customer
+    if (o.status === 'done') return reply(`#${o.id} was already sent.`);
     if (!o.result) return reply(`#${o.id} has no finished video yet.`);
     const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: await readyCap(env, o), supports_streaming: true, reply_markup: (await shareKb(env, o)) || undefined });
+    if (isGone(r)) { await markGone(env, o); return reply(`🔕 #${o.id} can't be delivered: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot. If they come back, you can still send it.`, { reply_markup: goneKb(o) }); }
     if (!r.ok) return reply('Could not send it: ' + esc(r.description));
     o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o);
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
@@ -2175,7 +2200,7 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('ci:') && (isOwner(env, q.from.id) || !(await env.ORDERS.get('block:' + q.from.id)))) return ciButton(env, q);
     if (q.data === 'order' || q.data === 'custom') await env.ORDERS.delete('cidraft:' + q.message.chat.id);
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
-    if (/^[xardonNbBm]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
+    if (/^[xardonNbBmzZyG]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 }); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
     if (q.data.startsWith('stdel:') && isOwner(env, q.from.id)) {
@@ -2520,6 +2545,12 @@ async function onUpdate(env, u) {
   if (t === '/orders' && isOwner(env, from.id)) {
     const L = (await listOrders(env)).filter(o => o.status !== 'done').slice(0, 20);
     return say(env, chat, L.length ? L.map(o => `#${o.id} · ${o.status} · ${esc(o.song.name)} · ${esc(o.preset || '')} · ${o.seconds ? o.seconds + ' s · ' : ''}${(o.clips || []).length} clips`).join('\n') : 'No open orders.');
+  }
+  if (/^\/cancel(@\w+)?\s+#?\w+$/i.test(t) && isOwner(env, from.id)) {   // /cancel ORDER_ID: any unfinished order
+    const o = await getJ(env, 'order:' + t.split(/\s+/)[1].replace('#', ''));
+    if (!o) return say(env, chat, 'I can\'t find that order. /orders lists the unfinished ones.');
+    if (o.status === 'done') return say(env, chat, `#${o.id} was already delivered, so there is nothing to cancel.`);
+    return say(env, chat, `Cancel <b>#${o.id}</b> (${esc((o.user && o.user.first_name) || 'customer')}, ${o.status})?${o.paid ? ` Their ${o.paid}⭐ go back to them.` : ''}`, { reply_markup: { inline_keyboard: [[{ text: '🗑 Yes, cancel it', callback_data: 'Z:' + o.id }], [{ text: '↩️ No, keep it', callback_data: 'noop' }]] } });
   }
   if (t === '/cancel') { await env.ORDERS.delete('draft:' + chat); return say(env, chat, 'Cancelled.'); }
 
@@ -2945,11 +2976,15 @@ async function handle(req, env) {
       if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status)).map(o => forHelper(withMark(env, o))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withMark(env, o)), maxSeconds: maxSecs(env), mine: helper ? null : await getJ(env, 'mine'), promo: pj, helper }); }
+      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status)).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
         if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
         return json(req, { ok: true }); }   // the Station checks in every minute
+      if (path === '/api/songs') {   // the songs customers can pick, for the Station
+        const S = (await getJ(env, 'songs')) || []; let ch = false; for (const x of S) if (!x.k) { x.k = Math.random().toString(36).slice(2, 10); ch = true; }
+        if (ch) await putJ(env, 'songs', S); return json(req, { songs: S.map(x => ({ k: x.k, name: x.name, dur: x.dur || 0, file_id: x.file_id, sections: x.sections || null })) });
+      }
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || '').replace(/[<>]/g, '').trim().slice(0, 40), desc = (url.searchParams.get('desc') || '').replace(/[<>]/g, '').trim().slice(0, 140);
@@ -2967,10 +3002,15 @@ async function handle(req, env) {
       if (path === '/api/sections' && req.method === 'POST') {   // hand-set calm/medium/hard sections for one order (or your edit); [] = automatic again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad sections.', 400); }
         L = (Array.isArray(L) ? L : []).filter(x => x && isFinite(x.t) && ['quiet', 'mid', 'high'].includes(x.level)).slice(0, 300).map(x => ({ t: Math.max(0, Math.round(x.t * 1000) / 1000), level: x.level }));
-        const id = url.searchParams.get('order');
-        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.sections = L; else delete b.sections; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        const id = url.searchParams.get('order') || '';
+        if (id.startsWith('song:')) {   // a song of your list: for everyone who uses it
+          const S = (await getJ(env, 'songs')) || [], x = S.find(x => x.k === id.slice(5)); if (!x) return text(req, 'That song is no longer in your list.', 404);
+          if (L.length) x.sections = L; else delete x.sections; await putJ(env, 'songs', S); return json(req, { ok: true, n: L.length });
+        }
+        const SM2 = await songSecs(env), auto = (o) => { if (o.song && SM2.has(o.song.file_id)) o.sections = []; else delete o.sections; };   // 🤖 Automatic on one order of a list song: really automatic, not the list's
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.sections = L; else auto(b); await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
-        setPart(o); if (L.length) o.sections = L; else delete o.sections; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+        setPart(o); if (L.length) o.sections = L; else auto(o); await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/cuts' && req.method === 'POST') {   // ✂ your own cut marks (seconds into the song) for one order or your edit; [] = automatic cuts again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad cuts.', 400); }
@@ -2983,7 +3023,8 @@ async function handle(req, env) {
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign(withMark(env, o), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
+      const SM = path === '/api/queue' ? await songSecs(env) : null;
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, withMark(env, o)), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -3020,7 +3061,12 @@ async function handle(req, env) {
         if (st !== 'rendering' && by && o.claim !== by && (o.claim || o.status !== 'rendering')) return json(req, { ok: true });   // not ours (any more)
         if (st === 'queued' && by) { if (o.status !== 'rendering') return json(req, { ok: true }); delete o.claim; await env.ORDERS.delete('beat:' + o.id); }   // the page is closing: free it right away
         o.status = st; o.note = (url.searchParams.get('msg') || '').slice(0, 300); if (st === 'rendering') o.renderStart = Date.now(); if (st === 'failed') o.failedAt = Date.now(); await saveOrder(env, o);
-        if (st === 'rendering' && !o.toldMaking) { o.toldMaking = true; await saveOrder(env, o); await say(env, o.chat, `🎬 Making your video now (#${o.id})…`); }
+        if (st === 'rendering' && !o.toldMaking) { o.toldMaking = true; await saveOrder(env, o);
+          if (isGone(await say(env, o.chat, `🎬 Making your video now (#${o.id})…`))) {   // they blocked the bot: don't spend a render on it
+            o.status = 'failed'; o.note = 'the customer blocked the bot'; delete o.claim; o.toldMaking = false; await saveOrder(env, o); await markGone(env, o);
+            await sayO(env, o, `🔕 #${o.id}: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot, so I didn't make this video.`, { reply_markup: goneKb(o) });
+            return text(req, 'taken', 409);   // the Station takes the next one
+          } }
         const gone = /wrong file_id|temporarily unavailable|file is too big|could not give the file/i.test(o.note);
         if (st === 'failed' && gone && /temporarily|wrong file_id/i.test(o.note) && (o.retries || 0) < 2) {   // often a hiccup on Telegram's side: try again in a bit
           o.retries = (o.retries || 0) + 1; o.status = 'queued'; delete o.claim; o.notBefore = Date.now() + 5 * 60000; await saveOrder(env, o);
@@ -3159,6 +3205,10 @@ async function handle(req, env) {
           return json(req, { ok: true, review: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const r = await sendFile(env, o.chat, blob, name, await readyCap(env, o), await shareKb(env, o), undefined, vmeta(url));
+        if (isGone(r)) {   // blocked while it was being made: the video is kept with you
+          await markGone(env, o); const D = await dest(env, o), g = await sendFile(env, D.chat_id, blob, name, `🔕 #${o.id} is finished, but the customer blocked the bot, so it can't be delivered.`, { inline_keyboard: goneKb(Object.assign({}, o, { result: 1 })).inline_keyboard }, D.message_thread_id, vmeta(url)), x = g.result || {}, v = x.video || x.document;
+          if (v) { o.result = { file_id: v.file_id, kind: x.video ? 'video' : 'document' }; o.status = 'check'; o.renderedAt = Date.now(); await saveOrder(env, o); return json(req, { ok: true, review: true }); }
+        }
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
         await noteSent(env, o.id, r);
         o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);

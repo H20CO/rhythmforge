@@ -10931,7 +10931,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var br = el('div', 'btnrow');
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
-    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections, cuts: b.cuts, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts, sections: b.sections, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(cbm); }
+    if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections && b.sections.length ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections, cuts: b.cuts, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts, sections: b.sections, from: b.from, seconds: mineSecs(b) }); }; br.appendChild(cbm); }
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
     if (!mineBusy && b.redoJob && b.song && b.clips.length) {
@@ -11384,9 +11384,22 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   }
   // ---- 🎚 Sections check: the song's waveform with its calm / medium / hard parts; redo them by ear with 1 2 3 ----
   var LV = { quiet: ['Calm', '#3d7bff'], mid: ['Medium', '#f2c230'], high: ['Hard', '#ff4d5e'] };
+  // 🎶 the songs customers can pick (/addsong): set their sections once, for every edit that uses them
+  var stSongs = [];
+  function loadSongs() { if (HELPER) return; api('/api/songs').then(function (r) { return r.json(); }).then(function (d) { stSongs = d.songs || []; if (station) drawStation(); }).catch(function () {}); }
+  function songsCard(box) {
+    if (!stSongs.length || HELPER) return;
+    var c = el('div', 'stCard'); c.appendChild(el('div', 'stLabel', '🎶 SONGS'));
+    stSongs.forEach(function (x) {
+      var has = x.sections && x.sections.length, r = el('div', 'stItem'), t = el('div', 'stTxt'); t.appendChild(el('div', '', x.name)); t.appendChild(el('div', 'muted', (x.dur ? fmtT(x.dur) + ' · ' : '') + (has ? '✋ your sections' : '🤖 automatic sections'))); r.appendChild(t);
+      var b = el('button', 'small stX', '🎚' + (has ? '✓' : '')); b.title = 'Set the calm-medium-hard sections for everyone who uses this song';
+      b.onclick = function () { openSections({ id: 'song:' + x.k, lib: x, song: { file_id: x.file_id, name: x.name }, sections: x.sections, seconds: 99999 }); }; r.appendChild(b); c.appendChild(r);
+    });
+    c.appendChild(el('div', 'muted stFoot', 'Sections set here are used in every edit with that song. Add songs with /addsong in the bot.')); box.appendChild(c);
+  }
   async function openSections(o) {
     var A = window.RF.app, S = A.state, ov = el('div', 'tgSec'), head = el('div', 'stHead');
-    head.appendChild(el('b', '', '🎚 Sections · ' + (o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
+    head.appendChild(el('b', '', '🎚 Sections · ' + (o.lib ? '🎶 ' + o.song.name : o.mine ? 'My edit' : '#' + o.id + ' ' + whoOf(o))));
     head.appendChild(el('span', 'stSpace')); var xb = el('button', 'small', 'Close'); head.appendChild(xb); ov.appendChild(head);
     var info = el('div', 'muted', ''), cv = document.createElement('canvas'), ctl = el('div', 'secCtl'), keys = el('div', 'secKeys'), foot = el('div', 'secCtl');
     cv.className = 'secWave'; ov.appendChild(info); ov.appendChild(cv); ov.appendChild(ctl); ov.appendChild(keys); ov.appendChild(foot);
@@ -11407,7 +11420,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     if (done) return;
     var dur = S.audio.buffer.duration;
     P = songPart(o, S.audio.buffer, function () { return S.audio.st; }, function () { if (!audio.paused) { audio.pause(); pb.textContent = '▶ Play'; } audio.currentTime = P.a(); });
-    ov.insertBefore(P.el, info); audio.currentTime = P.a();
+    ov.insertBefore(P.el, info); if (o.lib) P.el.style.display = 'none';   // a list song: always the whole song
+    audio.currentTime = P.a();
     list = o.sections && o.sections.length ? o.sections.map(function (x) { return { t: x.t, level: x.level }; }) : null;   // null = automatic
     function current() { return S.audio.st.sections.map(function (x) { return { t: x.t0, level: x.level }; }); }
     function apply() { A.setSections(list || []); draw(); }
@@ -11451,10 +11465,12 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       sv.disabled = true; sv.textContent = 'Saving…';
       api('/api/sections?order=' + encodeURIComponent(o.id) + P.query(), { method: 'POST', body: JSON.stringify(list || []) })
         .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); })
-        .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+        .then(function () {
+          if (o.lib) { o.lib.sections = list; note(list ? '🎚 Saved. Every edit with “' + o.song.name + '” uses these sections now.' : '🎚 “' + o.song.name + '” uses automatic sections again.'); close(); loadSongs(); return; }
+          savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
-    ov.appendChild(el('div', 'muted', 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
+    ov.appendChild(el('div', 'muted', o.lib ? 'These sections are saved with the song: every edit that uses it follows them, also orders already waiting. Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Going into a hard part counts as a drop, and the bot picks the best part of the song from that.' : (o.listSecs ? '🎶 These come from your song list. Saving here changes only this order. ' : '') + 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'));
     function onKey(e) { var k = e.key, c = e.code; if (k === '1' || c === 'Numpad1') mark('quiet'); else if (k === '2' || c === 'Numpad2') mark('mid'); else if (k === '3' || c === 'Numpad3') mark('high'); else if (e.key === ' ') { e.preventDefault(); pb.click(); } else if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     audio.onended = function () { pb.textContent = '▶ Play'; };
@@ -11832,7 +11848,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.custom ? 'custom' + (o.quote ? ' ' + o.quote + '⭐' : '') : (o.preset || '—')) + ' · ' + ((o.clips || []).filter(function (c) { return !c.declined; }).length) + ' files · ' + (LABEL[o.status] || o.status) + (o.status === 'failed' && o.note ? ': ' + o.note : '') + (o.custom || !o.seconds ? '' : ' · ' + o.seconds + ' s' + (typeof o.from === 'number' ? ' 🎯 ' + fmtT(o.from) + '–' + fmtT(o.from + o.seconds) : ''))));
       r.appendChild(t);
       if (HELPER) { q.appendChild(r); return; }   // no sections, cuts or cancel
-      if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
+      if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections && o.sections.length ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);
@@ -11853,6 +11869,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     sc.appendChild(el('div', 'muted stFoot', today + ' delivered today' + (stInfo ? ' · ' + stInfo : '') + (stErr ? ' · ⚠️ ' + stErr : '')));
     if (!HELPER) box.appendChild(sc);
     else if (stInfo || stErr) box.appendChild(el('div', 'muted stFoot', stErr ? '⚠️ ' + stErr : stInfo));
+    songsCard(box);
     var ec = el('div', 'stCard stEnc'); ec.appendChild(el('div', 'stLabel', 'ENCODER'));
     var row = el('div', 'stEncRow'), g = el('button', 'small' + (safeEnc() ? '' : ' primary'), '⚡ GPU (fast)'), sf = el('button', 'small' + (safeEnc() ? ' primary' : ''), '🛡 Safe (CPU)');
     g.onclick = function () { try { localStorage.setItem('rfEnc', 'gpu'); } catch (e) {} applyEnc(); drawStation(); };
@@ -11873,7 +11890,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   }
   function openStation() {
     if (station) return;
-    station = el('div', 'tgStation');
+    station = el('div', 'tgStation'); loadSongs();
     var head = el('div', 'stHead'); head.appendChild(el('b', '', 'RhythmForge Station'));
     head.appendChild(el('span', 'stState', ''));
     var sp = el('span', 'stSpace'); head.appendChild(sp);
