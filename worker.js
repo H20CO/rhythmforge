@@ -46,7 +46,7 @@
 //   CUSTOM                1 (default) = customers can ask for a custom edit you make by hand and price yourself; 0 = off
 // Orders group (optional): make a group, turn on Topics, add the bot as admin with "Manage topics", send /here in it.
 //   Every order then gets its own topic; text you write in a topic goes to that customer and their replies come back.
-//   MAX_CLIPS_PC          most photos/videos while you render in PC mode (default 50)
+//   MAX_CLIPS_PC          most photos/videos while you render in PC mode (default 50; short videos take fewer, see CLIPS_FOR)
 //   MAX_SECONDS           longest video made (default 90; longer songs use the part around the drop)
 //   PRESETS               optional: the styles customers can pick, comma separated (default: all)
 //   REVIEW_MEDIA          1 (default) = you get every photo/video to approve or decline before it is queued; 0 = skip
@@ -185,7 +185,17 @@ const I18N = [
   // how it works
   ['<b>How it works</b>', '<b>Cómo funciona</b>', '<b>Как это работает</b>', '<b>Como funciona</b>'],
   ['1️⃣ Send your song: an MP3 (or a video; I use its sound)', '1️⃣ Envía tu canción: un MP3 (o un video; uso su audio)', '1️⃣ Отправьте песню: MP3 (или видео — я возьму его звук)', '1️⃣ Envie sua música: um MP3 (ou um vídeo; eu uso o som dele)'],
-  ['2️⃣ Send up to {1} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>', '2️⃣ Envía hasta {1} fotos o videos para la edición (como fotos/videos, máx. 20 MB cada uno) y toca <b>Listo</b>', '2️⃣ Отправьте до {1} фото или видео для монтажа (как фото/видео, до 20 МБ каждое), затем нажмите <b>Готово</b>', '2️⃣ Envie até {1} fotos ou vídeos para a edição (como fotos/vídeos, máx. 20 MB cada) e toque em <b>Pronto</b>'],
+  ["2️⃣ Send your photos or videos (up to {1} for a 10 s video, up to {2} for a long one, max 20 MB each), then tap <b>Done</b>", "2️⃣ Envía tus fotos o videos (hasta {1} para un video de 10 s, hasta {2} para uno largo, máx. 20 MB cada uno) y toca <b>Listo</b>", "2️⃣ Отправьте фото или видео (до {1} для видео на 10 с, до {2} для длинного, до 20 МБ каждое), затем нажмите <b>Готово</b>", "2️⃣ Envie suas fotos ou vídeos (até {1} para um vídeo de 10 s, até {2} para um longo, máx. 20 MB cada) e toque em <b>Pronto</b>"],
+  ["That's {1} files, plenty for a {2} s video.", "Ya son {1} archivos, de sobra para un video de {2} s.", "Это {1} файлов: для видео на {2} с более чем достаточно.", "São {1} arquivos, mais que suficiente para um vídeo de {2} s."],
+  ["That's {1} files, the most for your free first video.", "Ya son {1} archivos, el máximo para tu primer video gratis.", "Это {1} файлов, максимум для первого бесплатного видео.", "São {1} arquivos, o máximo para seu primeiro vídeo grátis."],
+  ["📁 Your free first video takes up to {1} files, and you sent {2}. What should I do?", "📁 Tu primer video gratis lleva hasta {1} archivos, y enviaste {2}. ¿Qué hago?", "📁 В первое бесплатное видео помещается до {1} файлов, а вы отправили {2}. Как поступить?", "📁 Seu primeiro vídeo grátis aceita até {1} arquivos, e você enviou {2}. O que faço?"],
+  ["➕ I want a longer video with more files", "➕ Quiero un video más largo con más archivos", "➕ Хочу видео длиннее и больше файлов", "➕ Quero um vídeo mais longo com mais arquivos"],
+  ["👍 You can send up to {1} files now ({2} saved). Videos longer than your free one are paid: {3}⭐ for every 30 s.", "👍 Ahora puedes enviar hasta {1} archivos ({2} guardados). Los videos más largos que el gratis se pagan: {3}⭐ por cada 30 s.", "👍 Теперь можно отправить до {1} файлов (сохранено: {2}). Видео длиннее бесплатного платные: {3}⭐ за каждые 30 с.", "👍 Agora você pode enviar até {1} arquivos ({2} salvos). Vídeos mais longos que o grátis são pagos: {3}⭐ a cada 30 s."],
+  ["Send the ones that didn't fit, then tap <b>Done</b>.", "Envía los que no cupieron y toca <b>Listo</b>.", "Отправьте те, что не поместились, и нажмите <b>Готово</b>.", "Envie os que não couberam e toque em <b>Pronto</b>."],
+  ["📁 A {1} s video has room for about {2} files, and you sent {3}. What should I do?", "📁 En un video de {1} s caben unos {2} archivos, y enviaste {3}. ¿Qué hago?", "📁 В видео на {1} с помещается около {2} файлов, а вы отправили {3}. Как поступить?", "📁 Um vídeo de {1} s comporta uns {2} arquivos, e você enviou {3}. O que faço?"],
+  ["✅ Use the first {1}", "✅ Usar los primeros {1}", "✅ Взять первые {1}", "✅ Usar os primeiros {1}"],
+  ["📸 Send other files", "📸 Enviar otros archivos", "📸 Отправить другие файлы", "📸 Enviar outros arquivos"],
+  ["⏱ Pick a longer video", "⏱ Elegir un video más largo", "⏱ Выбрать видео длиннее", "⏱ Escolher um vídeo mais longo"],
   ['3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to {1} s)', '3️⃣ Elige un estilo, el formato (vertical, horizontal o cuadrado) y la duración (hasta {1} s)', '3️⃣ Выберите стиль, формат (вертикальный, горизонтальный или квадрат) и длительность (до {1} с)', '3️⃣ Escolha um estilo, o formato (vertical, horizontal ou quadrado) e a duração (até {1} s)'],
   ['4️⃣ Pay {1}⭐ for every 30 s and you get a place in the queue', '4️⃣ Paga {1}⭐ por cada 30 s y obtienes un lugar en la fila', '4️⃣ Оплатите {1}⭐ за каждые 30 с — и вы в очереди', '4️⃣ Pague {1}⭐ a cada 30 s e você ganha um lugar na fila'],
   ['4️⃣ Confirm and you get a place in the queue', '4️⃣ Confirma y obtienes un lugar en la fila', '4️⃣ Подтвердите — и вы в очереди', '4️⃣ Confirme e você ganha um lugar na fila'],
@@ -684,7 +694,13 @@ const presets = env => { const L = String(env.PRESETS || '').split(',').map(x =>
 const trialOn = env => per30(env) > 0 && String(env.FREE_TRIAL ?? '1') !== '0';
 const trialSecs = env => Math.max(5, Math.min(maxSecs(env), Number(env.TRIAL_SECONDS) || 30));
 const trialClips = env => Math.max(1, Math.min(100, Number(env.TRIAL_CLIPS) || 10));
-const limitFor = (env, d) => d && d.custom ? customMax(env) : d && d.trial ? Math.min(trialClips(env), maxClips(env)) : maxClips(env);
+// how many files a video of that length can really show (about one per second, fewer on long ones because clips come back)
+const CLIPS_FOR = [[10, 10], [15, 15], [20, 18], [25, 20], [30, 25], [45, 35], [60, 40], [Infinity, 50]];
+const clipsFor = (env, sec, d) => Math.min(maxClips(env), CLIPS_FOR.find(x => sec <= x[0])[1] + (isDuo(d) ? 6 : 0));   // Babecock: a few more, it has two groups to fill
+const freeSecs = (env, u, trial, hh, lf) => trial ? trialFor(env, u) : hh ? HAPPY_SECS : lf && lf.ok ? lf.s : 0;   // the free video they are about to make (0 = a paid one)
+const trialMax = (env, sec, d) => Math.min(trialClips(env) + (isDuo(d) ? 6 : 0), clipsFor(env, sec, d));
+const songMax = (env, d) => Math.min(maxSecs(env), Math.floor((d.song && d.song.dur) || 0) || Infinity);
+const limitFor = (env, d) => !d ? maxClips(env) : d.custom ? customMax(env) : d.trial && !d.big ? trialMax(env, d.freeS ? Math.min(d.freeS, songMax(env, d)) : 30, d) : clipsFor(env, Math.min(d.freeS && !d.big ? d.freeS : Infinity, songMax(env, d)), d);
 const maxClips = env => env._pc ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50)) : Math.max(1, Math.min(100, Number(env.MAX_CLIPS) || 15));   // PC mode (set from the Station) allows more
 const maxSecs = env => Math.max(15, Math.min(300, Number(env.MAX_SECONDS) || 90));
 const SHAPES = { v: ['Vertical 9:16', '📱'], h: ['Horizontal 16:9', '🖥'], q: ['Square 1:1', '⬛'] };
@@ -786,7 +802,8 @@ function clipFrom(m) {
 async function autoStart(env, m, from, chat) {
   const u = await onStart(env, from, '');
   const tester = !!u.tester, trial = !tester && trialOn(env) && !u.trialUsed;
-  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: false, trial, tester };
+  const hh = trial || tester ? null : await happyFor(env, u), lf = trial || tester || hh ? null : await lvFree(env, u);
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: false, trial, tester, freeS: tester ? 0 : freeSecs(env, u, trial, hh, lf) };
   if (!u.agreed) d.held = true;   // nothing goes further until they accept the rules
   await putJ(env, 'draft:' + chat, d, 86400); await fnStep(env, from.id, 'open');
   if (d.held) await say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: 'agree:o' }]] } });
@@ -1096,7 +1113,7 @@ const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
 1️⃣ Send your song: an MP3 (or a video; I use its sound)
-2️⃣ Send up to ${maxClips(env)} photos or videos for the edit (as photos/videos, max 20 MB each), then tap <b>Done</b>
+2️⃣ Send your photos or videos (up to ${clipsFor(env, 10)} for a 10 s video, up to ${maxClips(env)} for a long one, max 20 MB each), then tap <b>Done</b>
 3️⃣ Pick a style, the format (vertical, horizontal or square) and how long it should be (up to ${maxSecs(env)} s)
 4️⃣ ${per30(env) > 0 ? `Pay ${per30(env)}⭐ for every 30 s` : 'Confirm'} and you get a place in the queue
 5️⃣ Your beat-synced video arrives right here, always with the drop of your song in it${levelsOn(env) ? `\n\n🎮 <b>Free videos, every day:</b> one at a time, up to ${freeCap(env)} a day. Each one gives you XP, and a higher level means longer free videos (up to 30 s) and more styles. /level shows yours.` : ''}${creditsOn(env) ? `\n\n🎁 <b>Free videos:</b> 1 credit = 1 second of a free video. From ${FREE_SECS} credits you can get a free ${FREE_SECS} s video, or keep saving for a longer one. Claim ${crDaily(env)} every day with /daily and get ${crInvite(env)} for every friend who joins with your link and ${invitePaid(env) ? 'buys' : 'gets'} a video (/invite).` : ''}${customOn(env) ? `\n\n✨ <b>Want something special?</b> Choose Custom edit: send your song, media and notes, RhythmGen makes it by hand and tells you the price.` : ''}`;
@@ -2421,6 +2438,19 @@ async function onUpdate(env, u) {
     if (q.data === 'soundclip' && !cd.song) { const c = (cd.clips || []).find(x => x.kind === 'video' && x.as !== 'animation'); if (!c) return; cd.song = { file_id: c.file_id, uid: c.uid, name: c.name || 'video.mp4', video: true, dur: 0 }; return askClips(env, cd); }
     if (q.data === 'shelf' && !cd.song) { const L = (await getJ(env, 'songs')) || []; if (!L.length) return; return say(env, cd.chat, '🎶 Pick a song for your video:', { reply_markup: { inline_keyboard: L.slice(0, 20).map((x, i) => [{ text: '🎵 ' + x.name, callback_data: 'sg:' + i }]) } }); }
     if (q.data.startsWith('sg:') && !cd.song) { const x = ((await getJ(env, 'songs')) || [])[Number(q.data.slice(3))]; if (!x) return; cd.song = { file_id: x.file_id, name: x.name, video: false, dur: x.dur || 0, shelf: true }; return askClips(env, cd); }
+    if (q.data === 'more' && !cd.custom && ['clips', 'quick', 'preset'].includes(cd.step)) {   // they want a long (paid) one: room for more files
+      cd.big = true; cd.step = 'clips'; cd.at = Date.now(); await putJ(env, 'draft:' + cd.chat, cd, 86400);
+      return say(env, cd.chat, `👍 You can send up to ${limitFor(env, cd)} files now (${cd.clips.length} saved). Videos longer than your free one are paid: ${per30(env)}⭐ for every 30 s.\nSend the ones that didn't fit, then tap <b>Done</b>.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
+    }
+    if (q.data.startsWith('cut:') && ['quick', 'length'].includes(cd.step)) {   // keep only what fits that length, then go on with the button they tapped before
+      const go = q.data.slice(4); if (go === 'again') { cd.clips = []; delete cd.preset; return askClips(env, cd); } if (go === 'back') return askLength(env, cd);
+      const n = await fitClips(env, cd, go, q.from.id); if (!n) return; if (cd.clips.length > n) { cd.clips = keepClips(cd, n); await putJ(env, 'draft:' + cd.chat, cd, 86400); }
+      return onUpdate(env, { callback_query: Object.assign({}, q, { data: go }) });
+    }
+    if (cd.step === (q.data === 'quick:go' ? 'quick' : 'length') && (q.data === 'quick:go' || q.data.startsWith('l:'))) {   // more files than that length can show?
+      const n = await fitClips(env, cd, q.data, q.from.id);
+      if (n && cd.clips.length > n) return say(env, cd.chat, q.data === 'l:trial' || q.data === 'quick:go' && cd.trialCap ? `📁 Your free first video takes up to ${n} files, and you sent ${cd.clips.length}. What should I do?` : `📁 A ${cd._s} s video has room for about ${n} files, and you sent ${cd.clips.length}. What should I do?`, { reply_markup: { inline_keyboard: [[{ text: `✅ Use the first ${n}`, callback_data: 'cut:' + q.data }], [{ text: '📸 Send other files', callback_data: 'cut:again' }], [cd.step === 'quick' ? { text: '⏱ Pick a longer video', callback_data: 'quick:more' } : { text: '⏱ Pick a longer video', callback_data: 'cut:back' }]] } });
+    }
     if (q.data === 'quick:more' && cd.step === 'quick') return askPreset(env, cd);
     if (q.data === 'quick:go' && cd.step === 'quick') {
       const u = await getJ(env, 'user:' + q.from.id), pk = await quickPick(env, u), dur = Math.floor(cd.song.dur || 0);
@@ -2580,7 +2610,7 @@ async function onUpdate(env, u) {
     const freeNow = trialOn(env) && !su.trialUsed && !isOwner(env, from.id);
     await syncDesc(env);
     if (freeNow) {
-      const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${trialClips(env)} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is off right now. It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}`;
+      const cap = `🎬 <b>Your clips + a song = an edit cut to the beat.</b>\n\n🎁 <b>YOUR FIRST VIDEO IS FREE!</b> ${trialFor(env, su)} s, up to ${limitFor(env, { trial: true, freeS: trialFor(env, su) })} photos or videos, no payment.\n\n1️⃣ Send a song (or a video with music)\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made\n\n${onl ? '🟢 Online now: your video usually takes minutes.' : '🌙 The bot is off right now. It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}`;
       const kb = { reply_markup: { inline_keyboard: [[{ text: '🎁 Make my FREE video', callback_data: 'order' }]].concat(await ciMenu(env, chat)).concat(scButtons(env)).concat([[{ text: '🌐 Language', callback_data: 'langs' }]]) } };
       const sm = await getJ(env, 'sample');   // /sample: an example video, so they see what they get
       let r = sm ? await TG(env, 'sendVideo', Object.assign({ chat_id: chat, video: sm.file_id, caption: cap, parse_mode: 'HTML', supports_streaming: true }, kb)) : null;
@@ -2795,7 +2825,9 @@ async function onUpdate(env, u) {
     if (d.step === 'duoadd') d.clips[d.clips.length - 1].grp = d.duoTo;
     d.at = Date.now(); await putJ(env, 'draft:' + chat, d, 86400);
     if (d.held) { await react(env, chat, m.message_id); return; }
-    if (d.clips.length >= limitFor(env, d)) { await say(env, chat, `That's ${limitFor(env, d)}, the maximum.`); return afterClips(env, d); }
+    if (d.clips.length >= limitFor(env, d)) { 
+      const more = d.freeS && !d.big && !d.custom && !isDuo(d) && per30(env) > 0 && maxClips(env) > d.clips.length;
+      await say(env, chat, more && d.trial ? `That's ${d.clips.length} files, the most for your free first video.` : more ? `That's ${d.clips.length} files, plenty for a ${Math.min(d.freeS, songMax(env, d))} s video.` : `That's ${limitFor(env, d)}, the maximum.`, more ? { reply_markup: { inline_keyboard: [[{ text: '➕ I want a longer video with more files', callback_data: 'more' }]] } } : {}); return afterClips(env, d); }
     const liked = await react(env, chat, m.message_id);
     if (!liked && d.clips.length > 1 && d.clips.length % 5 === 0) return say(env, chat, `✅ ${d.clips.length} saved so far. Send more, or tap Done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
     if (d.clips.length === 1) return say(env, chat, `Saving your files… each one gets a 👍.\nSend more if you like (${limitFor(env, d)} max). When <b>every</b> file has a 👍, tap <b>Done</b> or send /done.`, { reply_markup: { inline_keyboard: [[{ text: '✅ Done', callback_data: 'done' }]] } });
@@ -2857,6 +2889,16 @@ async function duoTap(env, q, d) {
 async function duoPick(env, q, L, k) {   // a number was tapped; true = changed
   const i = Number(q.data.split(':')[1]), c = L[i]; if (!c) return false; c.grp = c.grp === 'side' ? 'center' : 'side';
   await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: duoKb(L, k) }); return true;
+}
+async function fitClips(env, d, data, uid) {   // how many files fit the length behind that button (0 = not a length)
+  const u = await getJ(env, 'user:' + uid), most = data === 'l:trial' ? trialFor(env, u) : data === 'l:lv' ? LV[lvOf(lvInit(u || {}).xp) - 1].s : data === 'l:happy' ? HAPPY_SECS
+    : data === 'quick:go' ? (d.trial && !(u && u.trialUsed) ? trialFor(env, u) : (await happyFor(env, u)) ? HAPPY_SECS : LV[lvOf(lvInit(u || {}).xp) - 1].s) : Number(data.replace(/^l:f?/, '')) || 0;
+  if (!most) return 0; const s = Math.min(most, songMax(env, d)); Object.defineProperty(d, '_s', { value: s, configurable: true, enumerable: false }); const tr = data === 'l:trial' || data === 'quick:go' && d.trial && !(u && u.trialUsed); Object.defineProperty(d, 'trialCap', { value: tr, configurable: true, enumerable: false }); return tr ? trialMax(env, s, d) : clipsFor(env, s, d);
+}
+function keepClips(d, n) {   // the first n; with two groups, a fair share of each
+  if (!isDuo(d)) return d.clips.slice(0, n);
+  const C = d.clips.filter(c => c.grp !== 'side').length, S = d.clips.length - C, a = Math.min(C, Math.max(Math.round(n / 2), n - S)), b = Math.min(S, n - a); let i = 0, j = 0;
+  return d.clips.filter(c => c.grp === 'side' ? j++ < b : i++ < a);
 }
 async function askShape(env, d) {
   d.step = 'shape'; await putJ(env, 'draft:' + d.chat, d, 86400);
@@ -2953,9 +2995,9 @@ async function startOrder(env, chat, from, custom) {
   if (!u.agreed && !isOwner(env, from.id)) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: custom ? 'agree:c' : 'agree:o' }]] } });
   const tester = !custom && !!u.tester, trial = !custom && !tester && trialOn(env) && !u.trialUsed;
 const hh = custom || trial || tester ? null : await happyFor(env, u), lf = custom || trial || tester ? null : await lvFree(env, u);
-  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: !!custom, trial, tester };
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'song', clips: [], created: Date.now(), at: Date.now(), custom: !!custom, trial, tester, freeS: custom || tester ? 0 : freeSecs(env, u, trial, hh, lf) };
   await putJ(env, 'draft:' + chat, d, 86400); await fnStep(env, from.id, 'open');
-  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, { trial: true })} photos or videos.\n\n` : hh ? `🎉 <b>Happy hour:</b> this one can be free (${HAPPY_SECS} s).\n\n` : lf ? (lf.ok ? `🎮 <b>Level ${lf.n}:</b> this one can be free, up to ${lf.s} s (${lf.left} left today).\n\n` : lvWhy(lf) + ' You can pay for one now.\n\n') : '') + '🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
+  return say(env, chat, (custom ? '✨ <b>Custom edit</b>\n' : '') + (trial ? `🎁 <b>Your first video is free!</b> ${trialFor(env, u)} s with up to ${limitFor(env, d)} photos or videos.\n\n` : hh ? `🎉 <b>Happy hour:</b> this one can be free (${HAPPY_SECS} s).\n\n` : lf ? (lf.ok ? `🎮 <b>Level ${lf.n}:</b> this one can be free, up to ${lf.s} s (${lf.left} left today).\n\n` : lvWhy(lf) + ' You can pay for one now.\n\n') : '') + '🎵 <b>Send me the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, I use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', { reply_markup: { inline_keyboard: await songKb(env, d) } });
 }
 
 // the video's real size and length (sent by the Station): without them Telegram guesses the shape and shows it squashed or stretched
