@@ -359,6 +359,28 @@ const I18N = [
   ["1️⃣ Pick a song, or send your own\n2️⃣ Send your photos or videos\n3️⃣ One tap and it's made", "1️⃣ Elige una canción o envía la tuya\n2️⃣ Envía tus fotos o videos\n3️⃣ Un toque y se hace", "1️⃣ Выберите песню или отправьте свою\n2️⃣ Отправьте фото или видео\n3️⃣ Одно нажатие — и готово", "1️⃣ Escolha uma música ou envie a sua\n2️⃣ Envie suas fotos ou vídeos\n3️⃣ Um toque e pronto"],
   ["🎮 The free ones are enough", "🎮 Con los gratis me basta", "🎮 Хватает бесплатных", "🎮 Os grátis já bastam"],
   ["Good to know, enjoy them! 🎮 /level shows how to get longer ones.", "¡Gracias por decírmelo, disfrútalos! 🎮 /level muestra cómo conseguir más largos.", "Спасибо за ответ! 🎮 /level показывает, как получить видео длиннее.", "Bom saber, aproveite! 🎮 /level mostra como conseguir mais longos."],
+  ["🔥 <b>Fast and loud</b>", "🔥 <b>Rápidos y potentes</b>", "🔥 <b>Быстрые и мощные</b>", "🔥 <b>Rápidos e intensos</b>"],
+  ["· neon, a cut on every hit", "· neón, un corte en cada golpe", "· неон, склейка на каждый удар", "· neon, um corte em cada batida"],
+  ["· spirals and strobe ⚠️ flashing", "· espirales y estrobo ⚠️ destellos", "· спирали и строб ⚠️ вспышки", "· espirais e estrobo ⚠️ flashes"],
+  ["· split screens, punchy hits", "· pantallas divididas, golpes fuertes", "· сплит-экраны, резкие удары", "· telas divididas, batidas fortes"],
+  ["· the fastest one", "· el más rápido", "· самый быстрый", "· o mais rápido"],
+  ["· dots to follow on the beat", "· puntos que siguen el ritmo", "· точки в ритм музыки", "· pontos para seguir no ritmo"],
+  ["🌊 <b>Smooth</b>", "🌊 <b>Suaves</b>", "🌊 <b>Плавные</b>", "🌊 <b>Suaves</b>"],
+  ["· long, calm, like a movie", "· largo y tranquilo, como una película", "· длинные кадры, как в кино", "· longo e calmo, como um filme"],
+  ["· a smooth transition on every cut", "· una transición suave en cada corte", "· плавный переход на каждой склейке", "· uma transição suave em cada corte"],
+  ["· dreamy, clips grouped by colour", "· de ensueño, clips agrupados por color", "· мечтательно, клипы по цветам", "· sonhador, clipes agrupados por cor"],
+  ["· clean cuts, no effects", "· cortes limpios, sin efectos", "· чистые склейки, без эффектов", "· cortes limpos, sem efeitos"],
+  ["📈 <b>Build-ups</b>", "📈 <b>De menos a más</b>", "📈 <b>С нарастанием</b>", "📈 <b>Crescentes</b>"],
+  ["· starts calm, ends wild", "· empieza tranquilo, termina a tope", "· начинается спокойно, кончается мощно", "· começa calmo, termina intenso"],
+  ["· a big build before every drop", "· gran subida antes de cada drop", "· большой разгон перед каждым дропом", "· grande subida antes de cada drop"],
+  ["🔲 <b>Panels</b>", "🔲 <b>Paneles</b>", "🔲 <b>Панели</b>", "🔲 <b>Painéis</b>"],
+  ["· a grid moving on the beat", "· una cuadrícula al ritmo", "· сетка клипов в ритм", "· uma grade no ritmo"],
+  ["· side clips that match the main one", "· clips laterales a juego con el principal", "· боковые клипы в тон главному", "· clipes laterais que combinam com o principal"],
+  ["· 🔞 two groups of clips", "· 🔞 dos grupos de clips", "· 🔞 две группы клипов", "· 🔞 dois grupos de clipes"],
+  ["⭐ <b>Exclusive</b>", "⭐ <b>Exclusivos</b>", "⭐ <b>Эксклюзив</b>", "⭐ <b>Exclusivos</b>"],
+  ["👑 <b>Recommended</b>", "👑 <b>Recomendado</b>", "👑 <b>Рекомендуем</b>", "👑 <b>Recomendado</b>"],
+  ["✔️ <b>Pick a style</b> 👇", "✔️ <b>Elige un estilo</b> 👇", "✔️ <b>Выберите стиль</b> 👇", "✔️ <b>Escolha um estilo</b> 👇"],
+  ["🎲 Surprise me · I pick one for you", "🎲 Sorpréndeme · yo elijo uno por ti", "🎲 Удиви меня · выберу за вас", "🎲 Me surpreenda · eu escolho por você"],
   ['🔎 RhythmGen is reviewing your media', '🔎 RhythmGen está revisando tus archivos', '🔎 RhythmGen проверяет ваши материалы', '🔎 O RhythmGen está revisando suas mídias'],
   ['🔁 waiting for {1} replacement{s} from you', '🔁 esperando {1} reemplazo(s) de tu parte', '🔁 ждём от вас замену: {1}', '🔁 aguardando {1} substituição(ões) sua(s)'],
   ['🎬 finished, final check', '🎬 terminado, revisión final', '🎬 готово, финальная проверка', '🎬 pronto, revisão final'],
@@ -3102,6 +3124,10 @@ async function onUpdate(env, u) {
 const normName = x => String(x || '').toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim();
 const recStyle = env => { const v = String(env.RECOMMEND_STYLE ?? "Owner's Special").trim(); return /^(off|none|0)$/i.test(v) ? '' : v; };
 const recShape = env => { const v = String(env.RECOMMEND_SHAPE ?? 'h').trim().toLowerCase(); return SHAPES[v] ? v : ''; };
+// the style list customers see: by mood, a few words each (the full description comes after they pick one)
+const STYLE_GROUPS = [["🔥 ", "Fast and loud", {"PMV Hype": ["⚡", "neon, a cut on every hit"], "PMV Hypno": ["🌀", "spirals and strobe ⚠️ flashing"], "High Energy Montage": ["💥", "split screens, punchy hits"], "Rapid Fire": ["⏩", "the fastest one"], "Cock Hero": ["🎯", "dots to follow on the beat"]}], ["🌊 ", "Smooth", {"Smooth Cinematic": ["🎬", "long, calm, like a movie"], "Flow": ["💫", "a smooth transition on every cut"], "Colour Story": ["🎨", "dreamy, clips grouped by colour"], "Minimal": ["⚪", "clean cuts, no effects"]}], ["📈 ", "Build-ups", {"Building Intensity": ["🌡", "starts calm, ends wild"], "Drop Riser": ["🎢", "a big build before every drop"]}], ["🔲 ", "Panels", {"Sync Wall": ["🧱", "a grid moving on the beat"], "Matched Panels": ["🪞", "side clips that match the main one"], "Babecock": ["🍆", "🔞 two groups of clips"]}]];
+const styleIco = n => { for (const g of STYLE_GROUPS) if (g[2][n]) return g[2][n][0] + ' '; return ''; };
+const shortTxt = (t, n) => { t = String(t || ''); return t.length <= n ? t : t.slice(0, n + 1).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '') + '…'; };
 async function askPreset(env, d) {
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
   if (d.custom) { d.step = 'notes'; await putJ(env, 'draft:' + d.chat, d, 86400); return say(env, d.chat, `${d.clips.length} file${d.clips.length === 1 ? '' : 's'} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…`); }
@@ -3109,13 +3135,14 @@ async function askPreset(env, d) {
   const L = await allPresets(env), rows = [], ST = await myStyles(env);
   const ri = recStyle(env) ? L.findIndex(n => normName(n) === normName(recStyle(env))) : -1;   // the recommended style gets its own button on top
   if (ri >= 0) rows.push([{ text: '👑 ' + L[ri] + ' (recommended)', callback_data: 'p:' + ri }]);
-  for (let i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map((n, j) => ({ text: (ST[n] ? '⭐ ' : '') + n, callback_data: 'p:' + (i + j) })).filter(b => b.callback_data !== 'p:' + ri));
+  const secs = STYLE_GROUPS.map(g => [g[0], g[1], L.filter((n, i) => i !== ri && g[2][n])]).concat([['⭐ ', 'Exclusive', L.filter((n, i) => i !== ri && !styleIco(n))]]).filter(g => g[2].length);
+  const btns = secs.flatMap(g => g[2]).map(n => ({ text: (ST[n] ? '⭐ ' : styleIco(n)) + n, callback_data: 'p:' + L.indexOf(n) })); for (let i = 0; i < btns.length; i += 2) rows.push(btns.slice(i, i + 2));   // same order and icons as the list
   rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
   const pu = levelsOn(env) && !d.tester ? await getJ(env, 'user:' + d.user.id) : null, myLv = pu && !(d.trial && !pu.trialUsed) ? lvOf(lvInit(pu).xp) : 9, lock = n => styleLv(env, L, n) > myLv; let anyLock = false;
   for (const r of rows) for (const b of r) { const n = L[Number(b.callback_data.slice(2))]; if (n && lock(n)) { b.text = '🔒' + styleLv(env, L, n) + ' ' + b.text; anyLock = true; } }
-  const line = n => `<b>${ST[n] ? '⭐ ' : ''}${esc(n)}</b>: ${esc(DESC[n] || (ST[n] && ST[n].d) || 'a custom style')}`;
-  const list = (ri >= 0 ? `👑 <b>Recommended:</b> ${line(L[ri])}\n\n` : '') + L.filter((n, i) => i !== ri).map(line).join('\n');
-  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ Now pick a style:\n\n${list}\n\n🎲 <b>Surprise me</b>: I pick one for you${anyLock ? `\n\n🔒 = the level a <b>free</b> video needs for that style (you are level ${myLv}). Paid videos can use every style.` : ''}`, { reply_markup: { inline_keyboard: rows.filter(r => r.length) } });
+  const blurb = n => { for (const g of STYLE_GROUPS) if (g[2][n]) return g[2][n][1]; return shortTxt((ST[n] && ST[n].d) || DESC[n] || 'a custom style', 45); };
+  const list = (ri >= 0 ? `👑 <b>Recommended</b>\n${esc(L[ri])} · ${esc(blurb(L[ri]))}\n\n` : '') + secs.map(g => `${g[0]}<b>${g[1]}</b>\n` + g[2].map(n => `${ST[n] ? '' : styleIco(n)}${esc(n)} · ${esc(blurb(n))}`).join('\n')).join('\n\n');
+  return say(env, d.chat, `${d.clips.length} clip${d.clips.length === 1 ? '' : 's'} ✔️ <b>Pick a style</b> 👇\n\n${list}\n\n🎲 Surprise me · I pick one for you${anyLock ? `\n\n🔒 = the level a <b>free</b> video needs for that style (you are level ${myLv}). Paid videos can use every style.` : ''}`, { reply_markup: { inline_keyboard: rows.filter(r => r.length) } });
 }
 
 // ---- 👩🍆 Babecock: two groups of clips. grp = 'center' (babe) or 'side' (cock)
