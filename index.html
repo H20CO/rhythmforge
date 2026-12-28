@@ -11097,7 +11097,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
+    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
@@ -11182,7 +11182,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     window.RF.tgFullRate = o.mine ? fullRate : null;   // your own edits only: a full-quality copy for the link
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card (a free video's own big watermark would spoil your showcase, a paid one has none)
+    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).then(function () { auto.claimed = o.id; beat(); }).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();

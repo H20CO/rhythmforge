@@ -1324,16 +1324,29 @@ function reviewKb(o, armed) {
              armed === 'block' ? { text: '🚫 Tap again to block', callback_data: `B:${o.id}` } : { text: '🚫 Block customer', callback_data: `b:${o.id}` }]);
   return { inline_keyboard: rows };
 }
+// The message with Approve / Decline. Telegram limits how fast a bot may post in a group: if it refuses there, the buttons go to your private chat, and if that
+// fails too, the 10-minute check sends them again. An order never waits for you without buttons.
+async function reviewBtns(env, o, D, again) {
+  const n = (o.reviewIdx || o.clips).length, who = o.user ? o.user.first_name || 'Customer' : 'Customer', text = `#${o.id} · ${who} · ${o.custom ? 'custom edit' : o.preset}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${n} item${n === 1 ? '' : 's'}${n > 10 && !again ? ' (shown 10 at a time below)' : ''}. Tap a number to decline that item (❌), then:`;
+  let r = await TG(env, 'sendMessage', Object.assign({ text, reply_markup: reviewKb(o) }, D));
+  if (!(r && r.ok) && String(D.chat_id) !== String(env.OWNER_ID)) r = await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: '🔎 ' + text + '\n(The files are in its topic. /review ' + o.id + ' sends them again.)', reply_markup: reviewKb(o) });
+  if (r && r.ok) o.btnAt = Date.now(); else { delete o.btnAt; console.log('review buttons failed', r && r.description); }
+  o.stAt = o.stAt || [o.status, waitSince(o)];   // sending buttons again doesn't restart your reminder clock
+  await saveOrder(env, o); return !!(r && r.ok);
+}
+async function lostBtns(env) {   // every 10 minutes
+  let n = 0; for (const x of (await listOrders(env)).filter(o => o.status === 'review' && !o.btnAt && Date.now() - waitSince(o) > 60000)) { if (++n > 4) break; const o = await getJ(env, 'order:' + x.id); if (o && o.status === 'review' && !o.btnAt) await reviewBtns(env, o, await dest(env, o), true); }
+}
 async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
   await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.lvFree ? ', 🎮 free (level ' + o.lv + ')' : ''}${o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
-  o.reviewIdx = idx; await saveOrder(env, o);
+  o.reviewIdx = idx; delete o.btnAt; await saveOrder(env, o);
   if (isDuo(o)) await TG(env, 'sendMessage', Object.assign({ text: `👩 Babe: ${o.clips.map((c, i) => c.grp !== 'side' ? i + 1 : 0).filter(Boolean).join(', ')}\n🍆 Cock: ${o.clips.map((c, i) => c.grp === 'side' ? i + 1 : 0).filter(Boolean).join(', ')}\n\n⚠️ Approve only if everyone is clearly an adult performer or agreed to this. Social media photos of other people or celebrities: decline.` }, D));
   // the buttons come first, so you can always decide (and set a price) even if the photos/videos are slow to arrive
-  await TG(env, 'sendMessage', Object.assign({ text: `#${o.id}: ${idx.length} item${idx.length === 1 ? '' : 's'}${idx.length > 10 ? ' (shown 10 at a time below)' : ''}. Tap a number to decline that item (❌), then:`, reply_markup: reviewKb(o) }, D));
+  await reviewBtns(env, o, D);
   return reviewPage(env, o, 0, D);
 }
 // 10 photos/videos per message; a "show more" button posts the next 10 (Telegram limits how many messages a bot can post in a group per minute)
@@ -1924,7 +1937,7 @@ async function showcasePost(env, q, where, id) {   // your choice: public, 18+ o
   const by = !o ? '' : o.share === 'name' ? (o.user && o.user.username ? '@' + o.user.username : esc((o.user && o.user.first_name) || 'a fan')) : 'an anonymous fan';
   const caption = `🎬 ${pc && pc.caption ? esc(pc.caption) : by ? 'Edit by ' + by : 'New edit'}${o && o.preset ? ' · ' + esc(o.preset) : ''}\n\nMake yours with @${bn}`;
   const styled = o && o.preset && !o.custom ? styleLink(o.preset) : 'sc';
-  const mk = { inline_keyboard: [[{ text: styled === 'sc' ? '🎬 Make yours' : '🎬 Make one like this', url: `https://t.me/${bn}?start=${styled}` }]] }, cc = await channelCopy(env, q.message);   // no watermark on it? the channel gets the watermarked copy
+  const mk = { inline_keyboard: [[{ text: styled === 'sc' ? '🎬 Make yours' : '🎬 Make one like this', url: `https://t.me/${bn}?start=${styled}` }]] }, cc = o && withMark(env, o).watermark === 'full' ? null : await channelCopy(env, q.message);   // a clean one: the channel gets the copy with the small tag. A free one goes up exactly as its customer got it, big watermark included, so nobody can save a cleaner one from the channel
   const r = cc ? await TG(env, cc.kind === 'document' ? 'sendDocument' : 'sendVideo', { chat_id: target, [cc.kind === 'document' ? 'document' : 'video']: cc.file_id, caption, parse_mode: 'HTML', supports_streaming: true, reply_markup: mk })
     : await TG(env, 'copyMessage', { chat_id: target, from_chat_id: chat, message_id: mid, caption, parse_mode: 'HTML', reply_markup: mk });
   if (!r.ok) return TG(env, 'sendMessage', { chat_id: chat, message_thread_id: q.message.message_thread_id, text: 'Could not post it: ' + (r.description || '') + ' (is the bot an admin of that channel, allowed to post?)' });
@@ -3118,6 +3131,7 @@ export default {
     const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
+    try { await lostBtns(ev2); } catch (e) { console.log('buttons', e && e.message); }
     try { await sweepGone(ev2); } catch (e) { console.log('sweep', e && e.message); }
     try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
     try { await remindYou(ev2); } catch (e) { console.log('remind', e && e.message); }
@@ -3429,6 +3443,7 @@ async function handle(req, env) {
       }
       if (path === '/api/brandcopy' && req.method === 'POST') {
         const id = url.searchParams.get('order') || '', u = await env.ORDERS.get('bc:last:' + id); if (!u) return text(req, 'Nothing to match it to.', 404);
+        const bo = id && id !== 'mine' ? await getJ(env, 'order:' + id) : null; if (bo && withMark(env, bo).watermark === 'full') { await env.ORDERS.delete('bc:last:' + id); return json(req, { ok: true }); }   // free videos have no cleaner copy (a Station not reloaded yet still sends one)
         const blob = await req.blob(); if (blob.size > 50 * 1024 * 1024) return text(req, 'Too big.', 413);
         const r = await sendFile(env, env.OWNER_ID, blob, 'edit.mp4', '', undefined, undefined, Object.assign(vmeta(url) || {}, { silent: true }));
         if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
