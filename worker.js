@@ -709,7 +709,7 @@ const trialSecs = env => Math.max(5, Math.min(maxSecs(env), Number(env.TRIAL_SEC
 const trialClips = env => Math.max(1, Math.min(100, Number(env.TRIAL_CLIPS) || 10));
 // how many files a video of that length can really show (about one per second, fewer on long ones because clips come back)
 const CLIPS_FOR = [[10, 10], [15, 15], [20, 18], [25, 20], [30, 25], [45, 35], [60, 40], [Infinity, 50]];
-const clipsFor = (env, sec, d) => Math.min(maxClips(env), CLIPS_FOR.find(x => sec <= x[0])[1] + (isDuo(d) ? 6 : 0));   // Babecock: a few more, it has two groups to fill
+const clipsFor = (env, sec, d) => d && d.own ? 100 : Math.min(maxClips(env), CLIPS_FOR.find(x => sec <= x[0])[1] + (isDuo(d) ? 6 : 0));   // Babecock: a few more, it has two groups to fill
 const freeSecs = (env, u, trial, hh, lf) => trial ? trialFor(env, u) : hh ? HAPPY_SECS : lf && lf.ok ? lf.s : 0;   // the free video they are about to make (0 = a paid one)
 const trialMax = (env, sec, d) => Math.min(trialClips(env) + (isDuo(d) ? 6 : 0), clipsFor(env, sec, d));
 const songMax = (env, d) => Math.min(maxSecs(env), Math.floor((d.song && d.song.dur) || 0) || Infinity);
@@ -1166,7 +1166,7 @@ const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o
 // 🎶 Your song list: sections set once in the Station are used by every edit with that song. Sections set on the order itself win; [] there = automatic on purpose.
 async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if (x.sections && x.sections.length) m.set(x.file_id, x.sections); return m; }
 const withSecs = (m, o) => o && o.song && o.sections === undefined && m.has(o.song.file_id) ? Object.assign({}, o, { sections: m.get(o.song.file_id), listSecs: true }) : o;
-const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
+const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift || o.own) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
 const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
@@ -1204,6 +1204,7 @@ function whoTxt(o) { return o.user ? `${o.user.first_name || 'Customer'}${o.user
 function topicName(o) { return `${STAGE[o.status] || '•'} ${o.priority ? '⚡' : ''}${o.custom ? '✨' : ''}${whoTxt(o)} · #${o.id}${o.seconds ? ' · ' + o.seconds + 's' : ''}`.slice(0, 128); }
 // where messages about this order go: its topic in the group, or your private chat when there is no group
 async function dest(env, o) {
+  if (o && o.own) return Object.assign({}, o.ownWhere || { chat_id: env.OWNER_ID });   // your own edit: where you started it
   if (!env._hub || !o) return { chat_id: env.OWNER_ID };
   if (!o.topic || o.topicHub !== env._hub) {
     const r = await TG(env, 'createForumTopic', { chat_id: env._hub, name: topicName(o) });
@@ -1347,6 +1348,7 @@ async function placeOrder(env, o) {
   await fnStep(env, o.user && o.user.id, 'placed');
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
+  if (o.own) { const b = await getJ(env, 'mine'); if (b && b.created === o.mineAt) await env.ORDERS.delete('mine'); return queueOrder(env, o); }
   const np = reviewMedia(env) && await nightOn(env) ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
   if (reviewMedia(env) || isDuo(o)) {   // Babecock is always checked by you first
     o.status = 'review'; await saveOrder(env, o);
@@ -1422,6 +1424,7 @@ async function queueOrder(env, o) {
   const L = (await listOrders(env)).filter(x => x.status === 'queued' || x.status === 'rendering'), q = L.filter(x => x.status === 'rendering').length + L.filter(x => x.status === 'queued').sort(queueSort).findIndex(x => x.id === o.id) + 1;
   const aw = await awayNote(env); if (aw) { o.awayAt = Date.now(); await saveOrder(env, o); }
   const told = await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.${o.night && !aw ? '\n\n🌙 Every finished video is checked by hand before it is sent. It is night here, so yours may arrive in the morning.' : ''}${aw}`);
+  if (o.own) return;
   if (isGone(told)) return parkGone(env, o);   // they blocked the bot while they waited for your review
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.${o.night ? ' 🌙 Night mode: you check the finished video.' : ''}`, o.night ? { disable_notification: true } : undefined);
@@ -1763,7 +1766,7 @@ async function fixVideoCounts(env) {
   await env.ORDERS.put('meta:vidfix', '1');
 }
 // what a helper gets of an order: what the render needs, nothing about who it is for
-const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'by', 'charge', 'note', 'result', 'quote', 'paid', 'contact']) delete x[k]; return x; };
+const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'by', 'own', 'ownWhere', 'mineAt', 'charge', 'note', 'result', 'quote', 'paid', 'contact']) delete x[k]; return x; };
 // ---- /money: what the bot earned, by kind, straight from Telegram's own list of payments (so it also covers the time before this command)
 const MONEY = { auto: '🎬 Automatic edits (longer, skip the line)', unlock: '💎 No watermark', custom: '✨ Custom edits', image: '🎨 Custom images', xp: '🎮 XP packs', other: '❔ Other' };
 const kindOf = p => /^c:/.test(p) ? 'custom' : /^u:/.test(p) ? 'unlock' : /^x:/.test(p) ? 'xp' : /^i:/.test(p) ? 'image' : p ? 'auto' : 'other';
@@ -2068,7 +2071,15 @@ async function mineDone(env, where) {   // /done: check it's complete and say wh
   if (!b.song) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎵 Almost: you sent ${b.clips.length} file${b.clips.length === 1 ? '' : 's'}, but no song yet. Send the song, then /done again.` }, where));
   if (!b.clips.length) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '📸 Got the song, now send your photos/videos, then /done again.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length;
-  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}${b.dupes ? `\n(${b.dupes} file${b.dupes === 1 ? ' was' : 's were'} sent twice and kept once)` : ''}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}${b.dupes ? `\n(${b.dupes} file${b.dupes === 1 ? ' was' : 's were'} sent twice and kept once)` : ''}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.\n\n<b>PC off?</b> 🤝 lets a helper's PC make it (your files download to that PC).`, reply_markup: mineKb(b) }, where));
+}
+// 🤝 one of your own edits through the order queue, for when your PC is off: any running Station (a helper's too) makes it. Free, no watermark, no review
+const mineKb = b => ({ inline_keyboard: (b && b.song && (b.clips || []).length ? [[{ text: '🤝 Send to a helper PC', callback_data: 'mine:help' }]] : []).concat([[{ text: '🗑 Start over', callback_data: 'mine:clear' }]]) });
+async function mineHelp(env, q) {
+  const b = await getJ(env, 'mine'), me = Number(env.OWNER_ID), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}); if (!b || !b.song || !(b.clips || []).length) return TG(env, 'sendMessage', Object.assign({ text: '🎬 That edit is gone or not complete. Send the song and the clips, then /done.' }, wh));
+  const d = { id: newId(), chat: me, user: { id: me, first_name: q.from.first_name || 'You' }, song: b.song, clips: b.clips.slice(), created: Date.now(), at: Date.now(), custom: false, trial: false, tester: true, own: true, ownWhere: b.where || wh, mineAt: b.created }; for (const k of ['cuts', 'sections', 'from']) if (b[k] !== undefined) d[k] = b[k];
+  if (String(wh.chat_id) !== String(me)) await TG(env, 'sendMessage', Object.assign({ text: '🤝 Pick the style in your private chat with me. The finished edit comes back here.' }, wh));
+  return askPreset(env, d);
 }
 async function mineDuo(env, where) {   // sort your own clips into the two groups
   const b = await getJ(env, 'mine'); if (!b || (b.clips || []).length < 2) return TG(env, 'sendMessage', Object.assign({ text: '👩🍆 Send the song and at least 2 clips first, then /babecock.' }, where));
@@ -2078,7 +2089,7 @@ async function mineStatus(env, where) {
   const b = await getJ(env, 'mine');
   if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Step 1: send the song 🎵 here to start one.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length, vd = b.clips.length - ph;
-  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎬 <b>My edit</b>\n🎵 ${b.song ? esc(b.song.name) : '<i>no song yet</i>'}\n🖼 ${ph} photo${ph === 1 ? '' : 's'} · 🎞 ${vd} video${vd === 1 ? '' : 's'}\n\nOpen RhythmForge → ✈ Orders → 🎬 My edit.`, reply_markup: { inline_keyboard: [[{ text: '🗑 Start over', callback_data: 'mine:clear' }]] } }, where));
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎬 <b>My edit</b>\n🎵 ${b.song ? esc(b.song.name) : '<i>no song yet</i>'}\n🖼 ${ph} photo${ph === 1 ? '' : 's'} · 🎞 ${vd} video${vd === 1 ? '' : 's'}\n\nOpen RhythmForge → ✈ Orders → 🎬 My edit.`, reply_markup: mineKb(b) }, where));
 }
 // ---- Showcase channels: customers can offer their edit (with their @name or anonymously); you post it to the public or 18+ channel
 // invite reward: by default as soon as the friend gets their first video (any kind); INVITE_PAID = 1 waits for their first video paid with Stars
@@ -2574,6 +2585,7 @@ async function onUpdate(env, u) {
       const c = b.clips.splice(ix, 1)[0]; b.song = { file_id: c.file_id, name: c.name || 'song.mp4', video: true, dur: 0 }; await putJ(env, 'mine', b, 7 * 86400);
       return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, parse_mode: 'HTML', text: `🎵 Song set: that video's sound.${b.clips.length ? ` ${b.clips.length} clip${b.clips.length === 1 ? '' : 's'} so far.` : ''}\n\nNow send your photos and videos; when all have a 👍, send /done.` });
     }
+    if (q.data === 'mine:help' && isOwner(env, q.from.id)) return mineHelp(env, q);
     if (q.data === 'mine:clear' && isOwner(env, q.from.id)) { await env.ORDERS.delete('mine'); return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: '🗑 Cleared. Step 1: send the song 🎵 to start another edit.' }); }
     if (await env.ORDERS.get('block:' + q.from.id)) return;
     if (q.data === 'custom') return startOrder(env, q.message.chat.id, q.from, true);
@@ -3157,7 +3169,7 @@ async function askLength(env, d) {
     const nx = freeLens(env).find(x => x > c);
     note += fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
-  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${d.tester ? '\n🧪 Tester: free' : per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
+  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${d.own ? '\n🎬 Your own edit: free, no watermark' : d.tester ? '\n🧪 Tester: free' : per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
 }
 
 async function askSpeed(env, d) {
@@ -3731,6 +3743,12 @@ async function handle(req, env) {
         if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, '', undefined, undefined, vmeta(url)); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
         if (helper) { if (!o.result || o.by !== helperId) o.by = helperId; } else delete o.by;   // whose computer made it (for /helpers)
+        if (o.own) {   // your own edit made through the queue: it's yours, nothing to approve
+          const D = await dest(env, o), kb = scOn(env) ? postKb(env, o.id) : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }, { text: '🎞 Before/After', callback_data: `ba:${o.id}` }]);
+          const r1 = await sendFile(env, D.chat_id, blob, name, `🎬 Your edit is ready (#${o.id}, ${o.preset}).`, kb, D.message_thread_id, vmeta(url)); if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
+          await noteSent(env, o.id, r1); const x = r1.result || {}, v = x.video || x.document || {}; o.result = { file_id: v.file_id, kind: x.video ? 'video' : 'document' }; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
+          return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
+        }
         const quiet = o.night && await nightOn(env) ? { silent: true } : null;
         if ((reviewResult(env) && !o.custom) || helper || o.night) { // you see it first (always, when a helper made it)
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, checkCap(o), checkKb(o), D.message_thread_id, quiet ? Object.assign(vmeta(url) || {}, quiet) : vmeta(url));
