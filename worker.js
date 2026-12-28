@@ -1215,6 +1215,7 @@ async function dest(env, o) {
 }
 async function saveOrder(env, o) {   // one write per change; the topic title follows the status
   const isNew = !o.inIdx; o.inIdx = true;
+  if (!isOver(o) && !isNew && (!o.stAt || isOver({ status: o.stAt[0] }))) { const D = (await getJ(env, 'idxd')) || []; if (D.includes(o.id)) await putJ(env, 'idxd', D.filter(x => x !== o.id)); }   // a finished order made again
   if (!o.stAt || o.stAt[0] !== o.status) o.stAt = [o.status, Date.now()];   // since when it has been in this state (for your reminders)
   const retitle = !!(env._hub && o.topic && o.topicHub === env._hub && o.topicTitle !== topicName(o));
   if (retitle) o.topicTitle = topicName(o);
@@ -1262,6 +1263,16 @@ async function checkInit(env, initData) {
 
 // Orders are found through one index key ('idx': the list of order ids), so checking the queue costs a single
 // read instead of a KV "list" (the free plan allows only 1,000 lists a day). Finished orders drop out after 7 days.
+// The Stations ask for orders all day, and finished ones never change: their ids are kept in 'idxd' so those checks don't read them again
+// (D1's free plan counts every row read). The 10-minute job builds the list again from scratch, so a mistake in it can't last.
+const isOver = o => o.status === 'done' || o.status === 'cancelled';
+async function listOpen(env, recent) {   // orders that aren't finished; recent = also the newest N, finished or not
+  const ids = await getJ(env, 'idx'); if (!Array.isArray(ids)) { const L = await listOrders(env); return recent ? L : L.filter(o => !isOver(o)); }
+  const over = new Set((await getJ(env, 'idxd')) || []), last = new Set(recent ? ids.slice(-recent) : []), ask = ids.filter(id => !over.has(id) || last.has(id)), got = await env.ORDERS.getMany(ask.map(id => 'order:' + id)), out = []; let add = false;
+  for (const id of ask) { const raw = got.get('order:' + id), o = raw ? JSON.parse(raw) : null; if (!o) continue; if (isOver(o)) { if (!over.has(id)) { over.add(id); add = true; } if (!last.has(id)) continue; } out.push(o); }
+  if (add) await putJ(env, 'idxd', ids.filter(id => over.has(id))); return out.sort((a, b) => b.created - a.created);
+}
+async function idxdFix(env) { const ids = (await listOrders(env)).filter(isOver).map(o => o.id).sort(), was = (await getJ(env, 'idxd')) || []; if (ids.join() !== was.slice().sort().join()) await putJ(env, 'idxd', ids); }
 async function listOrders(env) {
   let ids = await getJ(env, 'idx');
   if (!Array.isArray(ids)) {   // first run after the update: build the index once from the old way
@@ -1350,7 +1361,7 @@ async function placeOrder(env, o) {
 // it is making (beat:<id>); after 6 silent minutes the order is free again. A page from before this update sends no beats: 90 minutes then.
 const STALL_MS = 6 * 60000, STALL_OLD = 90 * 60000, STALL_MAX = 3;
 async function freeStalled(env) {
-  for (const x of (await listOrders(env)).filter(o => o.status === 'rendering')) {
+  for (const x of (await listOpen(env)).filter(o => o.status === 'rendering')) {
     const b = env.ORDERS.fresh ? JSON.parse(await env.ORDERS.fresh('beat:' + x.id) || 'null') : await getJ(env, 'beat:' + x.id), mine = b && b.by === x.claim, at = Math.max(mine ? b.at : 0, x.renderStart || x.created || 0);
     if (Date.now() - at < (mine ? STALL_MS : STALL_OLD)) continue;
     const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'rendering') continue;
@@ -1785,13 +1796,13 @@ async function helperEarn(env, o) {   // called once per delivered order
 }
 // what each helper's page last did: at = its minute signal (Auto-render on), q = last time it asked for orders, cur = the order it is making
 async function helperSeen(env, id, queue, p) {
-  const k = 'hseen:' + id, w = (await getJ(env, k)) || {}, now = Date.now(); if (queue) { if (now - (w.q || 0) < 50000) return; w.q = now; if (!w.off) w.at = now; } else { w.off = p.get('on') === '0'; w.at = now; w.cur = p.get('cur') || ''; } await putJ(env, k, w);
+  const k = 'hseen:' + id, w = (await getJ(env, k)) || {}, now = Date.now(); if (queue) { if (now - (w.q || 0) < 50000) return; w.q = now; if (!w.off) w.at = now; } else { const off = p.get('on') === '0', cur = p.get('cur') || ''; if (now - (w.at || 0) < 90000 && !!w.off === off && (w.cur || '') === cur) return; w.off = off; w.at = now; w.cur = cur; } await putJ(env, k, w);
 }
 async function helperNow(env, h, w, os) {   // one line: working, waiting or stuck, and why
   const now = Date.now(), at = Math.max(w.at || 0, h.seen || 0), up = !!h.sha && at && !w.off && now - at < 4 * 60000; if (!h.sha) return '🔴 link off'; if (!at) return '⚪ never connected';
   const cur = w.cur && os.find(o => o.id === w.cur && o.status === 'rendering'); if (cur && now - at < 4 * 60000) return `🎬 making #${cur.id} now (${agoTxt(now - (cur.renderStart || now))})`;
-  if (!up) return `⚪ ${w.off ? 'Auto-render is off' : 'not connected'}, last signal ${agoTxt(now - at)} ago`;
-  if (now - (w.q || 0) > 3 * 60000) return '⚠️ connected, but not asking for orders. Ask them to press Ctrl+Shift+R, switch Auto-render on again and keep that tab in front';
+  if (!up) return `⚪ ${w.off ? 'stopped (they need to tap ▶ Start)' : 'not connected (PC asleep, offline or page closed)'}, last signal ${agoTxt(now - at)} ago`;
+  if (now - (w.q || 0) > 3 * 60000) return '⚠️ connected, but not asking for orders. Ask them to press Ctrl+Shift+R, tap ▶ Start and keep that window open in front';
   return os.some(o => o.status === 'queued' && !o.unseen && !(o.notBefore > now)) ? '🟢 connected, about to take an order' : '🟢 connected, waiting: nothing in the queue for them';
 }
 async function helpersCmd(env, chat, t, wh) {
@@ -3331,6 +3342,7 @@ export default {
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
     try { await lostBtns(ev2); } catch (e) { console.log('buttons', e && e.message); }
+    try { await idxdFix(ev2); } catch (e) { console.log('idxd', e && e.message); }
     try { await nightRun(ev2); } catch (e) { console.log('night', e && e.message); }
     try { await sweepGone(ev2); } catch (e) { console.log('sweep', e && e.message); }
     try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
@@ -3461,14 +3473,14 @@ async function handle(req, env) {
         const live = o => o && ['queued', 'rendering'].includes(o.status) && !o.unseen;   // files you haven't seen from someone new stay on your own computer
         if (path === '/api/mode') return json(req, { ok: true, pc: (await env.ORDERS.get('mode')) === 'pc', maxClips: maxClips(env) });   // how many files customers can send stays your choice
         if (path === '/api/mark' || path === '/api/send') { if (!live(await getJ(env, 'order:' + id))) return no(); }
-        if (path === '/api/file' && !(await listOrders(env)).some(o => live(o) && ((o.song && o.song.file_id === id) || (o.clips || []).some(c => c.file_id === id && !c.declined)))) return no();
+        if (path === '/api/file' && !(await listOpen(env)).some(o => live(o) && ((o.song && o.song.file_id === id) || (o.clips || []).some(c => c.file_id === id && !c.declined)))) return no();
       }
       if (!user) return text(req, 'Open RhythmForge from the bot again (sign-in expired).', 401);
       const owner = isOwner(env, user.id);
       if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
+      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOpen(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOpen(env, 20)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
         if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
@@ -3516,7 +3528,10 @@ async function handle(req, env) {
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       const SM = path === '/api/queue' ? await songSecs(env) : null;
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, withMark(env, o)), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
+      if (path === '/api/queue') { const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, withMark(env, o)), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
+        // pages loaded before the background fix wait up to 45 minutes after an empty answer when their window is hidden, but only a minute after an error: so an empty queue is an error for them
+        if (!url.searchParams.has('bg') && !Q.orders.length && !Q.hdq.length && !Q.hdno.length && !Q.promo) return text(req, 'no orders yet, looking again soon. Reload this page (Ctrl+Shift+R) when you can', 503);
+        return json(req, Q); }
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');

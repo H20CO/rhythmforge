@@ -11168,7 +11168,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     (async function () { for (var j = 0; j < todo.length; j++) { var t = todo[j], k = t[0] + '|' + t[1] + '|' + t[2]; if (dlCache[k]) continue; var p = fetchFile0(t[0], t[1], t[2]); p.catch(function () {}); dlCache[k] = { p: p, at: at }; try { await p; } catch (e) { delete dlCache[k]; } } })();
   }
   async function prefetchNext(curId) {
-    try { var q = await (await api('/api/queue')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
+    try { var q = await (await api('/api/queue?bg=1')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
   }
   async function fetchFile0(id, kind, i, onMb) {
     var r = await api('/api/file?id=' + encodeURIComponent(id), { cache: 'no-store' }), b;
@@ -11915,7 +11915,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       try {
         while (auto.paused && auto.on) await sleep(1000);
         if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
-        var q = await (await api('/api/queue')).json(), L = q.orders || [];
+        var q = await (await api('/api/queue?bg=1')).json(), L = q.orders || [];
         state.hdOn = !!q.hd;
         for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
         while (auto.promoBusy && auto.on) await sleep(500);
