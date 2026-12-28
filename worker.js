@@ -346,6 +346,10 @@ const I18N = [
   ["🎁 That gift code does not exist or has expired.", "🎁 Ese código no existe o ya venció.", "🎁 Такого кода нет или он истёк.", "🎁 Esse código não existe ou expirou."],
   ["🎁 You already have a gift. Use that one first, then this code.", "🎁 Ya tienes un regalo. Usa ese primero y luego este código.", "🎁 У вас уже есть подарок. Сначала используйте его, потом этот код.", "🎁 Você já tem um presente. Use esse primeiro e depois este código."],
   ["🎁 Your gift is not lost: you can use it for another video.", "🎁 Tu regalo no se perdió: puedes usarlo para otro video.", "🎁 Подарок не пропал: его можно использовать для другого видео.", "🎁 Seu presente não se perdeu: você pode usá-lo em outro vídeo."],
+  ["🏆 <b>You earned a no-watermark video!</b>", "🏆 <b>¡Ganaste un video sin marca de agua!</b>", "🏆 <b>Вы получили видео без водяного знака!</b>", "🏆 <b>Você ganhou um vídeo sem marca d'água!</b>"],
+  ["Every {1} XP brings another one.", "Cada {1} XP te dan otro.", "Каждые {1} XP — ещё одно.", "Cada {1} XP dão mais um."],
+  ["🏆 After that, every {1} XP · {2} s without a watermark", "🏆 Después, cada {1} XP · {2} s sin marca de agua", "🏆 Дальше каждые {1} XP · {2} с без водяного знака", "🏆 Depois, a cada {1} XP · {2} s sem marca d'água"],
+  [" XP to your next no-watermark video", " XP para tu próximo video sin marca de agua", " XP до следующего видео без водяного знака", " XP para o próximo vídeo sem marca d'água"],
   ['🔎 RhythmGen is reviewing your media', '🔎 RhythmGen está revisando tus archivos', '🔎 RhythmGen проверяет ваши материалы', '🔎 O RhythmGen está revisando suas mídias'],
   ['🔁 waiting for {1} replacement{s} from you', '🔁 esperando {1} reemplazo(s) de tu parte', '🔁 ждём от вас замену: {1}', '🔁 aguardando {1} substituição(ões) sua(s)'],
   ['🎬 finished, final check', '🎬 terminado, revisión final', '🎬 готово, финальная проверка', '🎬 pronto, revisão final'],
@@ -1072,16 +1076,25 @@ function lvInit(u) {   // the first time: what they already did counts, and cred
   return u;
 }
 const lvOf = xp => { let n = 1; LV.forEach((l, i) => { if ((xp || 0) >= l.xp) n = i + 1; }); return n; };
-function addXp(u, n) {   // returns the level they just reached, or 0
+function addXp0(u, n) {   // returns the level they just reached, or 0
   lvInit(u); const a = lvOf(u.xp); u.xp = Math.max(0, (u.xp || 0) + Math.round(n)); const b = lvOf(u.xp); return b > a ? b : 0;
 }
+// after the top level: every LEG_XP more XP = a free LEG_S s video without a watermark (a gift, like /gift). u.lg = how many they've earned
+const LEG_XP = 500, LEG_S = 30, legN = u => Math.max(0, Math.floor(((u.xp || 0) - LV[LV.length - 1].xp) / LEG_XP));
+function addXp(u, n) {   // returns the level they just reached, 100 = a reward after the top level, or 0
+  const up = addXp0(u, n), k = legN(u); if (!(n > 0) || k <= (u.lg || 0)) return up;
+  const g = u.lg === undefined ? 1 : k - u.lg; u.lg = k; for (let i = 0; i < g; i++) giftAdd(u, { s: LEG_S, at: Date.now(), lg: true }); return 100;
+}
+function giftAdd(u, g) { if (!u.gift) u.gift = g; else (u.gifts = u.gifts || []).push(g); }   // one is used at a time, the others wait
+function giftTake(u) { const g = u.gift; delete u.gift; if (u.gifts && u.gifts.length) u.gift = u.gifts.shift(); if (u.gifts && !u.gifts.length) delete u.gifts; return g; }
 function lvBar(u) {
-  const n = lvOf(u.xp), nx = LV[n]; if (!nx) return `🎮 <b>Level ${n}</b> 🏆 ${u.xp} XP · top level`;
+  const n = lvOf(u.xp), nx = LV[n]; if (!nx) return `🎮 <b>Level ${n}</b> 🏆 ${u.xp} XP · top level\n${(k => '▰'.repeat(k) + '▱'.repeat(10 - k))(Math.floor((u.xp - LV[n - 1].xp) % LEG_XP * 10 / LEG_XP))} ${LEG_XP - (u.xp - LV[n - 1].xp) % LEG_XP} XP to your next no-watermark video`;
   const base = LV[n - 1].xp, k = Math.max(0, Math.min(10, Math.floor((u.xp - base) * 10 / (nx.xp - base))));
   return `🎮 <b>Level ${n}</b> · ${u.xp} XP\n${'▰'.repeat(k)}${'▱'.repeat(10 - k)} ${nx.xp - u.xp} XP to level ${n + 1}`;
 }
 const lvKb = () => [[{ text: '🎬 Make my video', callback_data: 'order' }, { text: '🛒 Shop', callback_data: 'shop' }], [{ text: '📅 Daily check-in', callback_data: 'daily' }, { text: '🎁 Invite a friend', callback_data: 'invite' }]];
 async function sayUp(env, id, n) {   // ⬆️ level up
+  if (n === 100) return say(env, id, `🏆 <b>You earned a no-watermark video!</b>\n${giftTxt(LEG_S)}\nEvery ${LEG_XP} XP brings another one.`, GIFT_KB);
   if (!n) return; const l = LV[n - 1];
   return say(env, id, `⬆️ <b>LEVEL ${n}!</b>\nYour free videos can now be <b>${l.s} s</b> long.\nUnlocked: ${l.p}`, { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }], [{ text: '🎮 My level', callback_data: 'level' }]] } });
 }
@@ -1104,7 +1117,7 @@ const lvImg = env => String(env.APP_URL || '').split(/[?#]/)[0].replace(/[^/]*$/
 async function showLevel(env, chat, from) {
   const u = await userRec(env, from); lvInit(u); await saveUser(env, u);
   const f = await lvFree(env, u), n = f.n;
-  const txt = `${lvBar(u)}\n\n${f.ok ? `🎬 Free videos: up to <b>${f.s} s</b> · ${f.left} left today` : lvWhy(f)}\n\n${LV.map((l, i) => `${i < n ? '✅' : '🔒'} Level ${i + 1} · ${l.s} s · ${l.p}`).join('\n')}\n\n<b>Earn XP</b>\n🎬 Make a video: +${XP.video}\n📅 Daily check-in: +${XP.daily}\n👥 A friend's first video: +${XP.friend}\n🌟 Your edit in our showcase: +${XP.feat}\n⭐ Paying: +1 for every 2⭐`;
+  const txt = `${lvBar(u)}\n\n${f.ok ? `🎬 Free videos: up to <b>${f.s} s</b> · ${f.left} left today` : lvWhy(f)}\n\n${LV.map((l, i) => `${i < n ? '✅' : '🔒'} Level ${i + 1} · ${l.s} s · ${l.p}`).join('\n')}\n🏆 After that, every ${LEG_XP} XP · ${LEG_S} s without a watermark\n\n<b>Earn XP</b>\n🎬 Make a video: +${XP.video}\n📅 Daily check-in: +${XP.daily}\n👥 A friend's first video: +${XP.friend}\n🌟 Your edit in our showcase: +${XP.feat}\n⭐ Paying: +1 for every 2⭐`;
   const kb = { reply_markup: { inline_keyboard: lvKb() } };
   const r = await TG(env, 'sendPhoto', Object.assign({ chat_id: chat, photo: lvImg(env), caption: txt, parse_mode: 'HTML' }, kb));
   if (!r || !r.ok) return say(env, chat, txt, kb);
@@ -1190,7 +1203,7 @@ async function cancelOrder(env, o, notify, quiet) {
   if (o.trialUse && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { delete u.trialUsed; await putJ(env, 'user:' + u.id, u); } o.trialUse = false; }
   if (o.fdAt && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.fd = (u.fd || []).filter(t => t !== o.fdAt); await putJ(env, 'user:' + u.id, u); } delete o.fdAt; }   // a cancelled free video doesn't count
   if (o.creditsUsed && o.user) { const u = await getJ(env, 'user:' + o.user.id); if (u) { u.credits = (u.credits || 0) + o.creditsUsed; bump(u, 'spent', -o.creditsUsed); await putJ(env, 'user:' + u.id, u); } o.creditsUsed = 0; }
-  if (o.gift && o.gift.s && o.user && o.status !== 'done') { const u = await getJ(env, 'user:' + o.user.id); if (u && !u.gift) { u.gift = o.gift; await putJ(env, 'user:' + u.id, u); await say(env, o.chat, '🎁 Your gift is not lost: you can use it for another video.', GIFT_KB); } delete o.gift; }
+  if (o.gift && o.gift.s && o.user && o.status !== 'done') { const u = await getJ(env, 'user:' + o.user.id); if (u) { giftAdd(u, o.gift); await putJ(env, 'user:' + u.id, u); await say(env, o.chat, '🎁 Your gift is not lost: you can use it for another video.', GIFT_KB); } delete o.gift; }
   if (o.paid && o.charge && o.user && o.user.id) { const r = await TG(env, 'refundStarPayment', { user_id: o.user.id, telegram_payment_charge_id: o.charge }); refunded = !!r.ok; }
   if (quiet) {} else if (refunded) await say(env, o.chat, `Your order #${o.id} was cancelled and your ${o.paid}⭐ were refunded.`);
   else if (notify) await say(env, o.chat, `Your order #${o.id} was cancelled.`);
@@ -1332,7 +1345,7 @@ const checkCap = o => `#${o.id} finished (${o.preset || 'custom'}). Send it?${o.
 async function placeOrder(env, o) {
   if (o.gift) {   // take the gift (checked again here: two taps can't make two)
     const u = await getJ(env, 'user:' + o.user.id); if (!u || !u.gift) { delete o.gift; delete o.free; await say(env, o.chat, '🎁 That gift was already used.'); return askLength(env, o); }
-    o.gift = u.gift; delete u.gift; await putJ(env, 'user:' + u.id, u);
+    o.gift = giftTake(u); await putJ(env, 'user:' + u.id, u);
   }
   o.created = Date.now(); delete o.step; delete o.at; if (!o.seed) o.seed = 1 + Math.floor(Math.random() * 999983);   // kept, so a copy without the watermark comes out the same
   if (o.happyUse) {   // take a happy-hour spot
@@ -1739,7 +1752,7 @@ async function showUser(env, chat, extra, uid) {
     levelsOn(env) ? `🎮 Level <b>${lvOf(lvInit(u).xp)}</b> · ${u.xp} XP · free videos in the last 24 h: ${(u.fd || []).filter(t => t > Date.now() - DAY).length}${u.wasCredits ? ` · had ${u.wasCredits} credits (converted)` : ''}` : `🎁 Credits now: <b>${u.credits || 0}</b>`,
     levelsOn(env) ? xpFrom(u, st) : `Earned: daily ${st.daily || 0} · invites ${st.invite || 0} · showcase ${st.feat || 0} · from you ${st.gift || 0} · spent ${st.spent || 0}${st.since ? ` <i>(counted since ${fmtD(st.since)})</i>` : ' <i>(nothing counted yet)</i>'}`,
     `⭐ Stars paid: <b>${Math.max(st.stars || 0, os.stars)}</b> · videos: ${Math.max(st.vids || 0, os.n)} (${Math.max(st.paidVids || 0, os.paid)} paid, ${Math.max(st.trialVids || 0, os.trial)} free trial, ${Math.max(st.creditVids || 0, os.credits)} with credits)`,
-    `${u.gift ? `🎁 <b>Gift waiting: ${u.gift.s} s without a watermark</b>\n` : ''}🎁 Free trial: ${u.trialUsed ? 'used ' + fmtD(u.trialUsed) : 'not used'}${u.tester ? ' · 🧪 tester since ' + fmtD(u.tester) : ''}`,
+    `${u.gift ? `🎁 <b>Gift waiting: ${u.gift.s} s without a watermark${u.gifts ? ` (+${u.gifts.length} more)` : ''}</b>\n` : ''}🎁 Free trial: ${u.trialUsed ? 'used ' + fmtD(u.trialUsed) : 'not used'}${u.tester ? ' · 🧪 tester since ' + fmtD(u.tester) : ''}`,
     `↪️ Invited by: ${u.invitedBy ? (inv ? uName(inv) : '') + ' <code>' + u.invitedBy + '</code>' + (u.refPending ? ' (their reward is still waiting)' : ' (paid out)') : 'nobody'}`,
     `👥 Invited ${iv.n}: ${iv.paidOut} paid out, ${iv.waiting} waiting · ${iv.stars} bought with Stars, ${iv.trialOnly} only free trial, ${iv.nothing} no video yet`
   ];
