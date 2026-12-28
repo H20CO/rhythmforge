@@ -13,6 +13,7 @@
 //   MIN_PAID_SECONDS      shortest paid video (default 15 s, priced per second like the rest; 0 = 30 s minimum like before)
 //   DEAL_PCT / DEAL_HOURS first-order deal offered right after someone's free video (default 40% off for 24 h; DEAL_PCT=0 = off)
 //   QUICK=0               asks every question for the free video too (default: song + files, then one tap)
+//   TIMEZONE              for the days and months in /money, e.g. America/New_York (default UTC)
 //   UNLOCK_STARS          price to get a free video again without the watermark, per 30 s (default 99; 0 = off)
 //   FOLLOWUP_REPORT=0     no note to you after each round of follow-ups
 //   FOLLOWUPS=0           turns off the follow-up messages (free-video reminder, deal reminder, the one-question survey)
@@ -333,6 +334,7 @@ const I18N = [
   ['✅ delivered', '✅ entregado', '✅ доставлен', '✅ entregue'],
   ['🎬 rendering now', '🎬 haciéndose ahora', '🎬 сейчас монтируется', '🎬 sendo feito agora'],
   ['⚠️ problem, it is being checked', '⚠️ hubo un problema, se está revisando', '⚠️ проблема, её проверяют', '⚠️ houve um problema, está sendo verificado'],
+  ["🌙 Every finished video is checked by hand before it is sent. It is night here, so yours may arrive in the morning.", "🌙 Cada video terminado se revisa a mano antes de enviarse. Aquí es de noche, así que el tuyo puede llegar por la mañana.", "🌙 Каждое готовое видео проверяется вручную перед отправкой. Здесь ночь, поэтому ваше может прийти утром.", "🌙 Cada vídeo pronto é conferido à mão antes do envio. Aqui é noite, então o seu pode chegar de manhã."],
   ['🔎 RhythmGen is reviewing your media', '🔎 RhythmGen está revisando tus archivos', '🔎 RhythmGen проверяет ваши материалы', '🔎 O RhythmGen está revisando suas mídias'],
   ['🔁 waiting for {1} replacement{s} from you', '🔁 esperando {1} reemplazo(s) de tu parte', '🔁 ждём от вас замену: {1}', '🔁 aguardando {1} substituição(ões) sua(s)'],
   ['🎬 finished, final check', '🎬 terminado, revisión final', '🎬 готово, финальная проверка', '🎬 pronto, revisão final'],
@@ -1219,6 +1221,45 @@ async function listOrders(env) {
 async function idxAdd(env, id) { const ids = (await getJ(env, 'idx')) || []; if (!ids.includes(id)) { ids.push(id); await putJ(env, 'idx', ids); } }
 async function idxDel(env, id) { const ids = (await getJ(env, 'idx')) || []; if (ids.includes(id)) await putJ(env, 'idx', ids.filter(x => x !== id)); }
 
+// ---- 🌙 night mode (/night): new orders render without waiting for your review; you still check every finished video before it goes out.
+// Not for: people whose files you declined before, Babecock, custom edits. Switches itself off after 12 h.
+const NIGHT_MS = 12 * 3600000;
+async function nightOn(env) { const n = await getJ(env, 'night'); return !!(n && Date.now() - n.at < NIGHT_MS); }
+async function flagMedia(env, o) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (u) { u.rep = (u.rep || 0) + 1; await putJ(env, 'user:' + u.id, u); } }   // you declined something of theirs
+async function nightPass(env, o) {   // 0 = needs your review, 1 = someone new, 2 = you've approved them before
+  if (o.custom || isDuo(o) || !o.user || (o.clips || []).some(c => c.declined || c.fresh)) return 0;
+  const u = await getJ(env, 'user:' + o.user.id); if (!u || u.rep) return 0; return u.okd || (u.st && u.st.vids > 0) ? 2 : 1;
+}
+async function nightFix(env) {   // once: who already had files declined, from the orders still kept
+  if (await env.ORDERS.get('meta:repfix')) return; const names = (await env.ORDERS.list({ prefix: 'order:' })).keys.map(k => k.name), ids = new Set();
+  if (env.ORDERS.getMany && names.length) { const g = await env.ORDERS.getMany(names); for (const k of names) { let o = null; try { o = JSON.parse(g.get(k) || 'null'); } catch (e) {} if (o && o.user && (o.need !== undefined || (o.clips || []).some(c => c.declined))) ids.add(o.user.id); } }
+  for (const id of ids) { const u = await getJ(env, 'user:' + id); if (u && !u.rep) { u.rep = 1; await putJ(env, 'user:' + id, u); } }
+  await env.ORDERS.put('meta:repfix', '1');
+}
+async function nightQueue(env, o, p) { o.night = Date.now(); if (p < 2) o.unseen = true; else delete o.unseen; return queueOrder(env, o); }
+async function nightSweep(env) {   // orders that were already waiting for your review, a few at a time; returns [queued now, still to do]
+  let n = 0, more = 0; for (const x of (await listOrders(env)).filter(o => o.status === 'review').sort((a, b) => a.created - b.created)) { const p = await nightPass(env, x); if (!p) continue; if (n >= 5) { more++; continue; } const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'review') continue; await nightQueue(env, o, p); n++; }
+  return [n, more];
+}
+async function nightCmd(env, chat, a, wh) {
+  const to = Object.assign({ chat_id: chat }, wh || {}), send = (text, k) => TG(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML' }, k ? { reply_markup: { inline_keyboard: k } } : {}, to));
+  if (/^off$/i.test(a)) { if (!await env.ORDERS.get('night')) return send('☀️ Night mode is already off.'); return nightEnd(env, to); }
+  await nightFix(env); const was = await nightOn(env); await putJ(env, 'night', { at: Date.now() }); const [n, more] = await nightSweep(env);
+  return send(`🌙 <b>Night mode is ${was ? 'still ' : ''}on.</b> Good night!\n\n• New orders go straight to the queue, and nothing reaches a customer until you check the finished video.\n• These still wait for you: Babecock, custom edits, and anyone whose files you declined before.\n• People who are completely new only render on your own Station, not on a helper's.\n${n ? `\n🎬 ${n} order${n === 1 ? '' : 's'} that waited for review ${n === 1 ? 'is' : 'are'} in the queue now${more ? `, ${more} more follow within minutes` : ''}.\n` : ''}${(await stationOn(env)) ? '' : '\n⚠️ No Station is running right now, so nothing gets made until one is.\n'}\nIt switches off by itself in 12 hours.`, [[{ text: '☀️ Turn off', callback_data: 'night:off' }]]);
+}
+async function nightEnd(env, to) {
+  await env.ORDERS.delete('night'); to = to || { chat_id: env.OWNER_ID };
+  for (const x of (await listOrders(env)).filter(o => o.status === 'queued' && o.unseen)) { const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'queued' || !o.unseen) continue; o.status = 'review'; delete o.unseen; delete o.night; o.btnAt = Date.now(); await saveOrder(env, o); }   // new people nobody made yet: back to your review (they're in the list below)
+  const L = await waitingOnYou(env), made = L.filter(o => o.status === 'check').length;
+  return TG(env, 'sendMessage', Object.assign(L.length ? waitMsg(L, `☀️ <b>Good morning! Night mode is off.</b>\n${made} finished video${made === 1 ? '' : 's'} to check, ${L.length - made} other${L.length - made === 1 ? '' : 's'} waiting.`) : { text: '☀️ Good morning! Night mode is off. Nothing is waiting for you.' }, to));
+}
+async function nightRun(env) {   // every 10 minutes
+  const n = await getJ(env, 'night'); if (!n) return; if (Date.now() - n.at >= NIGHT_MS) return nightEnd(env); await nightSweep(env);
+}
+// under a finished video. Made at night: also its original files (you haven't seen them) and Deny
+const checkKb = (o, ask) => ({ inline_keyboard: ask ? [[{ text: '⚠️ Yes, deny it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: `N:${o.id}` }], [{ text: '↩️ No, go back', callback_data: `j:${o.id}:0` }]]
+  : [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(o.night ? [[{ text: '📎 Their files', callback_data: `f:${o.id}` }, { text: '⛔ Deny', callback_data: `j:${o.id}` }]] : []) });
+const checkCap = o => `#${o.id} finished (${o.preset || 'custom'}). Send it?${o.night ? (o.unseen ? '\n🌙 Made at night. You haven\'t seen this person\'s files yet: tap 📎 to check them first.' : '\n🌙 Made at night, without your review.') : ''}`;
 async function placeOrder(env, o) {
   o.created = Date.now(); delete o.step; delete o.at; if (!o.seed) o.seed = 1 + Math.floor(Math.random() * 999983);   // kept, so a copy without the watermark comes out the same
   if (o.happyUse) {   // take a happy-hour spot
@@ -1234,6 +1275,7 @@ async function placeOrder(env, o) {
   await fnStep(env, o.user && o.user.id, 'placed');
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
+  const np = reviewMedia(env) && await nightOn(env) ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
   if (reviewMedia(env) || isDuo(o)) {   // Babecock is always checked by you first
     o.status = 'review'; await saveOrder(env, o);
     await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! RhythmGen is reviewing your media; then it goes into the queue. /status shows where it is.`, (kb => kb ? { reply_markup: kb } : undefined)(await shareKb(env, o)));
@@ -1273,7 +1315,7 @@ function waitMsg(L, head) {
 }
 const remCfg = async env => { const v = await env.ORDERS.get('rem:h'); return v === null || v === undefined ? 2 : Number(v) || 0; };   // hours before the first reminder; 0 = off
 async function remindYou(env) {   // every 10 minutes. One message for everything; again after 8 h if something still waits
-  const h = await remCfg(env); if (!h) return; const L = await waitingOnYou(env), now = Date.now(), old = (id => L.some(o => String(o.id) === id)), S = env.ORDERS;
+  const h = await remCfg(env); if (!h || await nightOn(env)) return; const L = await waitingOnYou(env), now = Date.now(), old = (id => L.some(o => String(o.id) === id)), S = env.ORDERS;
   if (!L.length) return;
   const R = JSON.parse((S.fresh ? await S.fresh('rem:last') : await S.get('rem:last')) || 'null') || { seen: {} };
   const due = L.filter(o => now - waitSince(o) >= (o.status === 'custom' ? Math.max(12, h) : h) * 3600000), key = o => o.status + ':' + waitSince(o);
@@ -1307,10 +1349,10 @@ async function queueOrder(env, o) {
   o.clips = o.clips.filter(c => !c.declined); o.status = 'queued'; o.queuedAt = Date.now(); await saveOrder(env, o);
   const L = (await listOrders(env)).filter(x => x.status === 'queued' || x.status === 'rendering'), q = L.filter(x => x.status === 'rendering').length + L.filter(x => x.status === 'queued').sort(queueSort).findIndex(x => x.id === o.id) + 1;
   const aw = await awayNote(env); if (aw) { o.awayAt = Date.now(); await saveOrder(env, o); }
-  const told = await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.${aw}`);
+  const told = await say(env, o.chat, `✅ Order <b>#${o.id}</b> is in the queue (place ${q}${o.priority ? ', ⚡ skipping the line' : ''}). Style: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}. Your video will arrive here. /status shows where it is.${o.night && !aw ? '\n\n🌙 Every finished video is checked by hand before it is sent. It is night here, so yours may arrive in the morning.' : ''}${aw}`);
   if (isGone(told)) return parkGone(env, o);   // they blocked the bot while they waited for your review
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
-  await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.`);
+  await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.${o.night ? ' 🌙 Night mode: you check the finished video.' : ''}`, o.night ? { disable_notification: true } : undefined);
 }
 
 // Owner review: the song, then the photos/videos as numbered albums, then one message with a button per item
@@ -1491,6 +1533,7 @@ async function sendHdLink(env, o) {
   o.hdSent = Date.now(); await saveOrder(env, o);
 }
 async function onDelivered(env, o) {
+  if (o.by && !o.byPaid) { try { await helperEarn(env, o); await saveOrder(env, o); } catch (e) { console.log('helper', e && e.message); } }
   if (o.user && o.user.id && !o.counted && !isOwner(env, o.user.id)) {   // tallies for /user and /top
     const cu = await getJ(env, 'user:' + o.user.id);
     if (cu) { if (levelsOn(env)) { o.gotXp = (o.unlockOf ? 0 : XP.video) + Math.floor((o.paid || 0) / 2); o.lvUp = addXp(cu, o.gotXp); cu.lvTold = cu.lvTold || Date.now(); }
@@ -1648,7 +1691,61 @@ async function fixVideoCounts(env) {
   await env.ORDERS.put('meta:vidfix', '1');
 }
 // what a helper gets of an order: what the render needs, nothing about who it is for
-const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'charge', 'note', 'result', 'quote', 'paid', 'contact']) delete x[k]; return x; };
+const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'by', 'charge', 'note', 'result', 'quote', 'paid', 'contact']) delete x[k]; return x; };
+// ---- /money: what the bot earned, by kind, straight from Telegram's own list of payments (so it also covers the time before this command)
+const MONEY = { auto: '🎬 Automatic edits (longer, skip the line)', unlock: '💎 No watermark', custom: '✨ Custom edits', image: '🎨 Custom images', xp: '🎮 XP packs', other: '❔ Other' };
+const kindOf = p => /^c:/.test(p) ? 'custom' : /^u:/.test(p) ? 'unlock' : /^x:/.test(p) ? 'xp' : /^i:/.test(p) ? 'image' : p ? 'auto' : 'other';
+const dayKey = (env, ms) => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } };
+async function showMoney(env, chat, arg, extra) {
+  const T = []; let cut = false;
+  for (let i = 0; ; i++) {
+    if (i >= 35) { cut = true; break; } const r = await TG(env, 'getStarTransactions', { offset: i * 100, limit: 100 });
+    if (!r.ok) return say(env, chat, 'Telegram did not give me the payments: ' + esc(r.description || ''), extra);
+    const L = (r.result && r.result.transactions) || []; T.push(...L); if (L.length < 100) break;
+  }
+  const M = {}, add = (k, t, n) => { const x = M[k] = M[k] || { sum: 0, n: 0, back: 0 }; x[t] = (x[t] || 0) + n; x.sum += n; if (n > 0) x.n++; else x.back -= n; };
+  const orig = {}; for (const t of T) if (t.source && t.source.invoice_payload) orig[t.id] = t.source.invoice_payload;   // a refund has the id of its payment
+  for (const t of T) {   // money in = a payment; out to a person = a refund; a cash-out is not counted
+    const p = t.source || t.receiver; if (!p || p.type !== 'user' || (t.source && p.transaction_type && p.transaction_type !== 'invoice_payment')) continue;
+    if (p.user && isOwner(env, p.user.id)) continue; const n = (t.source ? 1 : -1) * t.amount, k = kindOf(p.invoice_payload || orig[t.id] || ''), d = dayKey(env, t.date * 1000); add(d.slice(0, 7), k, n); add(d, k, n); add('all', k, n);
+  }
+  const usd = n => '$' + (n * 0.013).toFixed(2), now = dayKey(env, Date.now()), show = (k, title) => { const x = M[k]; if (!x) return `<b>${title}</b>: nothing yet`; return `<b>${title}: ${x.sum}⭐</b> (about ${usd(x.sum)} for you) · ${x.n} payment${x.n === 1 ? '' : 's'}${x.back ? ` · ${x.back}⭐ refunded` : ''}\n` + Object.keys(MONEY).filter(t => x[t]).map(t => `   ${MONEY[t]}: ${x[t]}⭐ (${usd(x[t])})`).join('\n'); };
+  if (/^\d{4}-\d{2}$/.test(arg)) return say(env, chat, `💵 ${show(arg, arg)}`, extra);
+  const months = Object.keys(M).filter(k => /^\d{4}-\d{2}$/.test(k) && k !== now.slice(0, 7)).sort().reverse().slice(0, 5);
+  return say(env, chat, ['💵 <b>Money</b>', show(now, 'Today'), show(now.slice(0, 7), 'This month'), ...months.map(k => show(k, k)), show('all', 'All time')].join('\n\n') + `\n\n<i>Refunds are taken off. Dollars are at $0.013 per Star.${env.TIMEZONE ? '' : ' Days and months are in UTC time.'}${cut ? ' Only the first 3,500 payments are counted.' : ''}</i>`, extra);
+}
+// ---- 🤝 helpers: each has their own link (/helper Leo 50). They earn their % of the automatic paid edits their computer made, counted when the video is delivered.
+const helpersOf = async env => (await getJ(env, 'helpers')) || [];
+const hName = x => String(x || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 20);
+async function helperEarn(env, o) {   // called once per delivered order
+  if (!o.by || o.byPaid) return; const k = 'hpay:' + o.by, P = (await getJ(env, k)) || { m: {}, paid: 0 }, mo = dayKey(env, Date.now()).slice(0, 7), x = P.m[mo] = P.m[mo] || { n: 0, pn: 0, st: 0, sh: 0 };
+  const h = (await helpersOf(env)).find(h => h.id === o.by), st = o.paid > 0 && !o.custom && !o.unlockOf ? o.paid : 0; o.byPaid = true;
+  x.n++; if (st) { x.pn++; x.st += st; x.sh += Math.round(st * (h ? h.pct : 0)) / 100; } await putJ(env, k, P);
+}
+async function helpersCmd(env, chat, t, wh) {
+  const out = x => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text: x, parse_mode: 'HTML', disable_web_page_preview: true }, wh || {})), cmd = t.split(/\s+/)[0].split('@')[0], rest = t.split(/\s+/).slice(1), H = await helpersOf(env), r2 = n => Math.round(n * 100) / 100, usd = n => '$' + (n * 0.013).toFixed(2);
+  const find = n => H.find(h => h.name.toLowerCase() === hName(n).toLowerCase());
+  if (cmd === '/helper') {   // /helper NAME [PERCENT]
+    const last = rest[rest.length - 1], hasP = rest.length > 1 && /^\d{1,3}%?$/.test(last), pct = hasP ? Math.min(100, parseInt(last, 10)) : null, name = hName((hasP ? rest.slice(0, -1) : rest).join(' ')); if (!name) return out('Use: /helper NAME 50');
+    let h = find(name); if (h && pct !== null && pct !== h.pct && h.sha) { h.pct = pct; await putJ(env, 'helpers', H); return out(`🤝 <b>${esc(h.name)}</b> now gets ${pct}% of new sales. Their link stays the same.`); }
+    const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (!h) { h = { id: 'h' + Math.random().toString(36).slice(2, 9), name, pct: 50, at: Date.now() }; H.push(h); } if (pct !== null) h.pct = pct; h.sha = await sha(key); await putJ(env, 'helpers', H);
+    const link = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
+    return out(`🤝 <b>Station link for ${esc(h.name)}</b> (${h.pct}% of the automatic paid edits their computer makes)\n\nThey can only render the queue, and every finished video comes to you first. The files are downloaded to their computer, so only give this to someone you trust.\n\n/helpers shows what they made · /helper ${esc(h.name)} makes a new link and the old one stops · /helper_off ${esc(h.name)} switches it off\n<code>${esc(link)}</code>`);
+  }
+  if (cmd === '/helper_off') { const h = find(rest.join(' ')); if (!h) return out('No helper with that name. /helpers lists them.'); delete h.sha; await putJ(env, 'helpers', H); return out(`🤝 ${esc(h.name)}'s link no longer works. What they earned stays in /helpers.`); }
+  if (cmd === '/helper_paid') {   // /helper_paid NAME STARS: you paid them
+    const st = Number(rest[rest.length - 1]), h = find(rest.slice(0, -1).join(' ')); if (!h || !isFinite(st) || !st) return out('Use: /helper_paid NAME STARS (a minus number takes it back)'); const P = (await getJ(env, 'hpay:' + h.id)) || { m: {}, paid: 0 }; P.paid = r2((P.paid || 0) + st); await putJ(env, 'hpay:' + h.id, P); return out(`✅ Noted: ${st}⭐ paid to ${esc(h.name)}. /helpers shows what's left.`);
+  }
+  if (!H.length) return out('🤝 No helpers yet. /helper NAME 50 makes a link for someone who gets 50% of the automatic paid edits their computer makes.');
+  const now = dayKey(env, Date.now()).slice(0, 7), L = [];
+  for (const h of H) {
+    const P = (await getJ(env, 'hpay:' + h.id)) || { m: {}, paid: 0 }, line = (t, x) => `${t}: ${x.n} video${x.n === 1 ? '' : 's'} (${x.pn} paid) · made ${x.st}⭐ → their part <b>${r2(x.sh)}⭐</b> (${usd(x.sh)})`, all = Object.values(P.m).reduce((a, x) => ({ n: a.n + x.n, pn: a.pn + x.pn, st: a.st + x.st, sh: a.sh + x.sh }), { n: 0, pn: 0, st: 0, sh: 0 });
+    const ago = h.seen ? Date.now() - h.seen : 0; L.push(`<b>${esc(h.name)}</b> · ${h.pct}% · ${!h.sha ? '🔴 link off' : !h.seen ? '⚪ never connected' : ago < 12 * 60000 ? '🟢 on now' : '⚪ last on ' + agoTxt(ago) + ' ago'}`,
+      line('This month', P.m[now] || { n: 0, pn: 0, st: 0, sh: 0 }), ...Object.keys(P.m).filter(k => k !== now).sort().reverse().slice(0, 3).map(k => line(k, P.m[k])), line('All time', all), `Paid to them: ${P.paid || 0}⭐ · <b>you owe ${r2(all.sh - (P.paid || 0))}⭐ (${usd(all.sh - (P.paid || 0))})</b>`, '');
+  }
+  return out('🤝 <b>Helpers</b>\n\n' + L.join('\n') + '\n<i>Counted when a video is delivered. Free videos, custom edits and no-watermark sales pay nothing. Dollars at $0.013 per Star.</i>');
+}
 async function showStats(env, chat, extra) {
   await fixVideoCounts(env);
   const users = (await allUsers(env)).filter(u => !isOwner(env, u.id)), orders = await listOrders(env), now = Date.now(), D = 86400000;
@@ -1787,6 +1884,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 
 <b>Customers</b>
 /blocked: list customers you blocked
+/money: Stars earned today, per month and in total, by kind · /money 2026-12: one month
 /gone: unfinished orders from people who blocked the bot
 /unblock USER_ID: let them use the bot again
 /give USER_ID N: give XP (a negative N takes it away). Levels: 40, 120, 300 and 700 XP
@@ -1803,7 +1901,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
-/helper: a limited Station link for someone you trust (renders, sends to your review; /helper_off ends it)
+/night: render new orders while you sleep; you check the finished videos · /night off
+/helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /stats: how many people started the bot, got a video, paid; new this week/month
 /early [N] [XP]: the first N people who joined; add an amount of XP to thank them (once per person)
 /payinvites: pay invite rewards that the old rule held back
@@ -2047,7 +2146,7 @@ async function ownerButton(env, q) {
       const cap = `🔕 #${o.id} · ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot${o.paid ? ` · paid ${o.paid}⭐` : ''}\n${esc(o.preset || 'custom')}, ${o.clips.length} files${o.result ? ', finished' : ', not made'}`, kb = o.result || o.status === 'failed' ? goneKb(o) : { inline_keyboard: goneKb(o).inline_keyboard.slice(0, 1) };
       if (!o.result) return reply(cap, { reply_markup: kb }); const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ chat_id: chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: cap, parse_mode: 'HTML', reply_markup: kb }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); return r.ok ? undefined : reply(cap, { reply_markup: kb });
     }
-    if (o.status === 'check' && o.result) { const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ chat_id: chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `#${o.id} finished (${o.preset || 'custom'}). Send it?`, reply_markup: { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] } }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); return r.ok ? undefined : reply('Could not show it: ' + esc(r.description || '')); }
+    if (o.status === 'check' && o.result) { const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', Object.assign({ chat_id: chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: checkCap(o), reply_markup: checkKb(o) }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); return r.ok ? undefined : reply('Could not show it: ' + esc(r.description || '')); }
     if (o.status === 'review') { await sendForReview(env, o, o.clips.map((c, i) => i)); return env._hub ? reply(`🔎 #${o.id}: sent again in its topic.`) : undefined; }
     if (o.status === 'custom') return reply(`✨ <b>#${o.id}</b>${o.paid ? ` · paid ${o.paid}⭐` : ''}${o.notes ? '\n📝 ' + esc(o.notes) : ''}\n\nMake it in RhythmForge (✈ Orders → Open in editor), then Deliver. Already sent it yourself? /done ${o.id}`);
     return reply(`✅ #${o.id} is no longer waiting for you (it is ${o.status === 'done' ? 'sent' : o.status}).`);
@@ -2057,8 +2156,11 @@ async function ownerButton(env, q) {
     if (q.data.endsWith(':k')) return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: reviewKb(o) });
     return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: c.declined ? '↩️ Declined: tap to undo' : '❌ Decline', callback_data: `x:${o.id}:${n}` }]] } });
   }
+  if (kind === 'f') { delete o.reviewIdx; await saveOrder(env, o); return reviewPage(env, o, 0, Object.assign({ chat_id: chat }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {})); }   // the original files of a video made at night
+  if (kind === 'j') return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: checkKb(o, n !== '0') });
   if (kind === 'n' || kind === 'b') return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: reviewKb(o, kind === 'n' ? 'deny' : 'block') });
   if (kind === 'N' || kind === 'B') {
+    if (o.status === 'done') return reply(`#${o.id} was already sent.`); await flagMedia(env, o);
     const refunded = await denyOrder(env, o, kind === 'B');
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: kind === 'B' ? '🚫 Denied and blocked' : '⛔ Denied', callback_data: 'noop' }]] } });
     return reply(`#${o.id} ${kind === 'B' ? 'denied and the customer is blocked (/unblock ' + o.user.id + ' to undo)' : 'denied'}${refunded ? `, ${o.paid}⭐ refunded` : ''}.`);
@@ -2067,12 +2169,13 @@ async function ownerButton(env, q) {
   if (kind === 'a') {
     if (o.status !== 'review') return reply(`#${o.id} is already ${o.status}.`);
     if (!o.clips.some(c => !c.declined)) return reply(`#${o.id}: everything is declined. Ask for replacements instead.`);
-    return queueOrder(env, o);
+    if (o.clips.some(c => c.declined)) await flagMedia(env, o); else { const au = o.user && await getJ(env, 'user:' + o.user.id); if (au && !au.okd) { au.okd = Date.now(); await putJ(env, 'user:' + au.id, au); } }
+    delete o.unseen; delete o.night; return queueOrder(env, o);
   }
   if (kind === 'r') {
     const bad = o.clips.map((c, i) => c.declined ? i : -1).filter(i => i >= 0);
     if (!bad.length) return reply(`#${o.id}: nothing is declined. Tap ❌ on the items to replace first.`);
-    o.status = 'replace'; o.need = bad.length; await saveOrder(env, o);
+    o.status = 'replace'; o.need = bad.length; await saveOrder(env, o); await flagMedia(env, o);
     await putJ(env, 'draft:' + o.chat, { id: o.id, chat: o.chat, step: 'replace', replaceFor: o.id }, 7 * 86400);
     await say(env, o.chat, `🔁 <b>${bad.length}</b> of your photos/videos for order #${o.id} need replacing (shown below). Please send ${bad.length} new one${bad.length === 1 ? '' : 's'}.`);
     for (const i of bad) { const c = o.clips[i]; try { await TG(env, c.kind === 'photo' ? 'sendPhoto' : 'sendVideo', { chat_id: o.chat, [c.kind === 'photo' ? 'photo' : 'video']: c.file_id, caption: '❌ please replace this one' }); } catch (e) {} }
@@ -2365,7 +2468,7 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('ci:') && (isOwner(env, q.from.id) || !(await env.ORDERS.get('block:' + q.from.id)))) return ciButton(env, q);
     if (q.data === 'order' || q.data === 'custom') await env.ORDERS.delete('cidraft:' + q.message.chat.id);
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
-    if (/^[xardonNbBmzZyGw]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
+    if (/^[xardonNbBmzZyGwfj]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 }); return showcasePost(env, q, w, id); }
     if (q.data.startsWith('sh:')) { const [, mode, id] = q.data.split(':'); if (['name', 'anon', 'no'].includes(mode)) return shareAnswer(env, q, mode, id); return; }
     if (q.data.startsWith('stdel:') && isOwner(env, q.from.id)) {
@@ -2414,6 +2517,7 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
     if (q.data.startsWith('early:') && isOwner(env, q.from.id)) { const [, n, c] = q.data.split(':'); try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return showEarly(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, Number(n), Number(c), true); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
+    if (q.data === 'night:off') return isOwner(env, q.from.id) ? nightCmd(env, q.message.chat.id, 'off', q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}) : undefined;
     if (q.data.startsWith('gx:')) return isOwner(env, q.from.id) ? goneTap(env, q) : undefined;
     if (q.data.startsWith('mg:') && isOwner(env, q.from.id)) {
       const b = await getJ(env, 'mine'), W = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}); if (!b) return;
@@ -2533,6 +2637,9 @@ async function onUpdate(env, u) {
       return say(env, chat, '✅ Orders will open here from now on: one topic per order, named with its status (🔎 review, 🔁 replacements, ⏳ queued, 🎬 rendering, 👀 your OK, ✅ sent). Finished topics close by themselves.\n\nWrite in an order\'s topic and I pass it to that customer; their replies come back to the topic. /here_off goes back to your private chat.');
     }
     const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
+    if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/helpers' || cmd === '/helper_paid' || (/^\/helper(_off)?$/.test(cmd) && t.split(/\s+/)[1])) return helpersCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/money') return showMoney(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/gone') return goneList(env, chat, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/waiting' || cmd === '/reminders') return waitCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/top' || cmd === '/payinvites' || cmd === '/user' || cmd === '/early' || cmd === '/stats') {   // also inside the orders group (in an order topic, /user = that customer)
@@ -2654,6 +2761,9 @@ async function onUpdate(env, u) {
     await say(env, u.id, on ? '🧪 You\'re now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!' : 'Your tester access ended. Thanks for testing!');
     return say(env, chat, `🧪 ${uName(u)} is ${on ? 'now a tester: free automatic edits, with the bottom tag' : 'no longer a tester'}.`);
   }
+  if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
+  if ((/^\/(helpers|helper_paid)\b/.test(t) || /^\/helper(_off)?\s+\S/.test(t)) && isOwner(env, from.id)) return helpersCmd(env, chat, t);
+  if (/^\/money\b/.test(t) && isOwner(env, from.id)) return showMoney(env, chat, t.split(/\s+/)[1] || '');
   if (t === '/gone' && isOwner(env, from.id)) return goneList(env, chat);
   if (/^\/(waiting|reminders)\b/.test(t) && isOwner(env, from.id)) return waitCmd(env, chat, t);
   if ((t === '/top' || t === '/payinvites' || t === '/user' || t.startsWith('/user ') || t === '/early' || t.startsWith('/early ') || t === '/stats') && isOwner(env, from.id)) {
@@ -3132,6 +3242,7 @@ export default {
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
     try { await lostBtns(ev2); } catch (e) { console.log('buttons', e && e.message); }
+    try { await nightRun(ev2); } catch (e) { console.log('night', e && e.message); }
     try { await sweepGone(ev2); } catch (e) { console.log('sweep', e && e.message); }
     try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
     try { await remindYou(ev2); } catch (e) { console.log('remind', e && e.message); }
@@ -3236,7 +3347,7 @@ async function handle(req, env) {
     if (path === '/api/release' && req.method === 'POST') {   // a Station's page is closing: its order is free right away (the sign-in is in the body, so browsers can send it while closing)
       let b = {}; try { b = JSON.parse(await req.text()); } catch (e) {}
       const ks = b.key ? await sha(String(b.key)) : '', iu = !b.key && b.init ? await checkInit(env, b.init) : null;
-      if (!(iu && isOwner(env, iu.id)) && !(ks && (ks === await env.ORDERS.get('station') || ks === await env.ORDERS.get('station:helper')))) return text(req, 'No.', 403);
+      if (!(iu && isOwner(env, iu.id)) && !(ks && (ks === await env.ORDERS.get('station') || ks === await env.ORDERS.get('station:helper') || (await helpersOf(env)).some(h => h.sha === ks)))) return text(req, 'No.', 403);
       const o = b.order && b.by ? await getJ(env, 'order:' + b.order) : null;
       if (o && o.status === 'rendering' && o.claim === b.by) { o.status = 'queued'; delete o.claim; await saveOrder(env, o); await env.ORDERS.delete('beat:' + o.id); }
       return json(req, { ok: true });
@@ -3245,19 +3356,20 @@ async function handle(req, env) {
     if (path.startsWith('/api/')) {
       let user = await checkInit(env, req.headers.get('X-Init-Data'));
       const sk = req.headers.get('X-Station-Key');
-      let helper = false;
+      let helper = false, helperId = '';
       if (!user && sk) {
         const h = await env.ORDERS.get('station'), hh = await env.ORDERS.get('station:helper'), ks = await sha(sk);
         if (h && h === ks) user = { id: Number(env.OWNER_ID), first_name: 'Station' };
         else if (hh && hh === ks) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; }
-        else return text(req, 'This Station link is no longer valid. Ask the bot\'s owner for a new one.', 401);
+        else { const HL = await helpersOf(env), hx = HL.find(x => x.sha && x.sha === ks); if (hx) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; helperId = hx.id; if (path === '/api/ping' && url.searchParams.get('on') !== '0' && Date.now() - (hx.seen || 0) > 5 * 60000) { hx.seen = Date.now(); await putJ(env, 'helpers', HL); } } }
+        if (!user) return text(req, 'This Station link is no longer valid. Ask the bot\'s owner for a new one.', 401);
       }
       // A helper link only renders: it gets waiting orders without names, notes or song titles, and only the files of those orders. Everything not listed here is refused.
       if (helper) {
         if (url.searchParams.get('hv') !== '2') return text(req, 'This page was updated. Press Ctrl+Shift+R to reload it.', 403);   // an old copy of the page still had the editor
         const no = () => text(req, 'A helper link can\'t do this. Only the owner can.', 403), id = url.searchParams.get('order') || url.searchParams.get('id') || '';
         if (!(['/api/me', '/api/orders', '/api/queue', '/api/ping', '/api/styles', '/api/mode', '/api/note', '/api/file', '/api/mark', '/api/send', '/api/brandcopy', '/api/resultpart'].includes(path) || path.startsWith('/api/hd/')) || url.searchParams.get('mine') || id === 'mine') return no();
-        const live = o => o && ['queued', 'rendering'].includes(o.status);
+        const live = o => o && ['queued', 'rendering'].includes(o.status) && !o.unseen;   // files you haven't seen from someone new stay on your own computer
         if (path === '/api/mode') return json(req, { ok: true, pc: (await env.ORDERS.get('mode')) === 'pc', maxClips: maxClips(env) });   // how many files customers can send stays your choice
         if (path === '/api/mark' || path === '/api/send') { if (!live(await getJ(env, 'order:' + id))) return no(); }
         if (path === '/api/file' && !(await listOrders(env)).some(o => live(o) && ((o.song && o.song.file_id === id) || (o.clips || []).some(c => c.file_id === id && !c.declined)))) return no();
@@ -3267,7 +3379,7 @@ async function handle(req, env) {
       if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status)).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
+      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOrders(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOrders(env)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
         if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
@@ -3315,7 +3427,7 @@ async function handle(req, env) {
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       const SM = path === '/api/queue' ? await songSecs(env) : null;
-      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, withMark(env, o)), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
+      if (path === '/api/queue') return json(req, { orders: (await listOrders(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, withMark(env, o)), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper });
       if (path === '/api/cancel') {
         const o = await getJ(env, 'order:' + url.searchParams.get('order')); if (!o) return json(req, { ok: true, gone: true });
         const refunded = await cancelOrder(env, o, url.searchParams.get('notify') === '1');
@@ -3514,8 +3626,10 @@ async function handle(req, env) {
         const hdMb = Number(url.searchParams.get('hd') || 0);
         if (o && hdMb > 0 && hdOn(env)) { o.hdState = 'ready'; o.hdMb = hdMb; o.hdMbps = Number(url.searchParams.get('mbps') || 0); delete o.hdLink; delete o.hdSent; await askHd(env, o); }
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, '', undefined, undefined, vmeta(url)); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
-        if ((reviewResult(env) && !o.custom) || helper) { // you see it first (always, when a helper made it)
-          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, `#${o.id} finished (${esc(o.preset)}). Send it?`, { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]] }, D.message_thread_id, vmeta(url));
+        if (helper) { if (!o.result || o.by !== helperId) o.by = helperId; } else delete o.by;   // whose computer made it (for /helpers)
+        const quiet = o.night && await nightOn(env) ? { silent: true } : null;
+        if ((reviewResult(env) && !o.custom) || helper || o.night) { // you see it first (always, when a helper made it)
+          const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, checkCap(o), checkKb(o), D.message_thread_id, quiet ? Object.assign(vmeta(url) || {}, quiet) : vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1);
           const res = r1.result || {}, vid = res.video || res.animation, doc = res.document;
