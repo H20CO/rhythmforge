@@ -10928,6 +10928,20 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     if (KEY) TG = { initData: '', platform: 'station', ready: function () {}, expand: function () {}, disableVerticalSwipes: function () {}, setHeaderColor: function () {}, setBackgroundColor: function () {}, onEvent: function () {}, HapticFeedback: { notificationOccurred: function () {} } };
   }
   if (!TG || !(TG.initData || KEY)) return;                       // a normal browser: nothing changes
+  // Minimized or covered window: Chrome lets a hidden page's timers run only once a minute, so "wait 1 s, 45 times" took 45 minutes and
+  // orders weren't picked up. A worker's clock isn't slowed down: short waits started while hidden go through it. Long time limits stay as they were.
+  (function () {
+    var nST = window.setTimeout, nCT = window.clearTimeout, W = null, fns = {}, n = 1e9;
+    try {
+      W = new Worker(URL.createObjectURL(new Blob(['var T={};onmessage=function(e){var d=e.data;if(d.c){clearTimeout(T[d.c]);delete T[d.c];}else T[d.i]=setTimeout(function(){delete T[d.i];postMessage(d.i);},d.ms);};'], { type: 'text/javascript' })));
+      W.onmessage = function (e) { var f = fns[e.data]; if (f) { delete fns[e.data]; f(); } }; W.onerror = function () { W = null; Object.keys(fns).forEach(function (k) { var f = fns[k]; delete fns[k]; nST.call(window, f, 0); }); };
+    } catch (e) { W = null; }
+    window.setTimeout = function (fn, ms) {
+      if (!W || !document.hidden || typeof fn !== 'function' || !(ms <= 2000 || ms === undefined)) return nST.apply(window, arguments);
+      var i = ++n, a = Array.prototype.slice.call(arguments, 2); fns[i] = function () { fn.apply(window, a); }; W.postMessage({ i: i, ms: ms || 0 }); return i;
+    };
+    window.clearTimeout = function (i) { if (i > 1e9) { if (fns[i]) { delete fns[i]; if (W) W.postMessage({ c: i }); } } else nCT.call(window, i); };
+  })();
   try { if (API) localStorage.setItem('rfTgApi', API); else API = localStorage.getItem('rfTgApi') || ''; } catch (e) {}
   API = API.replace(/\/+$/, '');
   TG.ready(); TG.expand();
@@ -11886,12 +11900,16 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   // every minute: this Station is alive, and which order it is making. If this goes quiet, the bot puts that order back in the queue.
   function beat() { var c = auto.cur && !auto.cur.mine ? auto.cur.id : ''; if (auto.on || c) api('/api/ping?on=' + (auto.on ? 1 : 0) + '&by=' + STATION_ID + (c ? '&cur=' + encodeURIComponent(c) : '')).catch(function () {}); }
   window.addEventListener('pagehide', function () { var c = auto.cur && !auto.cur.mine && auto.claimed === auto.cur.id && auto.cur.id; if (c && API) try { navigator.sendBeacon(API + '/api/release', JSON.stringify({ key: KEY, init: KEY ? '' : TG.initData, order: c, by: STATION_ID })); } catch (e) {} });   // sent even while the page closes or reloads
+  // the PC stays awake while the queue runs. Browsers drop this when the window is hidden, so it is asked for again when it comes back
+  function lockScreen() { try { if (navigator.wakeLock && auto.on && !document.hidden) navigator.wakeLock.request('screen').then(function (l) { if (!auto.on) { l.release(); return; } if (auto.lock && auto.lock !== l) try { auto.lock.release(); } catch (e) {} auto.lock = l; }, function () {}); } catch (e) {} }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) lockScreen(); });
+  var held = false; function keepAwake() { if (held || !navigator.locks) return; held = true; try { navigator.locks.request('rfStation' + STATION_ID, function () { return new Promise(function () {}); }).catch(function () {}); } catch (e) {} }   // a page holding a lock isn't frozen in the background
   async function startAuto() {
     if (auto.on) return; auto.on = true; render();
     var ping = beat; ping(); clearInterval(auto.ping); auto.ping = setInterval(ping, 60000);   // tells the bot you are online
     try { await api('/api/mode?pc=' + (pcMode() ? 1 : 0)); } catch (e) {}
     hdTidy().catch(function () {});
-    try { if (navigator.wakeLock) auto.lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    lockScreen(); keepAwake();
     haptic();
     while (auto.on) {
       try {
@@ -11903,7 +11921,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         while (auto.promoBusy && auto.on) await sleep(500);
         if (q.promo && !(q.promo.id === 'mine' && auto.hold)) { try { await makePromo(q.promo); } catch (e) { try { await api('/api/promo?id=' + encodeURIComponent(q.promo.id) + '&fail=' + encodeURIComponent(e.message || String(e)), { method: 'POST' }); } catch (e2) {} setMsg('Before/after failed: ' + e.message); } continue; }
         if (q.hdq && q.hdq.length) { try { await hdUpload(q.hdq[0]); } catch (e) { setMsg('HD upload problem: ' + e.message + ' (trying again)'); await sleep(5000); } continue; }
-        if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); for (var w = 0; w < 45 && auto.on && !auto.mineJob; w++) await sleep(1000); continue; }
+        if (!L.length) { setMsg('Queue empty. Waiting for orders… (keep this screen open)'); var w1 = Date.now() + 45000; while (Date.now() < w1 && auto.on && !auto.mineJob) await sleep(1000); continue; }   // by the clock, not by counting
         var o = L[0];
         try { await renderOrder(o, q.maxSeconds); auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: true }); setMsg('#' + o.id + ' sent ✅'); }
         catch (e) { if (e.taken || /^taken$/.test(e.message)) { auto.cur = null; setMsg('#' + o.id + ' is being made by your other Station; taking the next one.'); await wipeOrder(); continue; } auto.cur = null; auto.log.unshift({ o: o, at: Date.now(), ok: false, err: e.message }); setMsg('#' + o.id + ' failed: ' + e.message); try { await api('/api/mark?order=' + o.id + '&by=' + STATION_ID + '&status=failed&msg=' + encodeURIComponent(e.message)); } catch (e2) {} haptic('error'); }
