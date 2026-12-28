@@ -787,6 +787,21 @@ async function giftCmd(env, chat, t, wh) {   // /gift USER_ID [SECONDS] [your wo
   const r = await say(env, u.id, '🎁 <b>A gift for you!</b>\n' + giftTxt(s), GIFT_KB); await giftDraft(env, u.id, s);
   return say(env, chat, r && r.ok === false ? `⚠️ The gift is saved, but the message didn't reach ${esc(u.name || u.id)}: ${esc(r.description || '')}` : `🎁 Sent! ${esc(u.name || u.id)} has a free ${s} s video without a watermark. /user ${u.id} shows if it's used.`, wh);
 }
+async function msgCmd(env, m, t, wh) {   // /msg USER_ID TEXT, or /msg USER_ID as a reply to a photo, video or message: goes to them as the bot
+  const chat = m.chat.id, x = /^\/msg(?:@\w+)?\s+(\d{4,})\s*([\s\S]*)$/.exec(t), R = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null, txt = x ? x[2].trim() : '';
+  if (!x || (!txt && !R)) return say(env, chat, 'Use: /msg USER_ID Hi, your text here\nFor a photo or video: send it to me first, then reply to it with /msg USER_ID\n(the id is in /top and in the order topic; inside an order topic you can just write)', wh);
+  const u = await getJ(env, 'user:' + x[1]); if (!u) return say(env, chat, `No customer with id ${x[1]}. The bot can only write to people who have started it.`, wh);
+  let r = R ? await TG(env, 'copyMessage', { chat_id: u.id, from_chat_id: chat, message_id: R.message_id }) : null; if (txt && (!r || r.ok)) r = await TG(env, 'sendMessage', { chat_id: u.id, text: txt.slice(0, 4000) });
+  if (!r.ok) return say(env, chat, `⚠️ Not sent to ${esc(u.name || u.id)}: ${/blocked/.test(r.description || '') ? 'they blocked the bot' : esc(r.description || 'Telegram refused it')}.`, wh);
+  await putJ(env, 'dm:' + u.id, { chat, th: m.message_thread_id || 0 }, 7 * 86400);
+  return say(env, chat, `✅ Sent to ${esc(u.name || u.id)}. If they write back within 7 days, it comes here.`, wh);
+}
+async function msgBack(env, m, from) {   // they answered a /msg
+  const D = await getJ(env, 'dm:' + from.id); if (!D) return false; const to = Object.assign({ chat_id: D.chat }, D.th ? { message_thread_id: D.th } : {});
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `💬 ${esc(from.first_name || 'Customer')} (<code>${from.id}</code>) wrote back:` }, to));
+  const r = await TG(env, 'copyMessage', Object.assign({ from_chat_id: m.chat.id, message_id: m.message_id }, to)); if (!r.ok) return false;
+  try { await TG(env, 'setMessageReaction', { chat_id: m.chat.id, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); } catch (e) {} return true;
+}
 async function codeCmd(env, chat, t, wh) {   // /code [SECONDS] [NAME]: works once, for whoever uses it first
   const [, a, b] = t.split(/\s+/), named = String((/^\d{1,3}$/.test(a || '') ? b : a) || '').toUpperCase(), s = giftSecs(env, /^\d{1,3}$/.test(a || '') ? a : 60);
   if (named && !/^[A-Z0-9_-]{5,24}$/.test(named)) return say(env, chat, 'A code needs 5 to 24 letters or numbers, without spaces. Example: /code 60 THANKYOU95', wh);
@@ -1269,7 +1284,7 @@ const NIGHT_MS = 12 * 3600000;
 async function nightOn(env) { const n = await getJ(env, 'night'); return !!(n && Date.now() - n.at < NIGHT_MS); }
 async function flagMedia(env, o) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (u) { u.rep = (u.rep || 0) + 1; await putJ(env, 'user:' + u.id, u); } }   // you declined something of theirs
 async function nightPass(env, o) {   // 0 = needs your review, 1 = someone new, 2 = you've approved them before
-  if (o.custom || isDuo(o) || !o.user || (o.clips || []).some(c => c.declined || c.fresh)) return 0;
+  if (o.held || o.custom || isDuo(o) || !o.user || (o.clips || []).some(c => c.declined || c.fresh)) return 0;
   const u = await getJ(env, 'user:' + o.user.id); if (!u || u.rep) return 0; return u.okd || (u.st && u.st.vids > 0) ? 2 : 1;
 }
 async function nightFix(env) {   // once: who already had files declined, from the orders still kept
@@ -1287,7 +1302,7 @@ async function nightCmd(env, chat, a, wh) {
   const to = Object.assign({ chat_id: chat }, wh || {}), send = (text, k) => TG(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML' }, k ? { reply_markup: { inline_keyboard: k } } : {}, to));
   if (/^off$/i.test(a)) { if (!await env.ORDERS.get('night')) return send('☀️ Night mode is already off.'); return nightEnd(env, to); }
   await nightFix(env); const was = await nightOn(env); await putJ(env, 'night', { at: Date.now() }); const [n, more] = await nightSweep(env);
-  return send(`🌙 <b>Night mode is ${was ? 'still ' : ''}on.</b> Good night!\n\n• New orders go straight to the queue, and nothing reaches a customer until you check the finished video.\n• These still wait for you: Babecock, custom edits, and anyone whose files you declined before.\n• People who are completely new only render on your own Station, not on a helper's.\n${n ? `\n🎬 ${n} order${n === 1 ? '' : 's'} that waited for review ${n === 1 ? 'is' : 'are'} in the queue now${more ? `, ${more} more follow within minutes` : ''}.\n` : ''}${(await stationOn(env)) ? '' : '\n⚠️ No Station is running right now, so nothing gets made until one is.\n'}\nIt switches off by itself in 12 hours.`, [[{ text: '☀️ Turn off', callback_data: 'night:off' }]]);
+  return send(`🌙 <b>Night mode is ${was ? 'still ' : ''}on.</b> Good night!\n\n• New orders go straight to the queue, and nothing reaches a customer until you check the finished video.\n• These still wait for you: Babecock, custom edits, and anyone whose files you declined before.\n• Orders from completely new people only render on your own Station. To let helpers make them, check their files in /helpers.\n${n ? `\n🎬 ${n} order${n === 1 ? '' : 's'} that waited for review ${n === 1 ? 'is' : 'are'} in the queue now${more ? `, ${more} more follow within minutes` : ''}.\n` : ''}${(await stationOn(env)) ? '' : '\n⚠️ No Station is running right now, so nothing gets made until one is.\n'}\nIt switches off by itself in 12 hours.`, [[{ text: '☀️ Turn off', callback_data: 'night:off' }]]);
 }
 async function nightEnd(env, to) {
   await env.ORDERS.delete('night'); to = to || { chat_id: env.OWNER_ID };
@@ -1768,6 +1783,17 @@ async function helperEarn(env, o) {   // called once per delivered order
   const h = (await helpersOf(env)).find(h => h.id === o.by), st = o.paid > 0 && !o.custom && !o.unlockOf ? o.paid : 0; o.byPaid = true;
   x.n++; if (st) { x.pn++; x.st += st; x.sh += Math.round(st * (h ? h.pct : 0)) / 100; } await putJ(env, k, P);
 }
+// what each helper's page last did: at = its minute signal (Auto-render on), q = last time it asked for orders, cur = the order it is making
+async function helperSeen(env, id, queue, p) {
+  const k = 'hseen:' + id, w = (await getJ(env, k)) || {}, now = Date.now(); if (queue) { if (now - (w.q || 0) < 50000) return; w.q = now; if (!w.off) w.at = now; } else { w.off = p.get('on') === '0'; w.at = now; w.cur = p.get('cur') || ''; } await putJ(env, k, w);
+}
+async function helperNow(env, h, w, os) {   // one line: working, waiting or stuck, and why
+  const now = Date.now(), at = Math.max(w.at || 0, h.seen || 0), up = !!h.sha && at && !w.off && now - at < 4 * 60000; if (!h.sha) return '🔴 link off'; if (!at) return '⚪ never connected';
+  const cur = w.cur && os.find(o => o.id === w.cur && o.status === 'rendering'); if (cur && now - at < 4 * 60000) return `🎬 making #${cur.id} now (${agoTxt(now - (cur.renderStart || now))})`;
+  if (!up) return `⚪ ${w.off ? 'Auto-render is off' : 'not connected'}, last signal ${agoTxt(now - at)} ago`;
+  if (now - (w.q || 0) > 3 * 60000) return '⚠️ connected, but not asking for orders. Ask them to press Ctrl+Shift+R, switch Auto-render on again and keep that tab in front';
+  return os.some(o => o.status === 'queued' && !o.unseen && !(o.notBefore > now)) ? '🟢 connected, about to take an order' : '🟢 connected, waiting: nothing in the queue for them';
+}
 async function helpersCmd(env, chat, t, wh) {
   const out = x => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text: x, parse_mode: 'HTML', disable_web_page_preview: true }, wh || {})), cmd = t.split(/\s+/)[0].split('@')[0], rest = t.split(/\s+/).slice(1), H = await helpersOf(env), r2 = n => Math.round(n * 100) / 100, usd = n => '$' + (n * 0.013).toFixed(2);
   const find = n => H.find(h => h.name.toLowerCase() === hName(n).toLowerCase());
@@ -1784,13 +1810,14 @@ async function helpersCmd(env, chat, t, wh) {
     const st = Number(rest[rest.length - 1]), h = find(rest.slice(0, -1).join(' ')); if (!h || !isFinite(st) || !st) return out('Use: /helper_paid NAME STARS (a minus number takes it back)'); const P = (await getJ(env, 'hpay:' + h.id)) || { m: {}, paid: 0 }; P.paid = r2((P.paid || 0) + st); await putJ(env, 'hpay:' + h.id, P); return out(`✅ Noted: ${st}⭐ paid to ${esc(h.name)}. /helpers shows what's left.`);
   }
   if (!H.length) return out('🤝 No helpers yet. /helper NAME 50 makes a link for someone who gets 50% of the automatic paid edits their computer makes.');
-  const now = dayKey(env, Date.now()).slice(0, 7), L = [];
+  const now = dayKey(env, Date.now()).slice(0, 7), L = [], os = await listOrders(env), un = os.filter(o => o.status === 'queued' && o.unseen), qn = os.filter(o => o.status === 'queued' && !o.unseen), rv = os.filter(o => o.status === 'review').length, ck = os.filter(o => o.status === 'check').length;
   for (const h of H) {
     const P = (await getJ(env, 'hpay:' + h.id)) || { m: {}, paid: 0 }, line = (t, x) => `${t}: ${x.n} video${x.n === 1 ? '' : 's'} (${x.pn} paid) · made ${x.st}⭐ → their part <b>${r2(x.sh)}⭐</b> (${usd(x.sh)})`, all = Object.values(P.m).reduce((a, x) => ({ n: a.n + x.n, pn: a.pn + x.pn, st: a.st + x.st, sh: a.sh + x.sh }), { n: 0, pn: 0, st: 0, sh: 0 });
-    const ago = h.seen ? Date.now() - h.seen : 0; L.push(`<b>${esc(h.name)}</b> · ${h.pct}% · ${!h.sha ? '🔴 link off' : !h.seen ? '⚪ never connected' : ago < 12 * 60000 ? '🟢 on now' : '⚪ last on ' + agoTxt(ago) + ' ago'}`,
+    L.push(`<b>${esc(h.name)}</b> · ${h.pct}%`, await helperNow(env, h, (await getJ(env, 'hseen:' + h.id)) || {}, os),
       line('This month', P.m[now] || { n: 0, pn: 0, st: 0, sh: 0 }), ...Object.keys(P.m).filter(k => k !== now).sort().reverse().slice(0, 3).map(k => line(k, P.m[k])), line('All time', all), `Paid to them: ${P.paid || 0}⭐ · <b>you owe ${r2(all.sh - (P.paid || 0))}⭐ (${usd(all.sh - (P.paid || 0))})</b>`, '');
   }
-  return out('🤝 <b>Helpers</b>\n\n' + L.join('\n') + '\n<i>Counted when a video is delivered. Free videos, custom edits and no-watermark sales pay nothing. Dollars at $0.013 per Star.</i>');
+  const Q = `📋 <b>Orders now</b>\n⏳ ${qn.length} any PC can make${un.length ? `\n🔒 ${un.length} from new people: only your own Station makes these. Check their files below and helpers can take them` : ''}${rv ? `\n🔎 ${rv} waiting for your review (/waiting)` : ''}${ck ? `\n✅ ${ck} finished, waiting for you to send ${ck === 1 ? 'it' : 'them'} (/waiting)` : ''}\n\n`;
+  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', disable_web_page_preview: true }, un.length ? { reply_markup: { inline_keyboard: un.sort(queueSort).slice(0, 8).map(o => [{ text: `🔎 Check #${o.id}`, callback_data: 'hv:' + o.id }]) } } : {}, wh || {}, { text: '🤝 <b>Helpers</b>\n\n' + Q + L.join('\n') + '\n<i>Counted when a video is delivered. Free videos, custom edits and no-watermark sales pay nothing. Dollars at $0.013 per Star.</i>' }));
 }
 async function showStats(env, chat, extra) {
   await fixVideoCounts(env);
@@ -1934,6 +1961,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /gone: unfinished orders from people who blocked the bot
 /unblock USER_ID: let them use the bot again
 /give USER_ID N: give XP (a negative N takes it away). Levels: 40, 120, 300 and 700 XP
+/msg USER_ID TEXT: write to a customer as the bot
 /gift USER_ID 60 TEXT: a free 60 s video without a watermark · /code 60 NAME: the same as a one-time code
 /user USER_ID: everything about a customer: credits earned and spent, Stars paid, who invited them and who they invited (in an order topic: no ID needed)
 /top: top spenders, top inviters (⚠️ marks likely fake invites), highest levels
@@ -2564,6 +2592,11 @@ async function onUpdate(env, u) {
     if (q.data.startsWith('tinv:') && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return testInviteVideo(env, q.message.chat.id, null, q.data.slice(5)); }
     if (q.data.startsWith('early:') && isOwner(env, q.from.id)) { const [, n, c] = q.data.split(':'); try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return showEarly(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, Number(n), Number(c), true); }
     if (q.data === 'payinv:go' && isOwner(env, q.from.id)) { try { await TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (e) {} return payInvites(env, q.message.chat.id, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : null, true); }
+    if (q.data.startsWith('hv:')) {   // /helpers: an order from someone new. You check its files, then any PC can make it
+      if (!isOwner(env, q.from.id)) return; const o = await getJ(env, 'order:' + q.data.slice(3)); if (!o) return;
+      if (o.status === 'queued' && o.unseen) { o.status = 'review'; o.held = true; delete o.unseen; delete o.night; o.btnAt = Date.now(); await saveOrder(env, o); }   // held: night mode leaves it with you
+      return onUpdate(env, { callback_query: Object.assign({}, q, { data: 'w:' + o.id }) });
+    }
     if (q.data === 'night:off') return isOwner(env, q.from.id) ? nightCmd(env, q.message.chat.id, 'off', q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}) : undefined;
     if (q.data.startsWith('gx:')) return isOwner(env, q.from.id) ? goneTap(env, q) : undefined;
     if (q.data.startsWith('mg:') && isOwner(env, q.from.id)) {
@@ -2685,6 +2718,7 @@ async function onUpdate(env, u) {
       return say(env, chat, '✅ Orders will open here from now on: one topic per order, named with its status (🔎 review, 🔁 replacements, ⏳ queued, 🎬 rendering, 👀 your OK, ✅ sent). Finished topics close by themselves.\n\nWrite in an order\'s topic and I pass it to that customer; their replies come back to the topic. /here_off goes back to your private chat.');
     }
     const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
+    if (cmd === '/msg') return msgCmd(env, m, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/gift' || cmd === '/code') return (cmd === '/gift' ? giftCmd : codeCmd)(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/helpers' || cmd === '/helper_paid' || (/^\/helper(_off)?$/.test(cmd) && t.split(/\s+/)[1])) return helpersCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
@@ -2811,6 +2845,7 @@ async function onUpdate(env, u) {
     await say(env, u.id, on ? '🧪 You\'re now a RhythmGen tester: your videos are free (they carry a small tag at the bottom). Thanks for helping!' : 'Your tester access ended. Thanks for testing!');
     return say(env, chat, `🧪 ${uName(u)} is ${on ? 'now a tester: free automatic edits, with the bottom tag' : 'no longer a tester'}.`);
   }
+  if (/^\/msg\b/.test(t) && isOwner(env, from.id)) return msgCmd(env, m, t);
   if (/^\/(gift|code)\b/.test(t) && isOwner(env, from.id)) return (/^\/gift/.test(t) ? giftCmd : codeCmd)(env, chat, t);
   if (/^[\w-]{5,24}$/.test(t) && await redeem(env, chat, from, t)) return;   // a gift code, typed or pasted
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
@@ -2923,6 +2958,7 @@ async function onUpdate(env, u) {
       const openOne = cf && !au ? (await listOrders(env)).some(x => String(x.chat) === String(chat) && x.status !== 'done' && x.status !== 'cancelled') : false;   // about an order being made: that's a message for you, below
       if (au || (cf && !openOne)) { await autoStart(env, m, from, chat); return onUpdate(env, { message: m }); }
     }
+    if (!isOwner(env, from.id) && !t.startsWith('/') && await msgBack(env, m, from)) return;
     if (!isOwner(env, from.id) && !env._hub && t && !t.startsWith('/')) return say(env, chat, 'Send me a song and your photos or videos, and I make the edit. Or tap the button 👇', { reply_markup: { inline_keyboard: [[{ text: '🎬 Make my video', callback_data: 'order' }]] } });
     if (!env._hub || t.startsWith('/')) return;
     const o = (await listOrders(env)).filter(x => String(x.chat) === String(chat))[0];
@@ -3414,7 +3450,7 @@ async function handle(req, env) {
         const h = await env.ORDERS.get('station'), hh = await env.ORDERS.get('station:helper'), ks = await sha(sk);
         if (h && h === ks) user = { id: Number(env.OWNER_ID), first_name: 'Station' };
         else if (hh && hh === ks) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; }
-        else { const HL = await helpersOf(env), hx = HL.find(x => x.sha && x.sha === ks); if (hx) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; helperId = hx.id; if (path === '/api/ping' && url.searchParams.get('on') !== '0' && Date.now() - (hx.seen || 0) > 5 * 60000) { hx.seen = Date.now(); await putJ(env, 'helpers', HL); } } }
+        else { const HL = await helpersOf(env), hx = HL.find(x => x.sha && x.sha === ks); if (hx) { user = { id: Number(env.OWNER_ID), first_name: 'Helper' }; helper = true; helperId = hx.id; if (path === '/api/ping' || path === '/api/queue') await helperSeen(env, hx.id, path === '/api/queue', url.searchParams); } }
         if (!user) return text(req, 'This Station link is no longer valid. Ask the bot\'s owner for a new one.', 401);
       }
       // A helper link only renders: it gets waiting orders without names, notes or song titles, and only the files of those orders. Everything not listed here is refused.
