@@ -1223,10 +1223,11 @@ async function fpsCmd(env, chat, a, wh) {
 const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse && !o.lvFree) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
 // 🎶 Your song list: sections set once in the Station are used by every edit with that song. Sections set on the order itself win; [] there = automatic on purpose.
 const songKey = x => String(x.name || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/\s+/g, ' ').trim();
-async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if (x.sections && x.sections.length) { m.set(x.file_id, x.sections); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
+async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if ((x.sections && x.sections.length) || x.bpm) { m.set(x.file_id, x); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
 // a list song, or the same song sent by the customer (same name, and the same length within a second)
-const secsFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x.sections : null; };
-const withSecs = (m, o) => { const L = o && o.song && o.sections === undefined ? secsFor(m, o.song) : null; return L ? Object.assign({}, o, { sections: L, listSecs: true }) : o; };
+const songFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x : null; };
+const secsFor = (m, g) => { const x = songFor(m, g); return x && x.sections && x.sections.length ? x.sections : null; };
+const withSecs = (m, o) => { const L = o && o.song && o.sections === undefined ? secsFor(m, o.song) : null; const x = o && o.song && o.bpm === undefined ? songFor(m, o.song) : null; return L || (x && x.bpm) ? Object.assign({}, o, L ? { sections: L, listSecs: true } : {}, x && x.bpm ? { bpm: x.bpm } : {}) : o; };
 const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift || o.own) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
 const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const OWN_MAX = 900;   // your own edits: up to 15 minutes, not the customers' MAX_SECONDS
@@ -2134,7 +2135,7 @@ async function takeMine(env, m, where) {
   b.where = where;
   const name = x.f.file_name || x.f.title || (x.role === 'song' ? (x.video ? 'song.mp4' : 'song.mp3') : (x.kind === 'photo' ? 'photo.jpg' : 'clip.mp4'));
   let said = '';
-  if (x.role === 'song') { const had = !!b.song; for (const k of ['cuts', 'sections', 'from', 'partLen']) delete b[k]; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
+  if (x.role === 'song') { const had = !!b.song; for (const k of ['cuts', 'sections', 'from', 'partLen', 'bpm']) delete b[k]; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
   else {
     const uid = x.f.file_unique_id;
     if (b.clips.some(c => (uid && c.uid === uid) || c.file_id === x.f.file_id)) { b.dupes = (b.dupes || 0) + 1; await putJ(env, 'mine', b, 7 * 86400); await react(env, m.chat.id, m.message_id); return true; }   // already have it
@@ -2165,7 +2166,7 @@ async function mineDone(env, where) {   // /done: check it's complete and say wh
 const mineKb = b => ({ inline_keyboard: (b && b.song && (b.clips || []).length ? [[{ text: '🤝 Send to a helper PC', callback_data: 'mine:help' }]] : []).concat([[{ text: '🗑 Start over', callback_data: 'mine:clear' }]]) });
 async function mineHelp(env, q) {
   const b = await getJ(env, 'mine'), me = Number(env.OWNER_ID), wh = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}); if (!b || !b.song || !(b.clips || []).length) return TG(env, 'sendMessage', Object.assign({ text: '🎬 That edit is gone or not complete. Send the song and the clips, then /done.' }, wh));
-  const d = { id: newId(), chat: me, user: { id: me, first_name: q.from.first_name || 'You' }, song: b.song, clips: b.clips.slice(), created: Date.now(), at: Date.now(), custom: false, trial: false, tester: true, own: true, ownWhere: b.where || wh, mineAt: b.created }; for (const k of ['cuts', 'sections', 'from']) if (b[k] !== undefined) d[k] = b[k];
+  const d = { id: newId(), chat: me, user: { id: me, first_name: q.from.first_name || 'You' }, song: b.song, clips: b.clips.slice(), created: Date.now(), at: Date.now(), custom: false, trial: false, tester: true, own: true, ownWhere: b.where || wh, mineAt: b.created }; for (const k of ['cuts', 'sections', 'from', 'bpm']) if (b[k] !== undefined) d[k] = b[k];
   if (String(wh.chat_id) !== String(me)) await TG(env, 'sendMessage', Object.assign({ text: '🤝 Pick the style in your private chat with me. The finished edit comes back here.' }, wh));
   return askPreset(env, d);
 }
@@ -3096,7 +3097,7 @@ async function onUpdate(env, u) {
     if (!f) return say(env, chat, 'Please send the song as an MP3 or M4A file, or a video with the sound.');
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, 'That file is over 20 MB, which bots cannot download. Please send a smaller MP3.');
     o.song = { file_id: f.file_id, name: f.file_name || f.title || (m.video ? 'video.mp4' : 'song.mp3'), video: !!(m.video || m.video_note || /video/.test((m.document || {}).mime_type || '')), dur: f.duration || 0 };
-    for (const k of ['cuts', 'sections', 'from']) delete o[k];   // they were for the old song
+    for (const k of ['cuts', 'sections', 'from', 'bpm']) delete o[k];   // they were for the old song
     o.status = 'queued'; delete o.claim; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
     await say(env, chat, `✅ Got the new song. Order #${o.id} is back in the queue.`);
     return sayO(env, o, `🎵 #${o.id}: new song arrived, back in the queue.`);
@@ -3603,7 +3604,7 @@ async function handle(req, env) {
         return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/songs') {   // the songs customers can pick, for the Station
         const S = (await getJ(env, 'songs')) || []; let ch = false; for (const x of S) if (!x.k) { x.k = Math.random().toString(36).slice(2, 10); ch = true; }
-        if (ch) await putJ(env, 'songs', S); return json(req, { songs: S.map(x => ({ k: x.k, name: x.name, dur: x.dur || 0, file_id: x.file_id, sections: x.sections || null })) });
+        if (ch) await putJ(env, 'songs', S); return json(req, { songs: S.map(x => ({ k: x.k, name: x.name, dur: x.dur || 0, file_id: x.file_id, sections: x.sections || null, bpm: x.bpm })) });
       }
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
@@ -3615,6 +3616,8 @@ async function handle(req, env) {
         return json(req, { ok: true, count: Object.keys(st).length });
       }
       if (path === '/api/styles/del') { const st = await myStyles(env); delete st[url.searchParams.get('name') || '']; await putJ(env, 'styles', st); return json(req, { ok: true }); }
+      // ♩ a corrected tempo (0 = the detected one; kept as 0 on an order whose list song has its own)
+      const setBpm = (x, SM) => { if (!url.searchParams.has('bpm')) return; const v = Number(url.searchParams.get('bpm')); if (v >= 30 && v <= 300) x.bpm = Math.round(v * 1000) / 1000; else if (SM && (songFor(SM, x.song) || {}).bpm) x.bpm = 0; else delete x.bpm; };
       const setPart = x => {   // 🎯 the part of the song shown in the panel (start in seconds; for your own edit also its length)
         const f = Number(url.searchParams.get('from')), l = Number(url.searchParams.get('len')); if (!url.searchParams.has('from') || !isFinite(f) || f < 0) return;
         x.from = Math.round(f * 1000) / 1000; if (x.clips && !x.user && l > 0) x.partLen = l;
@@ -3625,20 +3628,20 @@ async function handle(req, env) {
         const id = url.searchParams.get('order') || '';
         if (id.startsWith('song:')) {   // a song of your list: for everyone who uses it
           const S = (await getJ(env, 'songs')) || [], x = S.find(x => x.k === id.slice(5)); if (!x) return text(req, 'That song is no longer in your list.', 404);
-          if (L.length) x.sections = L; else delete x.sections; await putJ(env, 'songs', S); return json(req, { ok: true, n: L.length });
+          if (L.length) x.sections = L; else delete x.sections; setBpm(x); await putJ(env, 'songs', S); return json(req, { ok: true, n: L.length });
         }
         const SM2 = await songSecs(env), auto = (o) => { if (secsFor(SM2, o.song)) o.sections = []; else delete o.sections; };   // 🤖 Automatic on one order of a list song: really automatic, not the list's
-        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.sections = L; else auto(b); await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); setBpm(b, SM2); if (L.length) b.sections = L; else auto(b); await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
-        setPart(o); if (L.length) o.sections = L; else auto(o); await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+        setPart(o); setBpm(o, SM2); if (L.length) o.sections = L; else auto(o); await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/cuts' && req.method === 'POST') {   // ✂ your own cut marks (seconds into the song) for one order or your edit; [] = automatic cuts again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad cuts.', 400); }
         L = (Array.isArray(L) ? L : []).map(Number).filter(t => isFinite(t) && t > 0).map(t => Math.round(t * 1000) / 1000).sort((a, b) => a - b).slice(0, 3000);
         const id = url.searchParams.get('order');
-        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
+        if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); setBpm(b, await songSecs(env)); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
-        setPart(o); if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+        setPart(o); setBpm(o, await songSecs(env)); if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
