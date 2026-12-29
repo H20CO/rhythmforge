@@ -1223,6 +1223,8 @@ async function fpsCmd(env, chat, a, wh) {
 const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse && !o.lvFree) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
 // 🎶 Your song list: sections set once in the Station are used by every edit with that song. Sections set on the order itself win; [] there = automatic on purpose.
 const songKey = x => String(x.name || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/\s+/g, ' ').trim();
+// a page opened before the ♩ BPM setting existed doesn't know o.bpm, but it does follow a tempo written on each section
+const oldTempo = o => o.bpm > 0 && (o.sections || []).length ? Object.assign({}, o, { sections: o.sections.map(x => Object.assign({}, x, { bpm: o.bpm })) }) : o;
 async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if ((x.sections && x.sections.length) || x.bpm) { m.set(x.file_id, x); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
 // a list song, or the same song sent by the customer (same name, and the same length within a second)
 const songFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x : null; };
@@ -3648,7 +3650,7 @@ async function handle(req, env) {
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       const SM = path === '/api/queue' ? await songSecs(env) : null;
       const F60 = path === '/api/queue' ? await fpsMode(env) : 'off';
-      if (path === '/api/queue') { const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
+      if (path === '/api/queue') { const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o).map(o => url.searchParams.has('tempo') ? o : oldTempo(o)), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
         // pages loaded before the background fix wait up to 45 minutes after an empty answer when their window is hidden, but only a minute after an error: so an empty queue is an error for them
         if (!url.searchParams.has('bg') && !Q.orders.length && !Q.hdq.length && !Q.hdno.length && !Q.promo) return text(req, 'no orders yet, looking again soon. Reload this page (Ctrl+Shift+R) when you can', 503);
         return json(req, Q); }

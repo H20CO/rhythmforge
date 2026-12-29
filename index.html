@@ -11362,7 +11362,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     (async function () { for (var j = 0; j < todo.length; j++) { var t = todo[j], k = t[0] + '|' + t[1] + '|' + t[2]; if (dlCache[k]) continue; var p = fetchFile0(t[0], t[1], t[2]); p.catch(function () {}); dlCache[k] = { p: p, at: at }; try { await p; } catch (e) { delete dlCache[k]; } } })();
   }
   async function prefetchNext(curId) {
-    try { var q = await (await api('/api/queue?bg=1')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
+    try { var q = await (await api('/api/queue?bg=1&tempo=1')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
   }
   async function fetchFile0(id, kind, i, onMb) {
     var r = await api('/api/file?id=' + encodeURIComponent(id), { cache: 'no-store' }), b;
@@ -11885,7 +11885,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     });
     btn(foot, '🤖 Automatic', '', function () { undo.push(list ? list.slice() : null); list = null; apply(); });
     var sv = btn(foot, '✅ Save', 'primary', function () {
-      sv.disabled = true; sv.textContent = 'Saving…';
+      sv.disabled = true; sv.textContent = 'Saving…'; if (P.bpm && !list && !o.lib) list = current();   // a corrected tempo travels with the sections, so a helper page opened before this update follows it too
       api('/api/sections?order=' + encodeURIComponent(o.id) + P.query(), { method: 'POST', body: JSON.stringify(list || []) })
         .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); })
         .then(function () {
@@ -12172,7 +12172,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       try {
         while (auto.paused && auto.on) await sleep(1000);
         if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
-        var q = await (await api('/api/queue?bg=1')).json(), L = q.orders || [];
+        var q = await (await api('/api/queue?bg=1&tempo=1')).json(), L = q.orders || [];
         state.hdOn = !!q.hd;
         for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
         while (auto.promoBusy && auto.on) await sleep(500);
