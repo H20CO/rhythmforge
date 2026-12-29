@@ -489,6 +489,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       <label class="row" title="Speed of the slow part. The fast part is linked: 50% slow = 200% fast, 25% slow = 400% fast."><span>Slow speed</span><input type="range" data-k="timing.rampSlow" min="0.2" max="1" step="0.05"><output id="rampOut"></output></label>
       <label class="row" title="Chance a normal shot gets a fast–slow–fast arc ramp."><span>Arc ramps</span><input type="range" data-k="timing.rampProb" min="0" max="1" step="0.05"><output></output></label>
       <label class="row" title="How much of each arc-ramped shot plays at the slow speed. The rest is split between the fast start and the fast end."><span>Slow part of shot</span><input type="range" data-k="timing.rampSlowPart" min="0.2" max="0.95" step="0.05"><output data-pct="1"></output></label>
+      <label class="row" title="No clip ever plays faster than this, whatever the style asks for. Matching a clip's movement to the beat stays below three quarters of it."><span>Fastest speed</span><select data-k="timing.maxSpeed" data-num><option value="1.5">1.5x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="0">No limit</option></select></label>
       <label class="row" title="Longest the fast start and the fast end may each last. Long shots then stay slow for longer instead of running fast for longer."><span>Fast parts at most</span><select data-k="timing.rampFastMax" data-num><option value="0">No limit</option><option value="0.25">¼ beat</option><option value="0.5">½ beat</option><option value="1">1 beat</option><option value="2">2 beats</option></select></label>
       <label class="row" title="Velocity shots: one clip held across several beats whose speed kicks on every beat and eases down. Chance per bar in mid and loud passages."><span>Velocity shots</span><input type="range" data-k="timing.velProb" min="0" max="1" step="0.05"><output></output></label>
       <label class="row" title="How long a velocity shot lasts, and how fast it kicks on each beat."><span>Velocity length</span><select data-k="timing.velBeats" data-num><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats</option><option value="16">16 beats</option></select><span>kick</span><input type="number" data-k="timing.velFast" min="1.5" max="8" step="0.5" title="Speed at the moment of each beat (×)">×</label>
@@ -1482,6 +1483,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         motionSync: 0.7, syncPanels: true, syncPrefer: 0.6,                // share of shots whose clip has a measured bounce that get it landed on the beats                  // the last two beats before a drop repeat in shorter and shorter slices
         rampSlowPart: 0.6,              // share of the shot that plays slow (the rest is split between the fast start and end)
         rampFastMax: 1,                 // the fast start / end each last at most this many beats (0 = no limit), so long shots stay mostly slow
+        maxSpeed: 2,                    // no clip ever plays faster than this (0 = no limit)
         velProb: 0.25, velBeats: 4, velFast: 3.5, // velocity shot: a longer shot whose speed kicks on every beat and eases down
         velKick: 0.5,                   // share of each beat the velocity kick takes before it settles at the slow speed
         rampSmooth: 'flow',        // export only: 'off' | 'mix' (frame blending) | 'blur' (blending + motion blur) | 'flow' (pixel motion in slow parts + motion blur)
@@ -2235,7 +2237,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
    * @param pins      optional {"slot@frame": {clipId, srcIn}} locked shots carried across re-rolls
    */
   function plan(an, st, clips, settings, pins) {
-    var S = merge(defaults(), settings || {}), fps = S.comp.fps, W = S.comp.w, H = S.comp.h;
+    var S = merge(defaults(), settings || {}), fps = S.comp.fps, W = S.comp.w, H = S.comp.h; RF.maxSync = S.timing.maxSpeed > 0 ? Math.max(1.2, S.timing.maxSpeed * 0.75) : 0;
+    if (fps > 45 && !S.f60) { S.f60 = true; S.fx.trans.frames = Math.round(S.fx.trans.frames * fps / 30); S.layout.transFrames = Math.round(S.layout.transFrames * fps / 30); }   // lengths are given in 30 fps frames
     // Story scenes that dive into a photo hand over to that clip at that frame: pin the first main shot after them.
     if (S.story && S.story.on && S.story.beats) {
       var pinsCopy = {}, pk;
@@ -2366,12 +2369,13 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         marks.push(D);
         s.ramp = { mode: 'beat', slow: clamp(T.rampSlow, 0.1, 1), fast: clamp(T.velFast, 1.2, 8), k: clamp(T.velKick === undefined ? 1 : T.velKick, 0.1, 1), marks: marks };
       }
+      var cap = T.maxSpeed > 0 ? Math.max(1.2, T.maxSpeed) : 99; if (s.ramp) s.ramp.fast = Math.min(s.ramp.fast, cap);
       var rollRamp = rand(); // drawn for every shot so timing stays identical across clip folders
       if (!storyHand && !s.freeze && !s.ramp && s.beats >= 1.9 && rollRamp < T.rampProb) {
         // f = share of the shot taken by EACH fast end. Capped in beats so a long shot gets a longer slow middle, not longer fast parts.
         var fEnd = clamp((1 - (T.rampSlowPart === undefined ? 0.6 : T.rampSlowPart)) / 2, 0, 0.5);
         if (T.rampFastMax > 0) fEnd = Math.min(fEnd, T.rampFastMax * beatLen / D);
-        s.ramp = { slow: clamp(T.rampSlow, 0.1, 1), fast: 1 / clamp(T.rampSlow, 0.1, 1), f: fEnd };
+        s.ramp = { slow: clamp(T.rampSlow, 0.1, 1), fast: Math.min(cap, 1 / clamp(T.rampSlow, 0.1, 1)), f: fEnd };
       }
       var prevS = lastInSlot[s.slot];
       if (!storyHand && F.trans.on && F.trans.types.length && !s.first && prevS && prevS.seg === s.seg && D > (F.trans.frames + 2) / fps && rand() < F.trans.prob * F.intensity) {
@@ -3185,9 +3189,9 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var a = srcTime(s, t);
     q = q || {};
     var fillOn = mode === 'flow' && q.fill && fps > (clipFps || 30) * 1.15;   // the export has more frames than the clip: make the missing ones
-    if (s.still || mode === 'off' || (!(s.ramp || s.slow || s.hitmap) && !fillOn)) return [{ src: a, w: 1 }];
-    var v = srcSpeed(s, t), cf = clipFps || 30, out = [], i, sh = clamp((q.shutter || 270) / 360, 0.1, 1), mx = Math.max(2, q.max || 8);
-    if (v > 1.15 && (mode === 'blur' || mode === 'flow')) {
+    if (s.still || mode === 'off' || (!(s.ramp || s.slow || s.hitmap) && !fillOn && !q.all)) return [{ src: a, w: 1 }];
+    var v = srcSpeed(s, t), cf = clipFps || 30, out = [], i, sh = clamp((q.shutter || 270) / 360, 0.1, 1.5), own = !!q.all && mode === 'flow', mx = Math.max(2, q.max || 8);
+    if ((v > 1.15 || (own && v > 0.55)) && (mode === 'blur' || mode === 'flow')) {   // own: the clip's own movement gets a shutter too, at any speed
       var span = (srcTime(s, t + 1 / fps) - a) * sh, k = Math.round(clamp(span * cf * (mx > 8 ? 2 : 1), 2, mx)), tot = 0; // more samples than source frames: sub-frame moments blend neighbours
       for (i = 0; i < k; i++) { var f = (i + 0.5) / k, w = q.gauss === false ? 1 : Math.exp(-0.5 * Math.pow((f - 0.5) / 0.25, 2)); out.push({ src: a + span * f, w: w }); tot += w; }
       out.forEach(function (o) { o.w /= tot; });
@@ -3784,27 +3788,51 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     'float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }\n';
 
   function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  // light: the eye and a camera shutter add up light, not pixel numbers. Bright spots also carry more than "white", so they leave glowing streaks.
+  var QFX = 'vec3 lightIn(vec3 c){ c = pow(clamp(c, 0., 1.), vec3(2.2)); return c/(1.0 - 0.72*c); } vec3 lightOut(vec3 c){ c = c/(1.0 + 0.72*c); return pow(max(c, 0.), vec3(1.0/2.2)); }\n' +
+    'float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n' +
+    // Catmull-Rom scaling (keeps edges crisp where plain scaling smears them) + sharpening that never overshoots its surroundings
+    'vec3 sharpTex(sampler2D tx, vec2 uv, float lod, float amt){ vec2 sz = vec2(textureSize(tx, int(floor(lod + 0.5)))); float L = floor(lod + 0.5); vec2 sp = uv*sz, t1 = floor(sp - 0.5) + 0.5, f = sp - t1;' +
+    ' vec2 w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f), w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f), w12 = w1 + w2, o12 = w2/w12;' +
+    ' vec2 a = (t1 - 1.0)/sz, b = (t1 + o12)/sz, c = (t1 + 2.0)/sz;' +
+    ' vec3 N = textureLod(tx, vec2(b.x, a.y), L).rgb, W = textureLod(tx, vec2(a.x, b.y), L).rgb, C = textureLod(tx, b, L).rgb, E = textureLod(tx, vec2(c.x, b.y), L).rgb, S = textureLod(tx, vec2(b.x, c.y), L).rgb;' +
+    ' float wn = w12.x*w0.y, ww = w0.x*w12.y, wc = w12.x*w12.y, we = w3.x*w12.y, wsS = w12.x*w3.y; vec3 r = (N*wn + W*ww + C*wc + E*we + S*wsS)/(wn + ww + wc + we + wsS);' +
+    ' vec3 lo = min(C, min(min(N, S), min(W, E))), hi = max(C, max(max(N, S), max(W, E))), avg = (N + S + W + E)*0.25; r += (r - avg)*amt; vec3 room = (hi - lo)*0.12; return clamp(r, max(lo - room, 0.), min(hi + room, 1.)); }\n';
+  // background: crop to the panel (in light), two wide Gaussian passes at small size, then a smooth draw with a shadow under the clip
+  var FS_BGIN = HEAD + QFX + 'uniform sampler2D uTex; uniform vec2 uK; uniform float uLod, uMirror; void main(){ vec2 q = (vUv - 0.5)*uK; q.x *= uMirror; vec2 p = q + 0.5, d = 0.6/vec2(textureSize(uTex, int(uLod)));' +
+    ' vec3 c = vec3(0.); for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) c += lightIn(textureLod(uTex, mir(p + d*(vec2(float(i), float(j)) - 0.5)), uLod).rgb); o = vec4(c*0.25, 1.); }';
+  var FS_BGBLUR = HEAD + 'uniform sampler2D uTex; uniform vec2 uDir; uniform float uSig; void main(){ vec3 c = texture(uTex, vUv).rgb; float s = 1.0; for (int i = 1; i <= 34; i++) { float x = float(i)*2.0 - 0.5; if (x > uSig*3.0) break;' +
+    ' float w = 2.0*exp(-0.5*x*x/(uSig*uSig)); c += (texture(uTex, mir(vUv + uDir*x)).rgb + texture(uTex, mir(vUv - uDir*x)).rgb)*w; s += 2.0*w; } o = vec4(c/s, 1.); }';
+  var FS_BGOUT = HEAD + QFX + 'uniform sampler2D uTex; uniform vec2 uComp; uniform vec4 uCell, uFit4; uniform float uDim, uOpacity, uShade, uShadeA, uSeed, uFlash; void main(){ vec2 p = vUv*uComp, lc = (p - uCell.xy)/uCell.zw + 0.5; vec3 c = lightOut(texture(uTex, lc).rgb);' +
+    ' float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = clamp(mix(vec3(l), c, 1.18), 0., 1.)*uDim; vec2 d = abs(p - uFit4.xy) - uFit4.zw*0.5; float sd = length(max(d, 0.));' +
+    ' c *= 1.0 - uShadeA*exp(-sd/uShade); vec2 v = lc - 0.5; c *= 1.0 - 0.35*smoothstep(0.35, 0.75, length(v)); c = mix(c, vec3(1.), uFlash);' +
+    ' c += (ign(gl_FragCoord.xy + uSeed) + ign(gl_FragCoord.yx*1.37 + uSeed*2.1) - 1.0)/255.0; o = vec4(c*uOpacity, uOpacity); }';   // tiny noise: no stripes in dark, smooth areas
+  var FS_LADD = HEAD + QFX + 'uniform sampler2D uTex; uniform float uK; void main(){ o = vec4(lightIn(texture(uTex, vUv).rgb)*uK, uK); }';
+  var FS_LOUT = HEAD + QFX + 'uniform sampler2D uTex; void main(){ vec4 a = texture(uTex, vUv); o = vec4(lightOut(a.rgb/max(a.a, 1e-4)) + (ign(gl_FragCoord.xy) - 0.5)/255.0, 1.); }';
   var FS_SHOT = HEAD + [
     'uniform sampler2D uTex; uniform vec2 uComp, uSrc, uOff; uniform vec4 uCell;',
     'uniform float uScale, uRot, uMirror, uOpacity, uLod, uFit, uRadius, uFlash, uDim, uColor;',
     'uniform vec3 uBlur, uMeanS, uMeanT, uRatio; uniform float uBlurN, uGauss;',
-    'uniform float uMask, uMaskP, uMaskSeed, uLeak;',
+    'uniform float uMask, uMaskP, uMaskSeed, uLeak, uLin, uSharp;',
+    QFX,
     // orthonormal opponent space: brightness, warm-cool, magenta-green
     'const mat3 M = mat3(0.57735,0.70711,0.40825, 0.57735,0.0,-0.81650, 0.57735,-0.70711,0.40825);',
     'vec2 srcUV(vec2 p, float z){ vec2 q = p - uCell.xy - uOff; float c = cos(uRot), s = sin(uRot);',
     '  q = vec2(c*q.x + s*q.y, -s*q.x + c*q.y) / (uScale*z); q.x *= uMirror; return q/uSrc + 0.5; }',
     'vec4 samp(vec2 uv){ float a = 1.0; if (uFit > 0.5) { vec2 d = step(vec2(0.), uv)*step(uv, vec2(1.)); a = d.x*d.y; }',
-    '  return vec4(textureLod(uTex, mir(uv), uLod).rgb, a); }',
+    // the last pixel rows of a video can carry a green or black line from the decoder: never shown
+    '  vec2 im = 2.5/uSrc; uv = clamp(mir(uv), im, 1.0 - im); if (uSharp > 0.0) return vec4(sharpTex(uTex, uv, uLod, uSharp), a);',
+    '  return vec4(textureLod(uTex, uv, uLod).rgb, a); }',
     'void main(){ vec2 p = vUv*uComp; vec4 acc = vec4(0.); vec2 lc = (p - uCell.xy)/uCell.zw + 0.5; float shard = 1.0;',
     // panel shards: the frame breaks into offset rectangles that pop in one by one and slide home
     '  if (uMask > 3.5 && uMask < 4.5) { vec2 g = floor(lc*vec2(5.0, 4.0)); float h = hash2(g + uMaskSeed), l = clamp((uMaskP - h*0.55)/0.4, 0., 1.);',
     '    shard = l > 0.0 ? 1.0 : 0.0; float e = 1.0 - pow(1.0 - l, 3.0); p += (vec2(hash2(g + 7.1 + uMaskSeed), hash2(g + 3.3 + uMaskSeed)) - 0.5)*uCell.zw*0.18*(1.0 - e); }',
-    '  int n = (length(uBlur.xy) + abs(uBlur.z)) > 0.001 ? int(uBlurN) : 1; float j = hash2(gl_FragCoord.xy), ws = 0.;',
+    '  int n = (length(uBlur.xy) + abs(uBlur.z)) > 0.001 ? int(uBlurN) : 1; float j = uLin > 0.5 ? ign(gl_FragCoord.xy) : hash2(gl_FragCoord.xy), ws = 0.; bool ln = uLin > 0.5 && n > 1;',
     // samples spread over the shutter with a per-pixel offset; Gaussian weights give soft streak ends instead of hard-edged copies
     '  for (int i = 0; i < 64; i++) { if (i >= n) break; float f = n > 1 ? (float(i) + j)/float(n) : 0.5;',
     '    float w = uGauss > 0.5 ? exp(-0.5*pow((f - 0.5)/0.2, 2.0)) : 1.0;',
-    '    vec4 s = samp(srcUV(p + uBlur.xy*(f-0.5), 1.0 + uBlur.z*f)); acc += vec4(s.rgb*s.a, s.a)*w; ws += w; }',
-    '  acc /= max(ws, 1e-4); vec3 col = acc.a > 0.0 ? acc.rgb/acc.a : vec3(0.);',
+    '    vec4 s = samp(srcUV(p + uBlur.xy*(f-0.5), 1.0 + uBlur.z*f)); if (ln) s.rgb = lightIn(s.rgb); acc += vec4(s.rgb*s.a, s.a)*w; ws += w; }',
+    '  acc /= max(ws, 1e-4); vec3 col = acc.a > 0.0 ? acc.rgb/acc.a : vec3(0.); if (ln) col = lightOut(col);',
     '  vec3 t = (M*col - uMeanS)*uRatio + uMeanT; col = mix(col, clamp(transpose(M)*t, 0., 1.), uColor);',
     '  float m = 1.0, P = uMaskP;',
     '  if (uMask > 0.5) {',
@@ -3827,19 +3855,21 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   ].join('\n');
 
   var FS_CAM = HEAD + [
-    'uniform sampler2D uTex; uniform vec2 uComp; uniform vec4 uCam0, uCam1; uniform vec4 uTilt; uniform float uChroma, uGlitch, uSeed, uShutter, uCamN, uGauss, uAngle;',
+    'uniform sampler2D uTex; uniform vec2 uComp; uniform vec4 uCam0, uCam1; uniform vec4 uTilt; uniform float uChroma, uGlitch, uSeed, uShutter, uCamN, uGauss, uAngle, uLin, uSharp;',
+    QFX,
     'vec2 camUV(vec2 p, vec4 cam, float z, vec2 tl){ vec2 q = p - uComp*0.5; q /= 1.0 + dot(tl, q/uComp); q -= cam.yz; float c = cos(cam.w), s = sin(cam.w);',
     '  q = vec2(c*q.x + s*q.y, -s*q.x + c*q.y)/(cam.x*z); return (q + uComp*0.5)/uComp; }',
     'void main(){ vec2 p = vUv*uComp; float ca = uChroma;',
     '  if (uGlitch > 0.0) { float row = floor(vUv.y*(14.0 + 22.0*hash(uSeed))); float h = hash(row + uSeed*17.0);',
     '    if (h > 0.55) p.x += (hash(row*3.1 + uSeed) - 0.5)*uComp.x*0.16*uGlitch; ca += 0.012*uGlitch*h; }',
-    '  int n = uShutter > 0.5 ? int(uCamN) : 1; vec3 acc = vec3(0.); float j = hash2(gl_FragCoord.xy + 7.1), ws = 0.;',
+    '  int n = uShutter > 0.5 ? int(uCamN) : 1; vec3 acc = vec3(0.); float j = uLin > 0.5 ? ign(gl_FragCoord.xy + 7.1) : hash2(gl_FragCoord.xy + 7.1), ws = 0.; bool ln = uLin > 0.5 && n > 1;',
+    '  if (n == 1 && uSharp > 0.0 && ca < 0.00005) { o = vec4(sharpTex(uTex, mir(camUV(p, uCam1, 1.0, uTilt.zw)), 0., uSharp), 1.); return; }',
     // the shutter covers uAngle/360 of the move from the last frame to this one, centred on its end; Gaussian weights, per-pixel jitter
     '  for (int i = 0; i < 48; i++) { if (i >= n) break; float f = n > 1 ? 1.0 - uAngle*(1.0 - (float(i) + j)/float(n)) : 1.0;',
     '    float w = (n > 1 && uGauss > 0.5) ? exp(-0.5*pow(((float(i) + j)/float(n) - 0.5)/0.22, 2.0)) : 1.0;',
     '    vec4 cam = mix(uCam0, uCam1, f); vec2 tl = mix(uTilt.xy, uTilt.zw, f);',
-    '    acc.r += texture(uTex, mir(camUV(p, cam, 1.0 + ca, tl))).r*w; acc.g += texture(uTex, mir(camUV(p, cam, 1.0, tl))).g*w; acc.b += texture(uTex, mir(camUV(p, cam, 1.0 - ca, tl))).b*w; ws += w; }',
-    '  o = vec4(acc/max(ws, 1e-4), 1.); }'
+    '    vec3 s = vec3(texture(uTex, mir(camUV(p, cam, 1.0 + ca, tl))).r, texture(uTex, mir(camUV(p, cam, 1.0, tl))).g, texture(uTex, mir(camUV(p, cam, 1.0 - ca, tl))).b); acc += (ln ? lightIn(s) : s)*w; ws += w; }',
+    '  acc /= max(ws, 1e-4); o = vec4(ln ? lightOut(acc) : acc, 1.); }'
   ].join('\n');
 
   var FS_BRIGHT = HEAD + 'uniform sampler2D uTex; uniform float uThr, uSatBoost; void main(){ vec3 c = texture(uTex, vUv).rgb; float l = max(c.r, max(c.g, c.b));' +
@@ -3995,7 +4025,21 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   };
 
   /** Upload the current frame of a <video>/<img>/<canvas>. mips = needed for blurred backgrounds. */
+  var QL = function (k) { return !(RF.q && RF.q[k] === false); };
+  Renderer.prototype.hqOk = function () { if (this._hq === undefined) { try { this._hq = !!this.gl.getExtension('EXT_color_buffer_float'); if (this._hq) { this.pBgIn = this._prog(FS_BGIN); this.pBgBlur = this._prog(FS_BGBLUR); this.pBgOut = this._prog(FS_BGOUT); this.pLAdd = this._prog(FS_LADD); this.pLOut = this._prog(FS_LOUT); } } catch (e) { this._hq = false; } } return this._hq; };
+  /** The clip, cropped to the panel and blurred with a real Gaussian (in light, at small size: the blur is far wider than the lost detail). */
+  Renderer.prototype._bgTex = function (n, rec, info, r, mirror) {
+    var gl = this.gl, long = 400, a = r.w / r.h, bw = Math.max(8, Math.round(a >= 1 ? long : long * a)), bh = Math.max(8, Math.round(a >= 1 ? long / a : long)), P = this.bgp = this.bgp || [], q = P[n];
+    if (!q || q.a.w !== bw || q.a.h !== bh) { if (q) [q.a, q.b].forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); q = P[n] = { a: this._ffbo(bw, bh), b: this._ffbo(bw, bh) }; }
+    var sa = info.w / info.h, zoom = 1.12, kx = (sa > a ? a / sa : 1) / zoom, ky = (sa > a ? 1 : sa / a) / zoom, lod = rec.mips ? Math.max(0, Math.log2(Math.max(info.w * kx / bw, 1))) : 0, u, self = this;
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+    u = this._pass(this.pBgIn, q.a, [['uTex', rec.t]]); gl.uniform2f(u.uK, kx, ky); gl.uniform1f(u.uLod, Math.round(lod)); gl.uniform1f(u.uMirror, mirror ? -1 : 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    var sig = Math.max(4, Math.min(bw, bh) * (RF.q && RF.q.bgSig || 0.075));
+    [[q.b, q.a, 1, 0], [q.a, q.b, 0, 1]].forEach(function (s) { u = self._pass(self.pBgBlur, s[0], [['uTex', s[1].t]]); gl.uniform2f(u.uDir, s[2] / bw, s[3] / bh); gl.uniform1f(u.uSig, sig); gl.drawArrays(gl.TRIANGLES, 0, 3); });
+    return q.a.t;
+  };
   Renderer.prototype.upload = function (key, el, w, h, mips) {
+    if (QL('sharp') || QL('bg')) mips = true;
     var gl = this.gl, r = this.tex[key];
     if (r && r.f) { this.drop(key); r = null; } // was a blend target; start over as a plain texture
     if (!r) {
@@ -4011,7 +4055,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     r.w = w; r.h = h; r.mips = !!mips;
     return r;
   };
-  Renderer.prototype.drop = function (key) { var r = this.tex[key]; if (r) { this.gl.deleteTexture(r.t); if (r.f) this.gl.deleteFramebuffer(r.f); delete this.tex[key]; } };
+  Renderer.prototype.drop = function (key) { var r = this.tex[key]; if (r) { this.gl.deleteTexture(r.t); if (r.f) this.gl.deleteFramebuffer(r.f); if (r.lt) { this.gl.deleteTexture(r.lt); this.gl.deleteFramebuffer(r.lf); } delete this.tex[key]; } };
 
   /**
    * Weighted blend of several source frames into one texture (frame blending / motion blur for
@@ -4027,13 +4071,15 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     if (!this.scratch) { this.scratch = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.scratch); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
     gl.bindTexture(gl.TEXTURE_2D, this.scratch);
     try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el); } catch (e) { return r; }
-    gl.bindVertexArray(this.vao); gl.disable(gl.SCISSOR_TEST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, r.f); gl.viewport(0, 0, aw, ah);
+    gl.bindVertexArray(this.vao); gl.disable(gl.SCISSOR_TEST); if (QL('sharp') || QL('bg')) mips = true;
+    var hq = QL('mb') && this.hqOk(); if (hq && !r.lt) { var hb = this._ffbo(aw, ah); r.lt = hb.t; r.lf = hb.f; }   // added up in 16 bit and in light: with 8 bit every sample was rounded, which left bands and dull colours
+    gl.bindFramebuffer(gl.FRAMEBUFFER, hq ? r.lf : r.f); gl.viewport(0, 0, aw, ah);
     if (first) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.useProgram(this.pCopy.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.scratch); gl.uniform1i(this.pCopy.u.uTex, 0); gl.uniform1f(this.pCopy.u.uK, weight);
+    var pc = hq ? this.pLAdd : this.pCopy; gl.useProgram(pc.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.scratch); gl.uniform1i(pc.u.uTex, 0); gl.uniform1f(pc.u.uK, weight);
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
     if (last) {
+      if (hq) { gl.bindFramebuffer(gl.FRAMEBUFFER, r.f); gl.viewport(0, 0, aw, ah); gl.useProgram(this.pLOut.p); gl.bindTexture(gl.TEXTURE_2D, r.lt); gl.uniform1i(this.pLOut.u.uTex, 0); gl.drawArrays(gl.TRIANGLES, 0, 3); }
       gl.bindTexture(gl.TEXTURE_2D, r.t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
       if (mips) gl.generateMipmap(gl.TEXTURE_2D);
@@ -4070,14 +4116,17 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     ' for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { if (i == 0 && j == 0) continue; vec2 f = texture(uF, vUv + vec2(float(i), float(j)) * uPx * 2.).xy; float c = cost(f); if (c < bc - 0.002) { bc = c; best = f; } }' +
     ' o = vec4(best, 0., 1.); }';
   // the in-between frame: each picture moved part of the way along its motion, mixed, trusting whichever side isn't hidden
-  var FS_FWARP = HEAD + 'uniform sampler2D uImA, uImB, uF01, uF10; uniform float uT; uniform vec2 uPx;' +
+  var FS_FWARP = HEAD + 'uniform sampler2D uImA, uImB, uF01, uF10; uniform float uT, uSafe; uniform vec2 uPx;' +
     'void main(){ float t = uT; vec2 f01 = texture(uF01, vUv).xy, f10 = texture(uF10, vUv).xy;' +
     ' vec2 ft0 = -(1. - t) * t * f01 + t * t * f10, ft1 = (1. - t) * (1. - t) * f01 - t * (1. - t) * f10;' +
     ' vec2 p0 = vUv + ft0, p1 = vUv + ft1; vec4 a = texture(uImA, p0), b = texture(uImB, p1);' +
     ' vec2 g0 = texture(uF01, p0).xy; vec2 e0 = (g0 + texture(uF10, p0 + g0).xy) / uPx;' +
     ' vec2 g1 = texture(uF10, p1).xy; vec2 e1 = (g1 + texture(uF01, p1 + g1).xy) / uPx;' +
     ' float w0 = (1. - t) * exp(-dot(e0, e0) * 0.25) + 1e-3, w1 = t * exp(-dot(e1, e1) * 0.25) + 1e-3;' +
-    ' o = (a * w0 + b * w1) / (w0 + w1); }';
+    ' vec4 m = (a * w0 + b * w1) / (w0 + w1); if (uSafe < 0.5) { o = m; return; }' +
+    ' float cf = 0., cw = 0.; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 q = vUv + vec2(float(i), float(j))*uPx*2.6; vec2 u0 = texture(uF01, q).xy, u1 = texture(uF10, q).xy;' +
+    '  vec2 r0 = (u0 + texture(uF10, q + u0).xy)/uPx, r1 = (u1 + texture(uF01, q + u1).xy)/uPx; float gw = exp(-float(i*i + j*j)*0.18); cf += gw*0.5*(exp(-dot(r0, r0)*0.3) + exp(-dot(r1, r1)*0.3)); cw += gw; } cf /= cw;' +   // trusted by area, not pixel by pixel
+    ' vec4 A = texture(uImA, vUv), B = texture(uImB, vUv); vec4 far = uSafe > 1.5 ? mix(A, B, t) : (t < 0.5 ? A : B); o = mix(far, m, smoothstep(0.55, 0.85, cf)); }';
   Renderer.prototype.flowOk = function () {
     if (this._flowOk === undefined) { try { this._flowOk = !!this.gl.getExtension('EXT_color_buffer_float'); if (this._flowOk) { this.pFLuma = this._prog(FS_FLUMA); this.pFGrad = this._prog(FS_FGRAD); this.pFLK = this._prog(FS_FLK); this.pFSmooth = this._prog(FS_FSMOOTH); this.pFWarp = this._prog(FS_FWARP); this.pFPick = this._prog(FS_FPICK); } } catch (e) { this._flowOk = false; } }
     return this._flowOk;
@@ -4091,7 +4140,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     return { f: f, t: t, w: w, h: h };
   };
   /** Frame in between el A and el B at 0 < t < 1 (pixel motion), written to texture `key`, like accumulate. */
-  Renderer.prototype.interpolate = function (key, elA, elB, w, h, t, mips) {
+  Renderer.prototype.interpolate = function (key, elA, elB, w, h, t, mips, acc) {   // acc = {ts, ws, first, last}: several in-between moments added up into one frame (the streaks of a sped-up shot)
+    if (QL('sharp') || QL('bg')) mips = true;
     var gl = this.gl, self = this, k = Math.min(1, 1920 / Math.max(w, h)), aw = Math.max(2, Math.round(w * k)), ah = Math.max(2, Math.round(h * k));
     var r = this.tex[key];
     if (!r || !r.f || r.aw !== aw || r.ah !== ah) { if (r) this.drop(key); var fb = this._fbo(aw, ah); r = this.tex[key] = { t: fb.t, f: fb.f, aw: aw, ah: ah, w: w, h: h }; }
@@ -4137,7 +4187,17 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         prevF = buf[1]; cur[dir] = prevF;
       }
     }
-    pass(this.pFWarp, r, aw, ah, function (u) { bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); gl.uniform1f(u.uT, t); gl.uniform2f(u.uPx, 1 / LV[0].w, 1 / LV[0].h); });
+    if (acc && this.hqOk()) {
+      if (!r.lt) { var ab = this._ffbo(aw, ah); r.lt = ab.t; r.lf = ab.f; } var tmp = this.sweepB; if (!tmp || tmp.w !== aw || tmp.h !== ah) { if (tmp) { gl.deleteTexture(tmp.t); gl.deleteFramebuffer(tmp.f); } tmp = this.sweepB = this._fbo(aw, ah); }
+      if (acc.first) { gl.bindFramebuffer(gl.FRAMEBUFFER, r.lf); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+      acc.ts.forEach(function (tt, qi) {
+        pass(self.pFWarp, tmp, aw, ah, function (u) { bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); gl.uniform1f(u.uT, tt); gl.uniform1f(u.uSafe, 2); gl.uniform2f(u.uPx, 1 / LV[0].w, 1 / LV[0].h); });
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); pass(self.pLAdd, { f: r.lf }, aw, ah, function (u) { bind(0, tmp.t, u.uTex); gl.uniform1f(u.uK, acc.ws[qi]); }); gl.disable(gl.BLEND);
+      });
+      gl.activeTexture(gl.TEXTURE0); if (!acc.last) return r;
+      pass(this.pLOut, r, aw, ah, function (u) { bind(0, r.lt, u.uTex); });
+    }
+    else pass(this.pFWarp, r, aw, ah, function (u) { gl.uniform1f(u.uSafe, QL('mb') ? 1 : 0); bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); gl.uniform1f(u.uT, t); gl.uniform2f(u.uPx, 1 / LV[0].w, 1 / LV[0].h); });
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, r.t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     r.ok = true; r.mips = !!mips; r.w = w; r.h = h;
@@ -4214,9 +4274,11 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var gl = this.gl, C = plan.comp, s = this.w / C.w, F = plan.settings.fx, u, i, self = this;
     // motion blur quality: samples per blurred pixel (1 draft .. 4 max), shutter angle, Gaussian or box weighting. The live preview stays at "good" at most.
     var BF = F.blur || {}, q = Math.round(clamp01((BF.quality || 2) / 4) * 4) || 2; if (!this.exporting) q = Math.min(q, 2);
-    var BQ = { shot: [8, 16, 32, 64][q - 1], cam: [6, 12, 24, 48][q - 1], gauss: BF.shape === 'box' ? 0 : 1, angle: Math.max(0.1, Math.min(1, (BF.shutter || 270) / 360)) }; // 360 = the whole move since the last frame
+    var BQ = { shot: [8, 16, 32, 64][q - 1], cam: [6, 12, 24, 48][q - 1], gauss: BF.shape === 'box' ? 0 : 1, angle: Math.max(0.1, Math.min(1.5, (BF.shutter || 270) / 360)), k: BF.amt > 0 ? Math.min(2, BF.amt) : 1 }; // 360 = the whole move since the last frame
     gl.bindVertexArray(this.vao);
 
+    var hqBg = QL('bg') && this.hqOk(), hqMb = QL('mb') ? 1 : 0, hqSh = QL('sharp'), bgT = {};
+    if (hqBg) st.layers.forEach(function (L, n) { var inf = L.shot.fit === 'fitBlur' && lookup(L), rc = inf && self.tex[inf.key]; if (rc && rc.ok) bgT[n] = self._bgTex(n, rc, inf, L.rect, L.shot.mirror); });
     // ---- 1. scene ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.f); gl.viewport(0, 0, this.w, this.h);
     gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4239,8 +4301,10 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       gl.uniform4f(u.uCell, r.cx, r.cy, r.w, r.h); gl.uniform2f(u.uSrc, sw, shh);
       gl.uniform1f(u.uScale, base * (mode === 'bg' ? 1.12 : mode === 'fit' && L.k > 1 ? (L.k < 1.25 ? 1 + (L.k - 1) * 0.3 : L.k - 0.175) : L.k)); gl.uniform2f(u.uOff, mode === 'bg' ? 0 : dx + L.ox, mode === 'bg' ? 0 : dy + L.oy);
       gl.uniform1f(u.uRot, mode === 'bg' ? 0 : L.rot); gl.uniform1f(u.uMirror, sh.mirror ? -1 : 1); gl.uniform1f(u.uOpacity, L.opacity);
-      gl.uniform1f(u.uLod, mode === 'bg' ? 5.5 : 0); gl.uniform1f(u.uFit, mode === 'fit' ? 1 : 0); gl.uniform1f(u.uFlash, L.flash); gl.uniform1f(u.uDim, mode === 'bg' ? 0.5 : 1);
-      gl.uniform3f(u.uBlur, mode === 'bg' ? 0 : L.blurX, mode === 'bg' ? 0 : L.blurY, mode === 'bg' ? 0 : L.blurZoom); gl.uniform1f(u.uBlurN, BQ.shot); gl.uniform1f(u.uGauss, BQ.gauss);
+      var ppx = base * (L.k || 1) * s, rcT = info && self.tex[info.key], still1 = !(Math.abs(L.blurX) + Math.abs(L.blurY) + Math.abs(L.blurZoom) > 0.001);   // screen pixels per clip pixel
+      gl.uniform1f(u.uLin, hqMb); gl.uniform1f(u.uSharp, hqSh && mode !== 'bg' && still1 && info ? (ppx > 1.15 ? Math.min(0.75, 0.35 + 0.25 * (ppx - 1)) : 0.3) : 0);
+      gl.uniform1f(u.uLod, mode === 'bg' ? 5.5 : hqSh && rcT && rcT.mips && ppx < 0.75 ? Math.max(0, Math.log2(1 / ppx) - 0.4) : 0); gl.uniform1f(u.uFit, mode === 'fit' ? 1 : 0); gl.uniform1f(u.uFlash, L.flash); gl.uniform1f(u.uDim, mode === 'bg' ? 0.5 : 1);
+      gl.uniform3f(u.uBlur, mode === 'bg' ? 0 : L.blurX * BQ.k, mode === 'bg' ? 0 : L.blurY * BQ.k, mode === 'bg' ? 0 : L.blurZoom * BQ.k); gl.uniform1f(u.uBlurN, BQ.shot); gl.uniform1f(u.uGauss, BQ.gauss);
       var bgm = mode === 'bg';
       gl.uniform1f(u.uMask, L.mask || 0); gl.uniform1f(u.uMaskP, L.maskP === undefined ? 1 : L.maskP); gl.uniform1f(u.uMaskSeed, (L.maskSeed || 0) % 97); gl.uniform1f(u.uLeak, bgm ? 0 : (L.leak || 0));
       var c = info && info.color;
@@ -4255,7 +4319,15 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     for (i = 0; i < st.layers.length; i++) {
       var L = st.layers[i], info = lookup(L), rec = info && this.tex[info.key], tex = rec && rec.ok ? rec.t : this.blank;
       if (!rec || !rec.ok) info = null;
-      if (L.shot.fit === 'fitBlur' && info) { if (rec.mips) drawLayer(L, info, tex, 'bg'); drawLayer(L, info, tex, 'fit'); }
+      if (L.shot.fit === 'fitBlur' && info && bgT[i] && !(L.mask > 0.5) && !(L.leak > 0.001)) {
+        var rb = L.rect, sf = Math.min(rb.w / info.w, rb.h / info.h) * (L.k > 1 ? (L.k < 1.25 ? 1 + (L.k - 1) * 0.3 : L.k - 0.175) : L.k), ub = self.pBgOut.u;
+        gl.useProgram(self.pBgOut.p); gl.bindTexture(gl.TEXTURE_2D, bgT[i]); gl.uniform1i(ub.uTex, 0); gl.uniform2f(ub.uComp, C.w, C.h); gl.uniform4f(ub.uCell, rb.cx, rb.cy, rb.w, rb.h); gl.uniform4f(ub.uFit4, rb.cx + L.ox, rb.cy + L.oy, info.w * sf, info.h * sf);
+        gl.uniform1f(ub.uDim, 0.62 * (L.dim === undefined ? 1 : L.dim)); gl.uniform1f(ub.uOpacity, L.opacity); var osh = RF.q && RF.q.shade === 'v1'; gl.uniform1f(ub.uShade, (osh ? 0.035 : 0.16) * Math.min(C.w, C.h)); gl.uniform1f(ub.uShadeA, osh ? 0.5 : 0.2); gl.uniform1f(ub.uSeed, Math.round((st.t || 0) * 60) % 64 * 5.588); gl.uniform1f(ub.uFlash, L.flash);
+        var bx0 = Math.max(0, Math.floor((rb.cx - rb.w / 2) * s)), by0 = Math.max(0, Math.floor((rb.cy - rb.h / 2) * s)), bx1 = Math.min(self.w, Math.ceil((rb.cx + rb.w / 2) * s)), by1 = Math.min(self.h, Math.ceil((rb.cy + rb.h / 2) * s));
+        if (bx1 > bx0 && by1 > by0) { gl.scissor(bx0, by0, bx1 - bx0, by1 - by0); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+        gl.useProgram(self.pShot.p); drawLayer(L, info, tex, 'fit');
+      }
+      else if (L.shot.fit === 'fitBlur' && info) { if (rec.mips) drawLayer(L, info, tex, 'bg'); drawLayer(L, info, tex, 'fit'); }
       else drawLayer(L, info, tex, L.shot.fit === 'fit' && info ? 'fit' : 'fill');
     }
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
@@ -4266,7 +4338,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.uniform2f(u.uComp, C.w, C.h); gl.uniform4f(u.uCam0, c0.zoom, c0.x, c0.y, c0.rot); gl.uniform4f(u.uCam1, c1.zoom, c1.x, c1.y, c1.rot); gl.uniform4f(u.uTilt, c0.tx || 0, c0.ty || 0, c1.tx || 0, c1.ty || 0);
     gl.uniform1f(u.uChroma, st.chroma); gl.uniform1f(u.uGlitch, st.glitch); gl.uniform1f(u.uSeed, st.glitchSeed % 97); gl.uniform1f(u.uShutter, moving ? 1 : 0);
-    gl.uniform1f(u.uCamN, BQ.cam); gl.uniform1f(u.uGauss, BQ.gauss); gl.uniform1f(u.uAngle, BQ.angle);
+    gl.uniform1f(u.uLin, hqMb); gl.uniform1f(u.uSharp, hqSh ? 0.001 : 0); gl.uniform1f(u.uCamN, BQ.cam); gl.uniform1f(u.uGauss, BQ.gauss); gl.uniform1f(u.uAngle, BQ.angle);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // ---- 2c. cinematic: depth of field, pull-back card, letterbox ----
@@ -5672,13 +5744,13 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     [1, 2].forEach(function (stride) {
       [1, 2, 4].forEach(function (step) {
         var speed = m.period * stride / (step * beatLen), score = Math.abs(Math.log(speed)) + (step > 1 ? 10 * step : 0) + (stride > 1 ? 0.6 : 0) + (prefStep && step !== prefStep ? 0.5 : 0); // panels on screen together prefer the same step, so they move together
-        if (speed < 0.6 || speed > (step === 1 && stride === 1 ? 2.2 : 1.7) || (onlyStep && (step !== onlyStep || stride > 1))) return;   // a held moment: exactly one move per hit, so all panels go down and up together
+        if (speed < 0.6 || speed > Math.min(RF.maxSync || 9, step === 1 && stride === 1 ? 2.2 : 1.7) || (onlyStep && (step !== onlyStep || stride > 1))) return;   // a held moment: exactly one move per hit, so all panels go down and up together
         var need = Math.floor(D / (step * beatLen) + 1e-6) + 1, starts = [];
         for (var i = 0; i + (need - 1) * stride < pk.length; i++) starts.push(i);
         // skip stretches where the clip pauses or misses a move: they would look half as fast
         var even = starts.filter(function (a) { for (var q = a; q < a + (need - 1) * stride; q++) { var gq = (pk[q + 1] - pk[q]) / m.period; if (gq > 1.5 || gq < 0.6) return false; } return true; });
         if (even.length || onlyStep) starts = even;
-        starts = starts.filter(function (a) { for (var q = a; q < a + need - 1; q++) if ((pk[a + (q - a + 1) * stride] - pk[a + (q - a) * stride]) / (step * beatLen) > 2.6) return false; return true; });   // and never a sudden jerk
+        starts = starts.filter(function (a) { for (var q = a; q < a + need - 1; q++) if ((pk[a + (q - a + 1) * stride] - pk[a + (q - a) * stride]) / (step * beatLen) > (RF.maxSync ? RF.maxSync * 1.25 : 2.6)) return false; return true; });   // and never a sudden jerk
         if (!starts.length) return;
         if (!best || score < best.score) best = { score: score, stride: stride, step: step, need: need, starts: starts };
       });
@@ -7789,7 +7861,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     clearTimeout(planTimer);
     var an = state.audio.an, clips = eligible();
     if (!an || !clips.length) { state.plan = null; $('#planInfo').textContent = an ? 'Add clips to build the edit.' : (clips.length ? 'Choose a track to build the edit.' : ''); state.dirty = true; drawTimeline(); return; }
-    var pins = state.plan ? planner.collectPins(state.plan) : null;
+    var pins = state.plan ? planner.collectPins(state.plan) : null; if (state.pinsNext) { pins = state.pinsNext; state.pinsNext = null; }
     try { state.plan = planner.plan(an, state.audio.st, clips, state.settings, pins); }
     catch (e) { status(e.message, 'err'); return; }
     computeTarget();
@@ -9249,7 +9321,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           jobs.push((async function (e2, k, src, mips) {
             try {
               if (e2.el.readyState < 1) await new Promise(function (res) { e2.el.addEventListener('loadedmetadata', res, { once: true }); e2.el.addEventListener('error', res, { once: true }); });
-              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, (e2.clip.fps > 5 ? e2.clip.fps : 30), { fill: state.x.flowFill !== false, shutter: BFq.shutter, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
+              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, (e2.clip.fps > 5 ? e2.clip.fps : 30), { fill: state.x.flowFill !== false, shutter: BFq.shutter, all: !!BFq.all, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
               // samples that land on the same source frame are merged (same picture, weights added): identical result, fewer seeks
               var smp = [];
               smp0.forEach(function (x) { var sv = clamp(x.src, 0, lim), lst = smp[smp.length - 1]; if (lst && Math.abs(lst.src - sv) < 1 / 120) lst.w += x.w; else smp.push({ src: sv, w: x.w }); });
@@ -9268,6 +9340,19 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
                 if (hB.readyState < 1) await new Promise(function (res) { hB.addEventListener('loadedmetadata', res, { once: true }); hB.addEventListener('error', res, { once: true }); });
                 await Promise.all([media.seek(e2.el, smp[0].src), media.seek(hB, smp[1].src)]);
                 renderer.interpolate('s' + k, e2.el, hB, e2.clip.w, e2.clip.h, smp[1].w / (smp[0].w + smp[1].w), mips);
+                e2.shown = null; e2.blend = true;
+              } else if (!(RF.q && RF.q.mb === false) && plan.settings.timing.rampSmooth === 'flow' && renderer.interpolate && renderer.flowOk() && smp0.length > 1) { // sped-up shot: the movement between the source frames, drawn as a streak
+                var cfq = e2.clip.fps > 5 ? e2.clip.fps : 30, lo = clamp(smp0[0].src, 0, lim), hi = clamp(smp0[smp0.length - 1].src, 0, lim), md = (lo + hi) / 2, sg = Math.max(1e-4, (hi - lo) * 0.27), pr = [], p0 = Math.max(0, Math.floor(lo * cfq - 0.5));
+                for (var pi = p0; (pi + 0.5) / cfq < hi && pr.length < 8; pi++) pr.push(pi);
+                var per = Math.max(3, Math.min(8, Math.round(24 / Math.max(1, pr.length)))), jb = pr.map(function (pi) { var o = { a: (pi + 0.5) / cfq, b: (pi + 1.5) / cfq, ts: [], ws: [] }, x0 = Math.max(lo, o.a), x1 = Math.min(hi, o.b); for (var z = 0; z < per; z++) { var x = x0 + (x1 - x0) * (z + 0.5) / per, wg = Math.exp(-0.5 * Math.pow((x - md) / sg, 2)) * (x1 - x0); if (x1 > x0) { o.ts.push(clamp((x - o.a) * cfq, 0, 1)); o.ws.push(wg); } } return o; }).filter(function (o) { return o.ts.length; });
+                e2.helpers = e2.helpers || []; if (!e2.helpers.length) { var hw = document.createElement('video'); hw.muted = true; hw.preload = 'auto'; hw.playsInline = true; hw.src = e2.clip.url; e2.helpers.push(hw); }
+                var pA = e2.el, pB = e2.helpers[0]; if (pB.readyState < 1) await new Promise(function (res) { pB.addEventListener('loadedmetadata', res, { once: true }); pB.addEventListener('error', res, { once: true }); });
+                var tot = 0; jb.forEach(function (o) { o.ws.forEach(function (x) { tot += x; }); });
+                for (var ji = 0; ji < jb.length; ji++) {   // each step moves only one of the two players on
+                  await Promise.all([ji ? Promise.resolve() : media.seek(pA, Math.min(lim, jb[ji].a)), media.seek(pB, Math.min(lim, jb[ji].b))]);
+                  renderer.interpolate('s' + k, pA, pB, e2.clip.w, e2.clip.h, 0.5, mips, { ts: jb[ji].ts, ws: jb[ji].ws.map(function (x) { return x / tot; }), first: ji === 0, last: ji === jb.length - 1 });
+                  var sw2 = pA; pA = pB; pB = sw2;
+                }
                 e2.shown = null; e2.blend = true;
               } else { // frame blending / motion blur: several source frames into one texture, seeked in parallel on helper copies of the clip
                 var els = [e2.el];
@@ -10913,6 +10998,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     player = $('#player');
     try {
       var saved = JSON.parse(localStorage.getItem('rfs.settings') || 'null');
+      // once: the edit this browser had before orders kept their own, so a custom order sent earlier can still get it back
+      if (saved && !localStorage.getItem('rfs.prev')) { try { localStorage.setItem('rfs.prev', JSON.stringify(saved)); } catch (e) {} }
       if (saved) { ['settings', 'aopts', 'filters', 'ai', 'x', 'fs'].forEach(function (k) { if (saved[k]) planner.merge(state[k], saved[k]); }); }
       meta = JSON.parse(localStorage.getItem('rfs.meta') || '{}') || {};
     } catch (e) { meta = {}; }
@@ -10949,7 +11036,23 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     requestAnimationFrame(loop);
     if (typeof VideoEncoder === 'undefined') $('#exportNote').textContent = 'This browser cannot export video (no WebCodecs). Preview works; use current Chrome or Edge to render.';
   }
-  RF.app = { loadAudio: loadAudio, metaStore: function () { return meta; }, setLutText: function (txt, name) { if (!txt) { renderer.setLut(null); state.lutName = ''; state.lutText = ''; return; } renderer.setLut(media.parseCube(txt)); state.lutName = name || 'LUT'; state.lutText = txt; }, findMovement: findMovement, setSections: function (L) { state.aopts.sections = L && L.length ? L : []; state.aopts.manualOn = !!(L && L.length); applyAudioOpts(); }, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
+  function editData(small) {
+    var P = projectData(), ids = {}; state.clips.forEach(function (c) { ids[c.name] = c.id; }); P.ids = ids; P.pins = state.plan ? planner.collectPins(state.plan) : null; P.locked = !!state.lockMap;
+    if (!small && state.lutText) P.lut = { name: state.lutName, text: state.lutText }; if (small) P.clips.forEach(function (c) { if (c.meta && c.meta.range) c.meta = { range: c.meta.range }; else delete c.meta; }); return P;
+  }
+  /** Before the clips are added: what is known about each one (trims, ratings, tags) goes under the new file's key. */
+  function editMeta(P, files) { files.forEach(function (f) { var c = P.clips.filter(function (x) { return x.name === f.name; })[0]; if (c && c.meta) meta[f.name + '|' + f.size + '|' + f.lastModified] = c.meta; }); }
+  /** After song and clips are in: everything else. Clips get new ids each time, so the old ones are swapped by file name. */
+  async function applyEdit(P) {
+    var txt = JSON.stringify({ s: P.settings || {}, p: P.pins || null }); state.clips.forEach(function (c) { var old = P.ids && P.ids[c.name]; if (old && old !== c.id) txt = txt.split('"' + old + '"').join('"' + c.id + '"'); }); var D = JSON.parse(txt);
+    state.settings.comp = JSON.parse(JSON.stringify((P.settings || {}).comp || state.settings.comp)); var an0 = P.aopts || {};
+    state.aopts = planner.merge(JSON.parse(JSON.stringify(DEFAULTS.a)), an0); state.aopts.lockFrames = !!P.locked; if (P.locked) await relock();   // marks were made on the frame-locked song: lock first
+    state.settings = planner.merge(planner.defaults(), D.s); state.aopts = planner.merge(JSON.parse(JSON.stringify(DEFAULTS.a)), an0); state.aopts.lockFrames = !!P.locked;
+    if (P.filters) state.filters = planner.merge(JSON.parse(JSON.stringify(DEFAULTS.f)), P.filters); if (P.x) state.x = planner.merge(JSON.parse(JSON.stringify(DEFAULTS.x)), P.x);
+    if (P.lut && P.lut.text) { try { renderer.setLut(media.parseCube(P.lut.text)); state.lutName = P.lut.name; state.lutText = P.lut.text; } catch (e) {} } renderLut();
+    syncComp(); resizeView(); refreshBindings(); updateMarks(); updateBarMarks(); renderHolds(); renderRapid(); renderScroll(); renderCast(); renderStory(); applyAudioOpts(); renderSections(); state.pinsNext = D.p; replan(true); saveSoon();
+  }
+  RF.app = { editData: editData, editMeta: editMeta, applyEdit: applyEdit, loadAudio: loadAudio, metaStore: function () { return meta; }, setLutText: function (txt, name) { if (!txt) { renderer.setLut(null); state.lutName = ''; state.lutText = ''; return; } renderer.setLut(media.parseCube(txt)); state.lutName = name || 'LUT'; state.lutText = txt; }, findMovement: findMovement, setSections: function (L) { state.aopts.sections = L && L.length ? L : []; state.aopts.manualOn = !!(L && L.length); applyAudioOpts(); }, storageReport: storageReport, saveMeta: saveMeta, screenTargets: function () { return screenTargets(); }, projectData: function () { return projectData(); }, loadTemplate: loadTemplate, saveTemplate: saveTemplate, openEditor: function (name) { openEditor(state.clips.filter(function (x) { return x.name === name; })[0], null); }, ce: function () { return ce; }, markSounds: function (name, times) { var c = state.clips.filter(function (x) { return x.name === name; })[0]; return refineSounds(c, times); }, state: state, addFiles: addFiles, replan: replan, exportVideo: exportVideo, exportForAE: exportForAE, findMovement: findMovement, setLutFile: setLutFile, relock: relock, addSongs: addSongs, buildSongMix: buildSongMix, applyStory: applyStory, mixBuffer: function () { return mixBuffer(); }, soundSlots: function () { return Object.keys(SND).sort(); }, loadStoryImages: loadStoryImages, seekTo: seekTo, mixBuffer: mixBuffer, currentFunscript: currentFunscript, addBarHit: addBarHit, showTab: showTab, pool: pool, run: run,
     frame: function (t) { return previewFrame(t, false); } }; // exposed for DevTools and tests
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
@@ -11130,7 +11233,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(b.song.file_id, 'song', 0);
       for (var i = 0; i < b.clips.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + b.clips.length + '…'; files.push(await fetchFile(b.clips[i].file_id, b.clips[i].kind, i)); }
-      await loadPlain(song); var secs = savedSecs(b); await A.addFiles(files);
+      await loadPlain(song); var secs = savedSecs(b); if (pcMode()) A.state.settings.comp.fps = 60; await A.addFiles(files);
       auto.holdFiles = files.map(function (f, k) { return { file: f, kind: b.clips[k].kind }; });   // kept a minute after sending, for a Before/After
       setGroups(A.state.clips, b.clips);
       armed = null; state.active = { id: 'mine', mine: true, song: b.song }; render(); panel.classList.add('hidden'); if (station) closeStation(); haptic();
@@ -11144,6 +11247,21 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { state.orders = d.orders || []; state.mine = d.mine || null; render(); if (d.promo && !auto.on) runPromoNow(d.promo); });
     }).catch(function (e) { render(); panel.appendChild(el('p', 'err', e.message)); });
   }
+  // your edit is kept with the order (packed small), so /reopen brings it back as it was. If that fails, the video is still delivered.
+  function pack(t) { return new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (b) { var u = new Uint8Array(b), s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }); }
+  function unpack(t) { var b = atob(t), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+  async function keepEdit(id) {
+    try { var t = await pack(JSON.stringify(window.RF.app.editData(false))); if (t.length > 1400000) t = await pack(JSON.stringify(window.RF.app.editData(true))); if (t.length > 1400000) return; await api('/api/edit?order=' + encodeURIComponent(id), { method: 'POST', body: t }); } catch (e) {}
+  }
+  async function getEdit(id) { try { var r = await api('/api/edit?order=' + encodeURIComponent(id), { cache: 'no-store' }), t = await r.text(); return t ? JSON.parse(await unpack(t)) : null; } catch (e) { return null; } }
+  // sent before edits were kept with the order: offer what this browser still had from the last edit
+  function lastEdit() {
+    try {
+      var P = JSON.parse(localStorage.getItem('rfs.prev') || 'null'); if (!P || !P.settings) return null; var s = P.settings, a = P.aopts || {}, n = ((s.manual || {}).cuts || []).length, h = (s.holds || []).length, q = (a.sections || []).length;
+      if (!window.confirm('This order was sent before edits were saved with it.\n\nThis browser still has the settings of the last edit made here: ' + n + ' cuts by hand, ' + q + ' song sections, ' + h + ' holds, plus effects and colors.\n\nWas that this order? OK = use them, Cancel = start fresh.')) return null;
+      P.locked = !!a.lockFrames; return P;
+    } catch (e) { return null; }
+  }
   // custom edit: bring the customer's song and files into the full editor; when you export, "Deliver to #id" sends it straight to them
   async function openCustom(o, btn) {
     btn.disabled = true;
@@ -11152,13 +11270,15 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var L = (o.clips || []).filter(function (c) { return !c.declined; }), files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(o.song.file_id, 'song', 0);
       for (var i = 0; i < L.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + L.length + '…'; files.push(await fetchFile(L[i].file_id, L[i].kind, i)); }
-      await loadPlain(song); var secs = savedSecs(o); await A.addFiles(files);
+      var old = o.edit ? await getEdit(o.id) : o.reopened ? lastEdit() : null; if (old && old.clips) A.editMeta(old, files);
+      await loadPlain(song); var secs = savedSecs(o); if (pcMode()) A.state.settings.comp.fps = 60; await A.addFiles(files);
+      if (old) { btn.textContent = 'Your edit…'; await until(function () { return A.state.clips.length && A.state.clips.every(function (c) { return c.analyzed || c.failed; }) && !A.state.busy; }, 600000, 'the clips'); await A.applyEdit(old); }
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
       state.active = o; render(); panel.classList.add('hidden'); haptic();
-      note('Custom edit #' + o.id + ' loaded' + (secs ? ' with your song sections 🎚' : '') + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
+      note('Custom edit #' + o.id + ' loaded' + (old ? (o.edit ? ', just as you left it' : ' with the last settings from this browser; check them') : secs ? ' with your song sections 🎚' : '') + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
   }
   function loadSong(o, btn) {
@@ -11275,7 +11395,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     S.settings.fx.lut = { on: false, amt: 1, name: '' }; if (A.setLutText) A.setLutText(null);
     if (o.preset && !(window.RF.presets.builtin || {})[o.preset]) await loadStyles();
     var sel = document.getElementById('presetSel'); if (o.preset && sel) { sel.value = o.preset; sel.dispatchEvent(new Event('change')); }
-    var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; S.settings.comp.fps = 30;
+    var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; // 60 fps for paid orders and your own edits (the bot decides with /fps), when there is room for it in 50 MB; everything else 30
+    var L60 = Math.min(S.audio && S.audio.an ? S.audio.an.duration : 1e9, o.seconds || maxSeconds || 90), f60 = pcMode() && (o.mine || o.hf) && L60 <= 75; S.settings.comp.fps = f60 ? 60 : 30; if (f60) setMsg('#' + o.id + ': 60 fps');
     if (o.seed) S.settings.seed = o.seed;
     applyHouse(S.settings, o);
     if (pcMode()) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 });
@@ -12042,7 +12163,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     box.appendChild(el('b', '', name)); box.appendChild(el('div', 'muted', (blob.size / 1048576).toFixed(1) + ' MB' + (blob.size > 50 * 1048576 ? ' — over Telegram\'s 50 MB limit for bots: export shorter, at 720p or a lower quality.' : '')));
     var btns = [];
     if (state.active && state.active.mine) { var dm = el('button', 'primary', '📤 Send to Telegram (My edits)'); dm.onclick = function () { sendBlob(blob, name, 'mine', btns); }; btns.push(dm); }
-    else if (state.active) { var d = el('button', 'primary', 'Deliver to #' + state.active.id); d.onclick = function () { sendBlob(blob, name, state.active.id, btns); }; btns.push(d); }
+    else if (state.active) { var d = el('button', 'primary', 'Deliver to #' + state.active.id); d.onclick = function () { var id = state.active.id; btns.forEach(function (b) { b.disabled = true; }); note('Saving your edit, so you can reopen it…'); keepEdit(id).then(function () { return sendBlob(blob, name, id, btns); }); }; btns.push(d); }
     var me = el('button', state.active ? '' : 'primary', 'Send to my chat'); me.onclick = function () { sendBlob(blob, name, null, btns); }; btns.push(me);
     var cancel = el('button', '', 'Close'); cancel.onclick = closeSheet; btns.push(cancel);
     btns.forEach(function (b) { box.appendChild(b); });
