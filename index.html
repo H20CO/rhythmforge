@@ -10975,6 +10975,9 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   document.body.appendChild(fab); document.body.appendChild(panel);
   fab.addEventListener('click', function () { panel.classList.toggle('hidden'); if (!panel.classList.contains('hidden')) refresh(); });
 
+  // custom requests nobody has paid for yet (waiting for your price or their payment) stay out of the lists until you ask for them
+  var showUnpaid = false; function unpaid(o) { return !!o.custom && o.status === 'quote'; }
+  function unpaidBtn(n, again) { var b = el('button', 'small', showUnpaid ? 'Hide unpaid requests' : '💬 ' + n + ' unpaid request' + (n === 1 ? '' : 's')); b.onclick = function () { showUnpaid = !showUnpaid; again(); }; return b; }
   function render() {
     panel.innerHTML = '';
     var head = el('div', 'tgHead'); head.appendChild(el('b', '', 'Telegram'));
@@ -10988,7 +10991,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     panel.appendChild(bar);
     if (auto.on) panel.appendChild(el('div', 'tgActive', auto.msg || 'Running…'));
     if (state.mine && (state.mine.song || state.mine.clips.length)) panel.appendChild(mineCard());
-    var open = state.orders.filter(function (o) { return o.status !== 'done'; }), done = state.orders.filter(function (o) { return o.status === 'done'; }).slice(0, 5);
+    var open = state.orders.filter(function (o) { return o.status !== 'done'; }), done = state.orders.filter(function (o) { return o.status === 'done'; }).slice(0, 5), nPay = open.filter(unpaid).length;
+    if (!showUnpaid) open = open.filter(function (o) { return !unpaid(o); });
     if (!open.length) panel.appendChild(el('p', 'muted', 'No open orders.'));
     open.concat(done).forEach(function (o) {
       var row = el('div', 'tgOrder' + (o.status === 'done' ? ' done' : ''));
@@ -11006,6 +11010,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       }
       panel.appendChild(row);
     });
+    if (nPay) panel.appendChild(unpaidBtn(nPay, render));
   }
   // 🎬 My edit: your own song + files sent to the bot; loaded straight into the editor, sent back to Telegram after export
   function mineCard() {
@@ -12045,7 +12050,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     // queue
     var open = stOrders.filter(function (o) { return o.status !== 'done' && o.status !== 'check' && !(auto.cur && auto.cur.id === o.id); });
     var queued = open.filter(function (o) { return o.status === 'queued'; }).sort(function (a, b) { return (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.queuedAt || a.created) - (b.queuedAt || b.created); });
-    var other = open.filter(function (o) { return o.status !== 'queued'; });
+    var nPay = open.filter(unpaid).length, other = open.filter(function (o) { return o.status !== 'queued' && (showUnpaid || !unpaid(o)); });
     var q = el('div', 'stCard'); q.appendChild(el('div', 'stLabel', 'QUEUE · ' + queued.length + ' waiting' + (other.length ? ' · ' + other.length + ' other' : '')));
     if (!queued.length && !other.length) q.appendChild(el('div', 'muted', 'Empty.'));
     queued.concat(other).forEach(function (o, i) {
@@ -12060,7 +12065,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);
     });
-    if (queued.length + other.length && !HELPER) { var cl = el('button', 'small stClear', '🧹 Clear all'); cl.onclick = function () { twoTap(cl, 'Tap again to remove all ' + (queued.length + other.length), function () { return api('/api/clear' + (auto.cur ? '?skip=' + encodeURIComponent(auto.cur.id) : '')).then(function (r) { return r.json(); }).then(function (d) { stErr = d.refunded ? d.refunded + ' refunded' : ''; return pollStation(); }); }); }; q.appendChild(cl); }
+    if (queued.length + other.length && !HELPER) { var cl = el('button', 'small stClear', '🧹 Clear all'); cl.onclick = function () { twoTap(cl, 'Tap again to remove all ' + (queued.length + other.length), function () { return api('/api/clear?unpaid=' + (showUnpaid ? 1 : 0) + (auto.cur ? '&skip=' + encodeURIComponent(auto.cur.id) : '')).then(function (r) { return r.json(); }).then(function (d) { stErr = d.refunded ? d.refunded + ' refunded' : ''; return pollStation(); }); }); }; q.appendChild(cl); }
+    if (nPay && !HELPER) q.appendChild(unpaidBtn(nPay, drawStation));
     box.appendChild(q);
     // sent
     var sent = stOrders.filter(function (o) { return o.status === 'done' || o.status === 'check'; }).sort(function (a, b) { return (b.delivered || b.renderedAt || 0) - (a.delivered || a.renderedAt || 0); }).slice(0, 8);

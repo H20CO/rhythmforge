@@ -3006,8 +3006,8 @@ async function onUpdate(env, u) {
     return say(env, chat, `🧹 Removed ${L.length} unfinished order${L.length === 1 ? '' : 's'}${ref ? ` (${ref} refunded)` : ''}.`);
   }
   if (t === '/orders' && isOwner(env, from.id)) {
-    const L = (await listOrders(env)).filter(o => o.status !== 'done').slice(0, 20);
-    return say(env, chat, L.length ? L.map(o => `#${o.id} · ${o.status} · ${esc(o.song.name)} · ${esc(o.preset || '')} · ${o.seconds ? o.seconds + ' s · ' : ''}${(o.clips || []).length} clips`).join('\n') : 'No open orders.');
+    const all = (await listOrders(env)).filter(o => !isOver(o)), un = all.filter(o => o.custom && o.status === 'quote').length, L = all.filter(o => !(o.custom && o.status === 'quote')).slice(0, 20);   // custom requests nobody paid for yet are only counted
+    return say(env, chat, (L.length ? L.map(o => `#${o.id} · ${o.status} · ${esc(o.song.name)} · ${esc(o.preset || '')} · ${o.seconds ? o.seconds + ' s · ' : ''}${(o.clips || []).length} clips`).join('\n') : 'No open orders.') + (un ? `\n\n💬 ${un} custom request${un === 1 ? '' : 's'} not paid yet.` : ''));
   }
   if (/^\/cancel(@\w+)?\s+#?\w+$/i.test(t) && isOwner(env, from.id)) {   // /cancel ORDER_ID: any unfinished order
     const o = await getJ(env, 'order:' + t.split(/\s+/)[1].replace('#', ''));
@@ -3606,7 +3606,7 @@ async function handle(req, env) {
         return json(req, { ok: true, refunded });
       }
       if (path === '/api/clear') {   // everything unfinished, except an order that is rendering right now (skip=id)
-        const skip = url.searchParams.get('skip'), L = (await listOrders(env)).filter(o => o.status !== 'done' && o.id !== skip);
+        const skip = url.searchParams.get('skip'), L = (await listOrders(env)).filter(o => o.status !== 'done' && o.id !== skip && !(url.searchParams.get('unpaid') === '0' && o.custom && o.status === 'quote'));   // unpaid custom requests aren't on screen: keep them
         let ref = 0; for (const o of L) if (await cancelOrder(env, o, false)) ref++;
         return json(req, { ok: true, removed: L.length, refunded: ref });
       }
