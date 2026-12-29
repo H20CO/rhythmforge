@@ -1212,7 +1212,7 @@ function milestoneBonus(env, r) {   // after r.invites went up by one: a milesto
 const crInvite = env => Math.max(0, Math.round(Number(env.CREDIT_INVITE ?? 2)));
 const DAY = 24 * 3600 * 1000;
 // free videos for anyone but you carry a "made with @bot" tag: free trial, price 0, or a custom edit priced 0 get the corner tag + end card; videos paid with earned credits get only the end card
-const needsMark = (env, o) => !!o && !o.gift && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
+const needsMark = (env, o) => !!o && !o.gift && !o.clean && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
 // 60 fps takes about twice as long to render: 'paid' = paid orders and your own edits, 'mine' = only your own, 'off' = nobody (/fps)
 const fpsMode = async env => (await env.ORDERS.get('fps60')) || 'paid';
 const with60 = (F, o) => (F !== 'off' && (o.own || (F === 'paid' && (o.paid > 0 || o.custom)))) ? Object.assign({}, o, { hf: true }) : o;
@@ -1256,6 +1256,13 @@ async function reopen(env, o) {
   return `✏️ <b>#${o.id} is open again.</b>\nGo to ✈ Orders → ✨ Open in editor. ${o.edit ? 'Your edit comes back as you left it.' : 'It was sent before I kept your settings, so the song and files come back, but you set up the edit again.'}\n\nWhen you tap Deliver, the customer gets the new version. They haven't been told anything yet.\nChanged your mind? /reopen ${o.id} off`;
 }
 async function unReopen(env, o) { o.status = 'done'; delete o.reopened; if (o.sentResult && !o.result) o.result = o.sentResult; delete o.sentResult; await saveOrder(env, o); }
+// /nomark ID: this order goes out clean, whatever its price says (set to free by mistake, paid another way…). The customer isn't told
+async function noMarkCmd(env, chat, t, wh, topicOrder) {
+  const a = t.trim().split(/\s+/).slice(1), off = /^off$/i.test(a[a.length - 1] || ''); if (off) a.pop();
+  const id = (a[0] || topicOrder || '').replace('#', ''), o = id && await getJ(env, 'order:' + id); if (!o) return say(env, chat, id ? `I can't find #${esc(id)}.` : 'Use: /nomark ORDER_ID (or just /nomark inside the order\'s topic). /nomark ORDER_ID off undoes it.', wh);
+  if (off) delete o.clean; else o.clean = true; await saveOrder(env, o);
+  return say(env, chat, off ? `#${o.id} follows the normal rule again: ${needsMark(env, o) ? 'with watermark' : 'no watermark'}.` : `✅ <b>#${o.id} goes out without a watermark.</b> The customer isn't told and no price changes.\nIf it's open in the editor, you can just export: it checks this first. A video you already exported still has the mark, so export it again.`, wh);
+}
 async function reopenCmd(env, chat, t, wh) {
   const [, id, off] = t.trim().split(/\s+/), o = id && await getJ(env, 'order:' + id.replace('#', '')); if (!o) return say(env, chat, id ? `I can't find #${esc(id.replace('#', ''))}. Orders are kept for a limited time after delivery.` : 'Use: /reopen ORDER_ID (the number is under the video you sent)', wh);
   if (/^off$/i.test(off || '')) { if (!o.reopened) return say(env, chat, `#${o.id} isn't reopened.`, wh); await unReopen(env, o); return say(env, chat, `✅ #${o.id} is closed again. The customer keeps the version you sent.`, wh); }
@@ -2067,6 +2074,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
+/nomark ORDER_ID: send it without the watermark
 /reopen ORDER_ID: change a custom order you already sent
 /fps paid|mine|off: who gets 60 fps
 /night: render new orders while you sleep; you check the finished videos · /night off
@@ -2246,11 +2254,14 @@ async function offerPost(env, m, where, caption) {
   await TG(env, m.document && !m.video ? 'sendDocument' : 'sendVideo', Object.assign({ [m.document && !m.video ? 'document' : 'video']: v.file_id, caption: (caption ? caption + '\n\n' : '') + 'Post this to a showcase?', reply_markup: postKb(env, key) }, where));
   return true;
 }
+const paidAlready = (env, o, where) => { const x = { text: `#${o.id} is already paid (${o.paid}⭐), so its price stays. /nomark ${o.id} takes a watermark off.` }; return where ? TG(env, 'sendMessage', Object.assign(x, where)) : sayO(env, o, x.text); };
 async function askPrice(env, o, where) {
+  if (o.paid > 0) return paidAlready(env, o, where);
   await env.ORDERS.put('ask:price', JSON.stringify({ id: o.id, where }), { expirationTtl: 1800 });
   return TG(env, 'sendMessage', Object.assign({ text: `💰 Send the price for #${o.id} in Stars (just the number, e.g. 800), or 0 to make it free.` }, where));
 }
 async function sendQuote(env, o, stars) {
+  if (o.paid > 0) return paidAlready(env, o);   // a new price would forget the payment and put a watermark on a paid video
   if (!stars) {   // 0 = on the house: no payment, straight to making it
     o.quote = 0; o.status = 'custom'; o.paid = 0; o.paidAt = Date.now(); await saveOrder(env, o);
     await say(env, o.chat, `🎁 Good news: your custom edit #${o.id} is on the house! It's being made now and will arrive here.`);
@@ -2823,6 +2834,7 @@ async function onUpdate(env, u) {
     const tid = m.message_thread_id, toid = tid ? await env.ORDERS.get(`topic:${chat}:${tid}`) : null;
     if (cmd === '/msg') return msgCmd(env, m, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/gift' || cmd === '/code') return (cmd === '/gift' ? giftCmd : codeCmd)(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/nomark') return noMarkCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}, toid);
     if (cmd === '/reopen') return reopenCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/fps') return fpsCmd(env, chat, t.split(/\s+/)[1], m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
@@ -2953,6 +2965,7 @@ async function onUpdate(env, u) {
   if (/^\/msg\b/.test(t) && isOwner(env, from.id)) return msgCmd(env, m, t);
   if (/^\/(gift|code)\b/.test(t) && isOwner(env, from.id)) return (/^\/gift/.test(t) ? giftCmd : codeCmd)(env, chat, t);
   if (/^[\w-]{5,24}$/.test(t) && await redeem(env, chat, from, t)) return;   // a gift code, typed or pasted
+  if (/^\/nomark\b/.test(t) && isOwner(env, from.id)) return noMarkCmd(env, chat, t);
   if (/^\/reopen\b/.test(t) && isOwner(env, from.id)) return reopenCmd(env, chat, t);
   if (/^\/fps\b/.test(t) && isOwner(env, from.id)) return fpsCmd(env, chat, t.split(/\s+/)[1]);
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');

@@ -9247,6 +9247,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   /** Seconds of fade at the end of an export: only when it stops before the song does (automatic orders keep their own ending). */
   function fadeEndOf(from, end, D) { var n = +state.x.fadeEnd; if (!isFinite(n)) n = 3; if (!(n > 0) || (window.RF && RF.tgNoFade) || !(end < D - 0.25)) return 0; return Math.min(n, (end - from) / 2); }
   async function exportVideo(pv) {
+    if (!pv && RF.tgFresh) await RF.tgFresh();
     var plan = state.plan;
     if (!plan) throw new Error('Nothing to render yet: add a track and clips first.');
     if (typeof VideoEncoder === 'undefined') throw new Error('This browser has no video encoder (WebCodecs). Use current Chrome or Edge.');
@@ -11263,6 +11264,18 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     } catch (e) { return null; }
   }
   // custom edit: bring the customer's song and files into the full editor; when you export, "Deliver to #id" sends it straight to them
+  function setBrand(o) {
+      window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
+      window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
+    window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
+    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
+  }
+  // just before a custom order is exported: does it still get the watermark? (/nomark, or a price set after it was opened)
+  function freshBrand() {
+    var a = state.active; if (!a || a.mine || !a.custom || auto.on) return Promise.resolve();
+    return api('/api/orders').then(function (r) { return r.json(); }).then(function (d) { var o = (d.orders || []).filter(function (x) { return x.id === a.id; })[0]; if (o && state.active === a && o.watermark !== a.watermark) { a.watermark = o.watermark; setBrand(a); } }).catch(function () {});
+  }
+  window.RF.tgFresh = freshBrand;
   async function openCustom(o, btn) {
     btn.disabled = true;
     try {
@@ -11273,10 +11286,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var old = o.edit ? await getEdit(o.id) : o.reopened ? lastEdit() : null; if (old && old.clips) A.editMeta(old, files);
       await loadPlain(song); var secs = savedSecs(o); if (pcMode()) A.state.settings.comp.fps = 60; await A.addFiles(files);
       if (old) { btn.textContent = 'Your edit…'; await until(function () { return A.state.clips.length && A.state.clips.every(function (c) { return c.analyzed || c.failed; }) && !A.state.busy; }, 600000, 'the clips'); await A.applyEdit(old); }
-      window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
-      window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
-    window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
+      setBrand(o);
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (old ? (o.edit ? ', just as you left it' : ' with the last settings from this browser; check them') : secs ? ' with your song sections 🎚' : '') + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
