@@ -3623,6 +3623,7 @@ async function handle(req, env) {
       const setPart = x => {   // 🎯 the part of the song shown in the panel (start in seconds; for your own edit also its length)
         const f = Number(url.searchParams.get('from')), l = Number(url.searchParams.get('len')); if (!url.searchParams.has('from') || !isFinite(f) || f < 0) return;
         x.from = Math.round(f * 1000) / 1000; if (x.clips && !x.user && l > 0) x.partLen = l;
+        if (x.own && l > 0) x.seconds = Math.min(OWN_MAX, Math.max(5, Math.ceil(l)));   // your own edit sent to a helper: also its length
       };
       if (path === '/api/sections' && req.method === 'POST') {   // hand-set calm/medium/hard sections for one order (or your edit); [] = automatic again
         let L; try { L = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad sections.', 400); }

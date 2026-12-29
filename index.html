@@ -11600,7 +11600,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     function b(label, title, fn) { var x = el('button', 'small', label); x.title = title; x.onclick = fn; row.appendChild(x); return x; }
     function nudge(d) { return function () { if (!P.whole()) P.set(P.a() + d); }; }
     b('◀ 1 s', 'Move the part 1 second earlier', nudge(-1)); b('1 s ▶', 'Move the part 1 second later', nudge(1)); b('🤖 Best part', 'Back to the part the Station picks (drop in the middle)', function () { P.set(null); });
-    if (o.mine) {   // your own edit: the length is yours to choose here
+    if (o.mine || o.own) {   // your own edit: the length is yours to choose here
       var ls = el('select', ''), cur = String(P.whole() ? 0 : Math.round(P.L)), L0 = [['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min'], ['90', '1.5 min'], ['0', 'Whole song']]; if (!L0.some(function (x) { return x[0] === cur; })) L0.unshift([cur, cur + ' s']);
       L0.forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; if (x[0] === cur) op.selected = true; ls.appendChild(op); });
       ls.onchange = function () { var a = P.a(), auto0 = P.from === null; P.L = Math.min(dur, Number(ls.value) || dur); P.set(auto0 ? null : a); }; row.appendChild(ls);
@@ -11608,7 +11608,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     return P;
   }
   function savedPart(o, P) {   // after saving: remember it here too, without waiting for the next refresh
-    var f = Math.round(P.a() * 1000) / 1000; o.from = f; o.bpm = P.bpm || undefined; if (!o.mine) return; if (state.mine) state.mine.bpm = P.bpm || undefined;
+    var f = Math.round(P.a() * 1000) / 1000; o.from = f; o.bpm = P.bpm || undefined; if (o.own) o.seconds = P.whole() ? 900 : P.L; if (!o.mine) return; if (state.mine) state.mine.bpm = P.bpm || undefined;
     if (state.mine) { state.mine.from = f; state.mine.partLen = P.whole() ? 99999 : P.L; }
     var v = P.whole() ? '0' : String(Math.round(P.L)); if (['15', '30', '45', '60', '90', '0'].indexOf(v) >= 0) { mineOpts.len = v; saveMineOpts(); }
   }
@@ -11779,7 +11779,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var sv = btn(foot, '✅ Save', 'primary', function () {
       sv.disabled = true; sv.textContent = 'Saving…';
       api('/api/cuts?order=' + encodeURIComponent(o.id) + P.query(), { method: 'POST', body: JSON.stringify(marks) })
-        .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+        .then(function () { savedPart(o, P); if (o.mine && state.mine) state.mine.cuts = marks.length ? marks.slice() : undefined; o.cuts = marks.length ? marks.slice() : undefined; note(marks.length ? '✂ ' + marks.length + ' cuts saved for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' : '✂ Back to automatic cuts for ' + (o.mine ? 'My edit' : '#' + o.id) + '.' + (o.status === 'done' ? ' Now tap 🔁 Redo under the video in the chat.' : '')); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
     var help = el('div', 'muted', TOUCH ? 'Drag the blue box on the top strip to choose the part the video uses (orange ticks are drops). Tap ▶ Play, then ✂ CUT at every spot where the shot should change. Tap or drag on the big wave to move, and pinch it with two fingers to zoom. ✖ Delete nearest removes the closest mark. 🧲 Snap moves every mark to the beat. Save with no marks = automatic cuts again.' : 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part, so those are the only cuts you need to make. Play and tap ✂ CUT (or press C, X or Enter) at every spot the video should change shot. 🔍 or the mouse wheel zooms. Space plays/pauses, Backspace deletes the mark nearest the playhead, tap or drag on the wave to move. The edit cuts only on your marks, exactly where they are. 🧲 Snap to beat moves every mark to the nearest beat (↩ Undo brings them back). Save with no marks = automatic cuts again.'); ov.appendChild(help); phoneLayout(ov, head, xb, sv, ctl, keys, help);
@@ -11890,7 +11890,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t); }); })
         .then(function () {
           if (o.lib) { o.lib.sections = list; o.lib.bpm = P.bpm || undefined; note(list ? '🎚 Saved. Every edit with “' + o.song.name + '” uses these sections now.' : '🎚 “' + o.song.name + '” uses automatic sections again.'); close(); loadSongs(); return; }
-          savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.'); close(); })
+          savedPart(o, P); if (o.mine && state.mine) state.mine.sections = list || undefined; note((list ? '🎚 Sections saved for ' : '🎚 Automatic sections for ') + (o.mine ? 'My edit' : '#' + o.id) + '.' + (o.status === 'done' ? ' Now tap 🔁 Redo under the video in the chat.' : '')); close(); })
         .catch(function (e) { sv.disabled = false; sv.textContent = '✅ Save'; info.textContent = '⚠️ ' + e.message; });
     });
     var help = el('div', 'muted', TOUCH ? (o.lib ? 'These sections are saved with the song, for every edit that uses it. ' : 'Drag the blue box on the top strip to choose the part the video uses. ') + 'Tap ▶ Play, and at every change tap Calm, Medium or Hard: the song has that level from there on. Tap or drag on the wave to move, and pinch it with two fingers to zoom. Drag a round handle to move a change (it sticks to the beat). ✖ Remove takes away the closest change. Going into a hard part counts as a drop. ✅ Save is at the top.' : o.lib ? 'These sections are saved with the song: every edit that uses it follows them, also orders already waiting. Tap or drag on the wave to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. Drag a round handle to move a change (it sticks to the beat; hold Shift to place it freely). 🔍 or the mouse wheel zooms. 🧲 Snap to beat moves every change to the nearest beat. 🧹 Clear starts over from one medium part. Going into a hard part counts as a drop, and the bot picks the best part of the song from that.' : (o.listSecs ? '🎶 These come from your song list. Saving here changes only this order. ' : '') + 'The top strip is the whole song: drag the blue box to choose the part the video uses (orange ticks are drops). The big wave is only that part. Tap or drag on it to move. Play, and at each change press 1 calm, 2 medium or 3 hard (keys or buttons): the part from there on gets that level. Drag a round handle to move a change (it sticks to the beat; hold Shift to place it freely). 🔍 or the mouse wheel zooms. 🧲 Snap to beat moves every change to the nearest beat. 🧹 Clear starts over from one medium part. Save, and this order renders with your sections; going into a hard part counts as a drop.'); ov.appendChild(help); phoneLayout(ov, head, xb, sv, ctl, keys, help);
@@ -12330,7 +12330,10 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var r = el('div', 'stItem'); r.appendChild(el('span', 'stNum', o.status === 'done' ? '✅' : '👀'));
       var t = el('div', 'stTxt'); t.appendChild(el('div', '', whoOf(o)));
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.status === 'done' ? 'sent to customer ' + hhmm(o.delivered) : 'rendered ' + hhmm(o.renderedAt) + ', waiting for your OK in the chat')));
-      r.appendChild(t); sc.appendChild(r);
+      r.appendChild(t); if (!HELPER && o.status === 'done' && !o.custom && o.song && o.song.file_id) {   // fix it first, then 🔁 Redo in the chat: it uses what you saved here
+        [['🎚' + (o.sections && o.sections.length ? '✓' : ''), 'Sections and BPM for the next Redo', openSections], ['✂' + (o.cuts ? '✓' : ''), 'Cuts for the next Redo', openCuts]].forEach(function (z) { var fb = el('button', 'small stX', z[0]); fb.title = z[1]; fb.onclick = function () { z[2](o); }; r.appendChild(fb); });
+      }
+      sc.appendChild(r);
     });
     var today = stOrders.filter(function (o) { return o.delivered && new Date(o.delivered).toDateString() === new Date().toDateString(); }).length;
     sc.appendChild(el('div', 'muted stFoot', today + ' delivered today' + (stInfo ? ' · ' + stInfo : '') + (stErr ? ' · ⚠️ ' + stErr : '')));
