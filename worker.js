@@ -1229,6 +1229,7 @@ const secsFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.
 const withSecs = (m, o) => { const L = o && o.song && o.sections === undefined ? secsFor(m, o.song) : null; return L ? Object.assign({}, o, { sections: L, listSecs: true }) : o; };
 const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift || o.own) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
 const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
+const OWN_MAX = 900;   // your own edits: up to 15 minutes, not the customers' MAX_SECONDS
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 const HOW = env => `<b>How it works</b>
 1️⃣ Send your song: an MP3 (or a video; I use its sound)
@@ -2792,7 +2793,7 @@ async function onUpdate(env, u) {
     if (q.data === 'l:lv' && cd.step === 'length') return goLv(env, cd, await getJ(env, 'user:' + q.from.id));
     if (q.data === 'l:happy' && cd.step === 'length') { const h = await happyFor(env, await getJ(env, 'user:' + q.from.id)); if (!h) return say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); const dur = Math.floor(cd.song.dur || 0); cd.happyUse = h.id; cd.free = true; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd); }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
-    if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= maxSecs(env))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
+    if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= (cd.own ? OWN_MAX : maxSecs(env)))) return; cd.seconds = sec; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
     if (q.data.startsWith('k:') && cd.step === 'speed') { cd.priority = q.data === 'k:1'; return checkout(env, cd); }
     return;
   }
@@ -3243,10 +3244,11 @@ async function askShape(env, d) {
 
 async function askLength(env, d) {
   d.step = 'length'; await putJ(env, 'draft:' + d.chat, d, 86400);
-  const max = maxSecs(env), dur = Math.floor(d.song.dur || 0), fmt = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
-  const L = LENGTHS.filter(x => x <= max && x >= minPaid(env) && (!dur || x < dur - 3)), opts = L.map(x => ({ sec: x, label: fmt(x) }));
+  const max = d.own ? OWN_MAX : maxSecs(env), dur = Math.floor(d.song.dur || 0), fmt = x => x < 60 ? x + ' s' : (x % 60 ? (x / 60).toFixed(1) : x / 60) + ' min';
+  const L = LENGTHS.filter(x => x <= max && (d.own || x >= minPaid(env)) && (!dur || x < dur - 3)), opts = L.map(x => ({ sec: x, label: fmt(x) }));
+  if (d.own) opts.unshift({ sec: dur ? Math.max(5, Math.min(max, dur + 1)) : max, label: '🎵 Whole song' + (dur ? ' (' + Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0') + ')' : '') });   // +1: the last fraction of a second too
   const du = d.tester ? null : await getJ(env, 'user:' + d.user.id), dl = offPct(env, du); if (dl) d.deal = dl; else delete d.deal; await putJ(env, 'draft:' + d.chat, d, 86400);
-  if (dur && dur <= max && !L.includes(dur)) opts.push({ sec: dur, label: 'Whole song (' + (dur < 60 ? dur + ' s' : Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0')) + ')' });
+  if (!d.own && dur && dur <= max && !L.includes(dur)) opts.push({ sec: dur, label: 'Whole song (' + (dur < 60 ? dur + ' s' : Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0')) + ')' });
   if (!opts.length) opts.push({ sec: Math.min(max, dur || max), label: fmt(Math.min(max, dur || max)) });
   const showP = per30(env) && !d.tester; const rows = []; for (let i = 0; i < opts.length; i += 2) rows.push(opts.slice(i, i + 2).map(o => ({ text: o.label + (showP ? ' · ' + withDeal(priceFor(env, o.sec), dl) + '⭐' : ''), callback_data: 'l:' + o.sec })));
   let note = dl && dl !== dealFor(du) ? `\n🏆 Top level: <b>${dl}% off</b> (already in the prices below).` : dl ? `\n🔥 First-order deal: <b>${dl}% off</b> (already in the prices below).` : '';
@@ -3271,7 +3273,7 @@ async function askLength(env, d) {
     const nx = freeLens(env).find(x => x > c);
     note += fr.length ? `\n🎁 You have ${c} credits: pick a free length above, or pay and keep saving${nx ? ` (${nx} credits = ${fmt2(nx)} free)` : ''}.` : `\n🎁 You have ${c} credit${c === 1 ? '' : 's'}; at ${FREE_SECS} you can get a ${FREE_SECS} s video for free (/daily, /invite).`;
   }
-  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${d.own ? '\n🎬 Your own edit: free, no watermark' : d.tester ? '\n🧪 Tester: free' : per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\nThe best part of your song, with the drop in the middle, is used.${note}`, { reply_markup: { inline_keyboard: rows } });
+  return say(env, d.chat, `Format: <b>${SHAPES[d.shape][0]}</b> ✔️ How long should the video be?${d.own ? '\n🎬 Your own edit: free, no watermark' : d.tester ? '\n🧪 Tester: free' : per30(env) ? `\n(${per30(env)}⭐ for every 30 s)` : ''}\n${d.own ? 'If you pick a part, it uses the one you marked, or the best part with the drop in the middle.' : 'The best part of your song, with the drop in the middle, is used.'}${note}`, { reply_markup: { inline_keyboard: rows } });
 }
 
 async function askSpeed(env, d) {
