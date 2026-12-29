@@ -11090,11 +11090,11 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(b.song.file_id, 'song', 0);
       for (var i = 0; i < b.clips.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + b.clips.length + '…'; files.push(await fetchFile(b.clips[i].file_id, b.clips[i].kind, i)); }
-      await loadPlain(song); await A.addFiles(files);
+      await loadPlain(song); var secs = savedSecs(b); await A.addFiles(files);
       auto.holdFiles = files.map(function (f, k) { return { file: f, kind: b.clips[k].kind }; });   // kept a minute after sending, for a Before/After
       setGroups(A.state.clips, b.clips);
       armed = null; state.active = { id: 'mine', mine: true, song: b.song }; render(); panel.classList.add('hidden'); if (station) closeStation(); haptic();
-      note('My edit loaded: ' + b.clips.length + ' files. Make it, export, then tap "Send to Telegram".');
+      note('My edit loaded: ' + b.clips.length + ' files' + (secs ? ', with your sections 🎚' : '') + '. Make it, export, then tap "Send to Telegram".');
     } catch (e) { armed = null; btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
   }
   function refresh() {
@@ -11112,13 +11112,13 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       var L = (o.clips || []).filter(function (c) { return !c.declined; }), files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(o.song.file_id, 'song', 0);
       for (var i = 0; i < L.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + L.length + '…'; files.push(await fetchFile(L[i].file_id, L[i].kind, i)); }
-      await loadPlain(song); await A.addFiles(files);
+      await loadPlain(song); var secs = savedSecs(o); await A.addFiles(files);
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
     window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
       state.active = o; render(); panel.classList.add('hidden'); haptic();
-      note('Custom edit #' + o.id + ' loaded' + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
+      note('Custom edit #' + o.id + ' loaded' + (secs ? ' with your song sections 🎚' : '') + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
     } catch (e) { btn.disabled = false; btn.textContent = '✨ Open in editor'; note(e.message, true); haptic('error'); }
   }
   function loadSong(o, btn) {
@@ -11185,6 +11185,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var nm = decodeURIComponent(r.headers.get('X-File-Name') || ''), ext = (nm.match(/\.([a-z0-9]{2,4})$/i) || [0, kind === 'photo' ? 'jpg' : 'mp4'])[1];
     return new File([b], (kind === 'song' ? 'song' : 'clip' + (i + 1)) + '.' + ext, { type: b.type && b.type !== 'application/octet-stream' ? b.type : (kind === 'photo' ? 'image/jpeg' : kind === 'song' ? 'audio/mpeg' : 'video/mp4') });
   }
+  function savedSecs(o) { var L = o.sections && o.sections.length ? o.sections : []; if (window.RF.app.setSections) window.RF.app.setSections(L); return L.length; }   // the calm-medium-hard sections you set by hand (for this order, or for the song in your list) → the editor. None: automatic
   function setGroups(clips, src) {   // Babecock: babe clips go in the centre, cock clips at the sides (files are named clip1, clip2… in the order's order)
     clips.forEach(function (c) { var m = /^clip(\d+)\./.exec(c.name || ''), x = m && src[m[1] - 1]; c.pool = (x && x.grp) || 'both'; });
   }

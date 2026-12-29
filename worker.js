@@ -1215,8 +1215,11 @@ const DAY = 24 * 3600 * 1000;
 const needsMark = (env, o) => !!o && !o.gift && !(o.user && isOwner(env, o.user.id)) && !!(o.trialUse || o.free || (o.custom ? !(o.quote > 0) : !(o.paid > 0)));
 const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o) ? false : o.tester ? 'tag' : (o.free && !o.trialUse && !o.happyUse && !o.lvFree) ? 'end' : 'full' });   // testers: the bottom tag only   // credits: end card only
 // 🎶 Your song list: sections set once in the Station are used by every edit with that song. Sections set on the order itself win; [] there = automatic on purpose.
-async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if (x.sections && x.sections.length) m.set(x.file_id, x.sections); return m; }
-const withSecs = (m, o) => o && o.song && o.sections === undefined && m.has(o.song.file_id) ? Object.assign({}, o, { sections: m.get(o.song.file_id), listSecs: true }) : o;
+const songKey = x => String(x.name || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/\s+/g, ' ').trim();
+async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if (x.sections && x.sections.length) { m.set(x.file_id, x.sections); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
+// a list song, or the same song sent by the customer (same name, and the same length within a second)
+const secsFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x.sections : null; };
+const withSecs = (m, o) => { const L = o && o.song && o.sections === undefined ? secsFor(m, o.song) : null; return L ? Object.assign({}, o, { sections: L, listSecs: true }) : o; };
 const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift || o.own) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
 const queueSort = (a, b) => qRank(b) - qRank(a) || (a.queuedAt || a.created) - (b.queuedAt || b.created);
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
@@ -3579,7 +3582,7 @@ async function handle(req, env) {
           const S = (await getJ(env, 'songs')) || [], x = S.find(x => x.k === id.slice(5)); if (!x) return text(req, 'That song is no longer in your list.', 404);
           if (L.length) x.sections = L; else delete x.sections; await putJ(env, 'songs', S); return json(req, { ok: true, n: L.length });
         }
-        const SM2 = await songSecs(env), auto = (o) => { if (o.song && SM2.has(o.song.file_id)) o.sections = []; else delete o.sections; };   // 🤖 Automatic on one order of a list song: really automatic, not the list's
+        const SM2 = await songSecs(env), auto = (o) => { if (secsFor(SM2, o.song)) o.sections = []; else delete o.sections; };   // 🤖 Automatic on one order of a list song: really automatic, not the list's
         if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); if (L.length) b.sections = L; else auto(b); await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
         setPart(o); if (L.length) o.sections = L; else auto(o); await saveOrder(env, o); return json(req, { ok: true, n: L.length });
