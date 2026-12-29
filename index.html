@@ -840,7 +840,11 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       <label class="row"><span>Quality</span><select data-x="quality"><option value="0.06">Draft</option><option value="0.1">Good</option><option value="0.16" selected>High</option><option value="0.26">Maximum</option></select><output id="bitrateOut"></output></label>
       <label class="row" title="Variable: the encoder spends bits where the picture needs them (smaller files, best quality per MB). Constant: the same bitrate every second, for platforms or players that ask for CBR. If this browser's encoder can't do constant at this size, it falls back to variable and says so."><span>Bitrate mode</span><select data-x="rateMode"><option value="variable">Variable (VBR)</option><option value="constant">Constant (CBR)</option></select></label>
       <label class="row" title="Your own bitrate in megabits per second. 0 = use the Quality setting above."><span>Bitrate</span><input type="number" data-x="mbps" min="0" max="200" step="0.5"><span>Mbps (0 = from Quality)</span></label>
-      <label class="row" title="Leave both at 0 for the whole track. Set a range to test a section quickly."><span>Range (s)</span><input type="number" data-x="from" min="0" step="1"> to <input type="number" data-x="to" min="0" step="1"></label>
+      <label class="row" title="Where in the song the video starts, in minutes:seconds."><span>Start at</span><input type="text" id="xFrom" inputmode="text" placeholder="0:00" style="width:70px"><button type="button" id="xHere" class="small" title="Start the video where the player is now">Use player position</button></label>
+      <label class="row" title="How long the video is, in minutes:seconds. Empty = until the end of the song."><span>Length</span><input type="text" id="xLen" inputmode="text" placeholder="whole song" style="width:70px"><span class="muted">min:sec</span></label>
+      <div class="btnrow" id="xQuick"><button type="button" class="small" data-len="30">0:30</button><button type="button" class="small" data-len="60">1:00</button><button type="button" class="small" data-len="90">1:30</button><button type="button" class="small" data-len="120">2:00</button><button type="button" class="small" data-len="0">Whole song</button></div>
+      <label class="row" title="When the video ends before the song does, the picture and the music fade out over these last seconds. 0 = stop dead."><span>Fade out</span><input type="number" data-x="fadeEnd" min="0" max="10" step="0.5" style="width:60px"><span class="muted">s, when it ends before the song</span></label>
+      <div id="xRangeOut" class="muted"></div>
       <div class="btnrow"><button id="renderBtn" class="primary big">Render video</button><button id="shareBtn" class="big hidden" title="Share the last video, or save it to Photos (iPhone: Share > Save Video)">Share / Save to Photos</button></div>
       <p class="muted" id="exportNote">Rendering is frame-exact, not real time. Keep this tab open while it runs.</p>
     </div>
@@ -7351,7 +7355,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     aopts: { lockFrames: false, bpm: 0, offsetMs: 0, tightness: 0.6, sensitivity: 0.5, beatsPerBar: 4, downbeatShift: 0, quiet: 0.35, high: 0.65, manualOn: false, sections: [] },
     filters: { minRating: 0, search: '', maxExplicit: 5 },
     ai: { preset: 'generic', url: 'http://localhost:11434/v1', model: '', key: '', frames: 3, nsfw: false },
-    x: { container: 'mov', quality: 0.16, from: 0, to: 0, aeGlow: '', aeChroma: '', aeGrade: '', rateMode: 'variable', mbps: 0, pvLen: 15, pvStart: 'drop', pvScale: 0.5, pvQuality: 0.08, wmText: 'PREVIEW', wmOpacity: 0.35, wmSize: 1, wmShow: false, ytFolder: '', rgFolder: '', rgCount: 20, rgBrowser: '', rgOrder: 'latest', rgTags: '', rgCreators: '', rgFresh: true, rgSites: ['redgifs'], rgTotal: 30, rgKind: 'video', rgTagMatch: 'any', interp: false, flowFill: true },
+    x: { container: 'mov', quality: 0.16, from: 0, to: 0, fadeEnd: 3, aeGlow: '', aeChroma: '', aeGrade: '', rateMode: 'variable', mbps: 0, pvLen: 15, pvStart: 'drop', pvScale: 0.5, pvQuality: 0.08, wmText: 'PREVIEW', wmOpacity: 0.35, wmSize: 1, wmShow: false, ytFolder: '', rgFolder: '', rgCount: 20, rgBrowser: '', rgOrder: 'latest', rgTags: '', rgCreators: '', rgFresh: true, rgSites: ['redgifs'], rgTotal: 30, rgKind: 'video', rgTagMatch: 'any', interp: false, flowFill: true },
     fs: { device: 'handy', source: 'hits', mode: 'stroke', onHit: 'down', min: 5, max: 95, follow: true, maxSpeed: 400, minCycle: 250, offsetMs: 0, useRange: true, detail: 0.12, smooth: 0.06, panels: 'bar', snap: 0.3, motionMin: 1, loudDepth: 1, quietDepth: 0.2, ease: 'smooth', easeAmt: 0.8, downUp: 1, vib: true, vibBeats: 4, vibRate: 10, vibAmt: 0.25, patSet: 'both', patText: '', patEvery: 2, patSeed: 1 },
     audio: { name: '', url: '', buffer: null, an: null, st: null },
     clips: [], byId: {}, sel: {}, lastClick: -1, visible: [], refId: null,
@@ -7467,7 +7471,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       el._rfWrite();
     });
   }
-  function refreshBindings() { $$('[data-k],[data-a],[data-f],[data-ai],[data-x],[data-fs],[data-arr]').forEach(function (el) { if (el._rfWrite) el._rfWrite(); }); syncComp(); updateBitrate(); drawRampCurve(); heroUI(); }
+  function refreshBindings() { $$('[data-k],[data-a],[data-f],[data-ai],[data-x],[data-fs],[data-arr]').forEach(function (el) { if (el._rfWrite) el._rfWrite(); }); syncComp(); updateBitrate(); drawRampCurve(); heroUI(); syncRange(); }
   function heroUI() { var B = state.settings && state.settings.fx && state.settings.fx.beatbar; $$('.heroOnly').forEach(function (el) { el.style.display = B && B.source === 'hero' ? '' : 'none'; }); }
 
   // Settings that only change how a frame is drawn do not need a new plan.
@@ -9144,6 +9148,32 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     } }
     return null;
   }
+  // the part of the song to export, typed as minutes:seconds
+  function parseTime(s) {   // "2:00", "1:02:03", "120", "2m", "1m30s" → seconds; empty = 0; not a time = null
+    s = String(s || '').trim().toLowerCase().replace(',', '.'); if (!s) return 0; var m;
+    if (/^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(s)) return s.split(':').reduce(function (a, x) { return a * 60 + parseFloat(x); }, 0);
+    if ((m = /^(?:(\d+(?:\.\d+)?)\s*m(?:in)?)?\s*(?:(\d+(?:\.\d+)?)\s*s(?:ec)?)?$/.exec(s)) && (m[1] || m[2])) return (parseFloat(m[1]) || 0) * 60 + (parseFloat(m[2]) || 0);
+    return /^\d+(\.\d+)?$/.test(s) ? parseFloat(s) : null;
+  }
+  function mmss(t) { t = Math.round(Math.max(0, t) * 10) / 10; var m = Math.floor(t / 60), s = Math.round((t - m * 60) * 10) / 10; return m + ':' + (s < 10 ? '0' : '') + s; }
+  function songLen() { return state.audio && state.audio.an ? state.audio.an.duration : 0; }
+  function syncRange() {
+    var a = $('#xFrom'), l = $('#xLen'), o = $('#xRangeOut'); if (!a || !l) return; var X = state.x, D = songLen(), f = X.from || 0, end = X.to > 0 ? (D ? Math.min(X.to, D) : X.to) : D, fd = fadeEndOf(f, end, D);
+    if (document.activeElement !== a) a.value = f > 0 ? mmss(f) : ''; if (document.activeElement !== l) l.value = X.to > 0 ? mmss(X.to - f) : '';
+    $$('#xQuick button').forEach(function (b) { var n = +b.dataset.len; b.classList.toggle('primary', n ? Math.abs((X.to || 0) - f - n) < 0.05 && X.to > 0 : !(X.to > 0)); });
+    o.textContent = !D ? '' : 'Video: ' + mmss(end - f) + ' (song ' + mmss(f) + ' to ' + mmss(end) + ' of ' + mmss(D) + ')' + (fd ? ', fades out over the last ' + fd + ' s.' : '.') + (X.to > D + 0.05 ? ' The song is too short for ' + mmss(X.to - f) + ' from there.' : '');
+  }
+  function setRange(from, len) { var D = songLen(); from = Math.max(0, from || 0); if (D && from > D - 1) from = Math.max(0, D - 1); state.x.from = from; state.x.to = len > 0 ? from + len : 0; state.dirty = true; syncRange(); fsStats(); }
+  function curLen() { return state.x.to > 0 ? state.x.to - (state.x.from || 0) : 0; }
+  function bindRange() {
+    var a = $('#xFrom'), l = $('#xLen'); if (!a) return;
+    a.addEventListener('change', function () { var v = parseTime(a.value); a.blur(); if (v === null) { status('Type the time like 0:30.', 'err'); syncRange(); return; } setRange(v, curLen()); });
+    l.addEventListener('change', function () { var v = parseTime(l.value); l.blur(); if (v === null) { status('Type the length like 2:00.', 'err'); syncRange(); return; } setRange(state.x.from, v); });
+    $('#xHere').addEventListener('click', function (e) { e.preventDefault(); setRange(Math.round(player.currentTime * 10) / 10, curLen()); });
+    $$('#xQuick button').forEach(function (b) { b.addEventListener('click', function () { setRange(state.x.from, +b.dataset.len); }); });
+  }
+  /** Seconds of fade at the end of an export: only when it stops before the song does (automatic orders keep their own ending). */
+  function fadeEndOf(from, end, D) { var n = +state.x.fadeEnd; if (!isFinite(n)) n = 3; if (!(n > 0) || (window.RF && RF.tgNoFade) || !(end < D - 0.25)) return 0; return Math.min(n, (end - from) / 2); }
   async function exportVideo(pv) {
     var plan = state.plan;
     if (!plan) throw new Error('Nothing to render yet: add a track and clips first.');
@@ -9164,6 +9194,14 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       for (var ch = 0; ch < buf.numberOfChannels; ch++) { var src0 = buf.getChannelData(ch), dst0 = new Float32Array(src0.length); for (var si = fa; si < fe; si++) dst0[si] = src0[si] * Math.min(1, (si - fa) / fin, (fe - si) / fout); fb.copyToChannel(dst0, ch); }
       buf = fb;
     }
+    var fadeS = pv ? 0 : fadeEndOf(f0 / fps, f1 / fps, C.duration), fdCv = null;
+    if (fadeS || (!pv && f0 > 0 && !(window.RF && RF.tgNoFade))) {   // sound: smooth fade at the end, and no click where it starts mid-song
+      var fb2 = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: sr }), ga = Math.round(f0 / fps * sr), ge = Math.min(buf.length, Math.round(f1 / fps * sr)), gi = Math.round(0.12 * sr), go = Math.round(fadeS * sr);
+      for (var c2 = 0; c2 < buf.numberOfChannels; c2++) { var s2 = buf.getChannelData(c2), d2 = new Float32Array(s2); for (var q1 = ga; q1 < Math.min(ge, ga + gi) && f0 > 0; q1++) d2[q1] *= (q1 - ga) / gi; for (var q2 = Math.max(ga, ge - go); q2 < ge && go; q2++) { var kf = (ge - q2) / go; d2[q2] *= kf * kf * (3 - 2 * kf); } fb2.copyToChannel(d2, c2); }
+      buf = fb2;
+    }
+    var fadeK = function (f) { if (!fadeS) return 0; var x = 1 - (f1 - 1 - f) / (fadeS * fps); return x <= 0 ? 0 : x >= 1 ? 1 : x; };   // how black the picture is
+    var dim = function (g, k) { if (k > 0) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = k; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.restore(); } };
     if (container === 'mp4') {
       var okAAC = false;
       try { okAAC = typeof AudioEncoder !== 'undefined' && (await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 192000 })).supported; } catch (e) {}
@@ -9249,8 +9287,9 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         await Promise.all(jobs);
         Object.keys(xp).forEach(function (k) { if (!need[k]) dropEntry(k, xp); });
         ensureStory(st); ensureText(st); ensureBar(st); renderer.draw(st, plan, lookup);
-        var frameSrc = view;
-        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly, f / fps); frameSrc = wmCv; }
+        var frameSrc = view, fk = fadeK(f);
+        if (fk && !wmCv) { if (!fdCv) { fdCv = document.createElement('canvas'); fdCv.width = w; fdCv.height = h; } var fg = fdCv.getContext('2d'); fg.drawImage(view, 0, 0, w, h); dim(fg, fk); frameSrc = fdCv; }
+        if (wmCv) { var wg = wmCv.getContext('2d'); wg.drawImage(view, 0, 0, w, h); dim(wg, fk); if (pv) drawWatermark(wg, w, h, t, { text: state.x.wmText, opacity: state.x.wmOpacity, size: state.x.wmSize }); if (brand) drawBrand(wg, w, h, (f - f0) / fps, (f1 - f0) / fps, brand, !!RF.tgBrandEndOnly, f / fps); frameSrc = wmCv; }
         var vf = new VideoFrame(frameSrc, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
         enc.encode(vf, { keyFrame: (f - f0) % gop === 0 });
         if (enc3 && enc3Err) { try { enc3.close(); } catch (e8) {} enc3 = null; }
@@ -9259,7 +9298,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         if (enc2) {   // the channel copy: the same picture plus the full watermark (bottom tag + end card)
           if (enc2Err) { try { enc2.close(); } catch (e4) {} enc2 = null; mux2 = null; }
           else {
-            var bg = bcCv.getContext('2d'), keepTag = RF.tgBrandTagOnly; bg.drawImage(view, 0, 0, w, h); RF.tgBrandTagOnly = false;
+            var bg = bcCv.getContext('2d'), keepTag = RF.tgBrandTagOnly; bg.drawImage(view, 0, 0, w, h); dim(bg, fk); RF.tgBrandTagOnly = false;
             try { drawBrand(bg, w, h, (f - f0) / fps, (f1 - f0) / fps, bcText, false, f / fps, true); } finally { RF.tgBrandTagOnly = keepTag; }
             var vf2 = new VideoFrame(bcCv, { timestamp: Math.round((f - f0) * 1e6 / fps), duration: Math.round(1e6 / fps) });
             enc2.encode(vf2, { keyFrame: (f - f0) % gop === 0 }); vf2.close();
@@ -10888,7 +10927,8 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     bindAll('ai', function () { return state.ai; }, function (k) {
       if (k === 'preset') { if (state.ai.preset === 'qwenvl') { state.ai.url = joyUrl(); state.ai.model = 'qwen3-vl'; if (state.ai.frames < 6) state.ai.frames = 8; } else if (state.ai.preset === 'joycaption') { state.ai.url = joyUrl(); state.ai.model = 'joycaption'; if (state.ai.frames < 3) state.ai.frames = 3; if (state.ai.frames > 6) state.ai.frames = 3; } else if (/:8080\/v1$|:8443\/v1$/.test(state.ai.url)) { state.ai.url = 'http://localhost:11434/v1'; state.ai.model = ''; } refreshBindings(); saveSoon(); status(state.ai.preset === 'qwenvl' ? 'Video AI: start "5 - Start Video AI.bat" on your PC (close "2 - Start AI" first), then Tag clips. Tick Redo tagged to re-describe clips.' : state.ai.preset === 'joycaption' ? 'JoyCaption: start "2 - Start AI.bat" on your PC, then Tag clips.' : 'Generic preset: enter your server and model.', 'ok'); }
       if (k === 'nsfw') { $('#explicitRow').classList.toggle('hidden', !state.ai.nsfw); renderGrid(); } });
-    bindAll('x', function () { return state.x; }, function () { updateBitrate(); fsStats(); state.dirty = true; drawWmOverlay(player.currentTime); });
+    bindRange();
+    bindAll('x', function () { return state.x; }, function () { syncRange(); updateBitrate(); fsStats(); state.dirty = true; drawWmOverlay(player.currentTime); });
     bindAll('fs', function () { return state.fs; }, function (k) {
       if (k === 'device' && RF.funscript.DEVICES[state.fs.device]) { var D = RF.funscript.DEVICES[state.fs.device]; state.fs.maxSpeed = D.maxSpeed; state.fs.minCycle = D.minCycle; refreshBindings(); }
       if (k === 'maxSpeed' || k === 'minCycle') { var dv = RF.funscript.DEVICES[state.fs.device]; if (dv && (dv.maxSpeed !== state.fs.maxSpeed || dv.minCycle !== state.fs.minCycle)) { state.fs.device = 'custom'; refreshBindings(); } }
@@ -11196,6 +11236,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     return A.loadAudio(file).finally(function () { window.RF.tgSkipWav = false; });
   }
   function onTrack(t) { var m = window.RF.app.state.lockMap; return m && m.fwd ? m.fwd(t) : t; }   // a time of the real song → the retimed one
+  function autoExport(A) { window.RF.tgNoFade = true; return A.exportVideo().finally(function () { window.RF.tgNoFade = false; }); }   // automatic orders end as before; the fade is for exports from the editor
   async function renderOrder(o, maxSeconds) {
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
     window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
@@ -11265,7 +11306,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       S.x.container = auto.pcmOnly ? 'mov' : 'mp4'; S.x.mbps = pcH ? 18 : 9; fit.off = true;
       setMsg('#' + o.id + ': rendering the HD copy first (' + Math.round(L) + ' s at ' + S.x.mbps + ' Mbps)…');
       auto.target = o.id; auto.hold = true; auto.blob = null;
-      try { await A.exportVideo(); } finally { fit.off = false; }
+      try { await autoExport(A); } finally { fit.off = false; }
       if (auto.blob) { await hdStore('put', o.id, { blob: auto.blob.blob, name: auto.blob.name, at: Date.now() }); hdMb = auto.blob.blob.size / 1048576; }
       auto.blob = null;
     }
@@ -11279,7 +11320,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       for (var si = 0; si < 3; si++) {
         setMsg('#' + o.id + ': rendering ' + Math.round(L) + ' s (' + o.preset + (ti ? ', with plain audio' : '') + (si ? ', a bit smaller' : '') + ')…');
         auto.target = o.id; auto.hold = true; auto.blob = null;
-        await A.exportVideo();
+        await autoExport(A);
         if (!auto.blob) { auto.target = null; throw new Error('The export did not finish.'); }
         var mb = auto.blob.blob.size / 1048576;
         if (mb <= 49.3) break;
