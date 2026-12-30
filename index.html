@@ -1574,7 +1574,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
         overlay: { type: 'none', amt: 0.3, color: '#ff4fd8' }, // hypnotic graphics over the picture: spiral, rings, rays, scanlines
                  // inverted high-contrast frames on drops
         glitch: { on: false, amt: 0.5, prob: 0.3 },
-        blur: { on: true, quality: 2, shutter: 270, shape: 'gaussian' },   // quality 1-4: samples per blurred pixel and per sped-up frame (export)
+        blur: { on: true, quality: 2, shutter: 360, shape: 'gaussian', amt: 1.4, all: true },   // quality 1-4: samples per blurred pixel and per sped-up frame (export)
         drift: 0.5,                                      // constant subtle camera travel on every shot
         react: 0.5,                                      // how much glow / chroma / grain follow loudness
         look: 'punchy',                                  // final grade preset (see gl.js LOOK)
@@ -2033,6 +2033,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
 
     // Source range. The clip's usable window is [lo, hi]: its whole length, or the part you trimmed it to.
     shot.srcIn = 0; shot.srcOut = 0; shot.hitmap = null; shot.srcMax = clip.duration || 0;
+    if (shot.ramp) { if (shot.ramp.slow0 === undefined) shot.ramp.slow0 = shot.ramp.slow; shot.ramp.slow = Math.max(shot.ramp.slow0, clip.fps > 5 ? Math.min(0.8, 6 / clip.fps) : 0); }
     if (!clip.still) {
       var dur = clip.duration || 0, margin = 2 / fps, Sel = S.select;
       var lo = clip.range ? clamp(clip.range[0], 0, dur) : 0, hi = clip.range ? clamp(clip.range[1], 0, dur) : dur;
@@ -3206,7 +3207,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     var a = srcTime(s, t);
     q = q || {};
     var fillOn = mode === 'flow' && q.fill && fps > (clipFps || 30) * 1.15;   // the export has more frames than the clip: make the missing ones
-    if (s.still || mode === 'off' || (!(s.ramp || s.slow || s.hitmap) && !fillOn && !q.all)) return [{ src: a, w: 1 }];
+    if (s.still || mode === 'off') return [{ src: a, w: 1 }]; if (!(s.ramp || s.slow || s.hitmap) && !fillOn && !q.all) return [{ src: q.known ? (Math.floor(a * clipFps + 0.02) + 0.5) / clipFps : a + 0.004, w: 1 }];
     var v = srcSpeed(s, t), cf = clipFps || 30, out = [], i, sh = clamp((q.shutter || 270) / 360, 0.1, 1.5), own = !!q.all && mode === 'flow', mx = Math.max(2, q.max || 8);
     if ((v > 1.15 || (own && v > 0.55)) && (mode === 'blur' || mode === 'flow')) {   // own: the clip's own movement gets a shutter too, at any speed
       var span = (srcTime(s, t + 1 / fps) - a) * sh, k = Math.round(clamp(span * cf * (mx > 8 ? 2 : 1), 2, mx)), tot = 0; // more samples than source frames: sub-frame moments blend neighbours
@@ -3219,7 +3220,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       if (fr < 0.04 || fr > 0.96) return [{ src: (Math.round(f) + 0.5) / cf, w: 1 }];
       var two = [{ src: (i0 + 0.5) / cf, w: 1 - fr }, { src: (i0 + 1.5) / cf, w: fr }]; two.flowT = fr; return two;
     }
-    return [{ src: a, w: 1 }];
+    return [{ src: q.known ? (Math.floor(a * cf + 0.02) + 0.5) / cf : a + 0.004, w: 1 }];
   }
 
   /** Playback speed at t (for realtime preview playbackRate). */
@@ -7794,7 +7795,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
   function eligible() {
     var introId = state.settings.intro && state.settings.intro.clipId;
     return state.clips.filter(function (c) { return c.analyzed && (passes(c) || (c.id === introId && !c.failed)); }).map(function (c) {
-      return { id: c.id, path: c.rel, name: c.name, w: c.w, h: c.h, duration: c.duration, still: c.still, rating: c.rating || (c.ai ? c.ai.quality : 0), stats: c.stats,
+      return { id: c.id, path: c.rel, name: c.name, w: c.w, h: c.h, fps: c.fps || 0, duration: c.duration, still: c.still, rating: c.rating || (c.ai ? c.ai.quality : 0), stats: c.stats,
         focus: c.focusUser || (c.ai && c.ai.focus) || c.focus || { x: 0.5, y: 0.5 }, ftrack: (c.focusUser || (c.ai && c.ai.focus)) ? null : (c.ftrack || null), dupGroup: c.dupGroup, range: c.range || null, pool: c.pool || 'both', energyUser: energyOf(c), explicit: c.explicitUser >= 0 ? c.explicitUser : (c.ai && c.ai.explicit >= 0 ? c.ai.explicit : -1), look: c.ai && c.ai.look ? c.ai.look : null, motion: c.motion || null, people: c.people || [], hold: c.hold || 0, col: c.col || null, tags: (c.tags || []).concat((c.ai && c.ai.tags) || []), part: c.partUser || 0 };
     });
   }
@@ -9339,7 +9340,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
           jobs.push((async function (e2, k, src, mips) {
             try {
               if (e2.el.readyState < 1) await new Promise(function (res) { e2.el.addEventListener('loadedmetadata', res, { once: true }); e2.el.addEventListener('error', res, { once: true }); });
-              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, (e2.clip.fps > 5 ? e2.clip.fps : 30), { fill: state.x.flowFill !== false, shutter: BFq.shutter, all: !!BFq.all, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
+              var lim = Math.max(0, e2.clip.duration - 0.02), BFq = plan.settings.fx.blur || {}, smp0 = engine.rampSamples(src, t, fps, plan.settings.timing.rampSmooth, (e2.clip.fps > 5 ? e2.clip.fps : 30), { known: e2.clip.fps > 5, fill: state.x.flowFill !== false, shutter: BFq.shutter, all: !!BFq.all, max: [4, 8, 16, 24][Math.max(1, Math.min(4, BFq.quality || 2)) - 1], gauss: BFq.shape !== 'box' });
               // samples that land on the same source frame are merged (same picture, weights added): identical result, fewer seeks
               var smp = [];
               smp0.forEach(function (x) { var sv = clamp(x.src, 0, lim), lst = smp[smp.length - 1]; if (lst && Math.abs(lst.src - sv) < 1 / 120) lst.w += x.w; else smp.push({ src: sv, w: x.w }); });
@@ -11430,6 +11431,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
     if (o.seed) S.settings.seed = o.seed;
     applyHouse(S.settings, o);
     if (pcMode()) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 });
+    else S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { all: false });   // blur inside every clip is too heavy for a phone
     if (o.cuts && o.cuts.length) {   // ✂ your own cut marks: the edit cuts there and nowhere else, exactly where you tapped
       S.settings.manual = { mode: 'only', cuts: o.cuts.slice(), snap: false, hit: false, tapMs: 0 };
       if (S.settings.scrollAuto) S.settings.scrollAuto = Object.assign({}, S.settings.scrollAuto, { on: false, rapidSwap: '' });
