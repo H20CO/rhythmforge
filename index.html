@@ -4692,7 +4692,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       var v = document.createElement('video'), to = setTimeout(function () { release(v); reject(new Error('timeout')); }, 20000);
       v.muted = true; v.preload = 'auto'; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
       var fin = false; function ok() { if (fin || !v.videoWidth) return; fin = true; clearTimeout(to); resolve(v); }
-      v.onloadeddata = ok; v.oncanplay = ok; v.onseeked = ok;
+      v.onloadeddata = ok; v.oncanplay = function () { ok(); if (!fin && !v.videoWidth) { fin = true; clearTimeout(to); release(v); reject(new Error('no picture')); } }; v.onseeked = ok;
       v.onloadedmetadata = function () { try { v.currentTime = Math.min(0.05, (v.duration || 1) / 2); } catch (e) {} try { var pp = v.play(); if (pp && pp.then) pp.then(function () { v.pause(); ok(); }).catch(function () {}); } catch (e) {} };
       v.onerror = function () { if (!v.getAttribute('src')) return; clearTimeout(to); reject(new Error('cannot decode (' + ((v.error && v.error.code) || '?') + ')')); };
       v.src = url; try { v.load(); } catch (e) {}
@@ -7869,6 +7869,14 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   function saveMeta(c) { meta[c.key] = { rating: c.rating, tags: c.tags, excluded: c.excluded, energyUser: c.energyUser, focusUser: c.focusUser, ai: c.ai, motion: c.motion, sounds: c.sounds, range: c.range, pool: c.pool, people: c.people || [], hold: c.hold || 0, explicitUser: c.explicitUser >= 0 ? c.explicitUser : -1, track: c.track || null, partUser: c.partUser || 0 }; saveSoon(); }
   function applyAnalysis(c, a) { ['w', 'h', 'duration', 'still', 'stats', 'col', 'focus', 'ftrack', 'hash', 'thumb', 'fps'].forEach(function (k) { if (a[k] !== undefined) c[k] = a[k]; }); c.analyzed = true; }
 
+  // hevc.js is only fetched when a clip needs it
+  var hvLoad = null, hvLine = Promise.resolve();
+  function fixVideo(file, onP) {
+    if (!hvLoad) hvLoad = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'hevc.js?1'; s.onload = function () { window.RFconvert ? ok() : no(new Error('converter')); }; s.onerror = function () { hvLoad = null; no(new Error('hevc.js is missing')); }; document.head.appendChild(s); });
+    var job = hvLine.then(function () { return hvLoad; }).then(function () { return window.RFconvert(file, onP).catch(function (e) { return window.RFconvert(file, onP, true); }); }).then(function (r) { return new File([r.blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.' + r.ext, { type: r.blob.type, lastModified: file.lastModified }); });
+    hvLine = job.catch(function () {}); return job;   // one at a time: it uses the whole processor
+  }
+  RF.fixVideo = fixVideo;
   async function analyzeClips() {
     var todo = state.clips.filter(function (c) { return !c.analyzed && !c.failed; }), total = todo.length, done = 0;
     if (!total) return;
@@ -7877,7 +7885,16 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
         var c = todo.shift();
         try {
           var a = await media.cacheGet(c.key);
-          if (!a) { a = await media.analyze(c.url, c.isImage); media.cachePut(c.key, a); }
+          if (a && !c.isImage && !a.still && !c.fixed) { try { media.release(await media.loadVideo(c.url)); } catch (e0) { a = null; } }   // known from before, but does it still open here?
+          if (!a) {
+            try { a = await media.analyze(c.url, c.isImage); }
+            catch (e1) {
+              if (c.isImage || c.fixed) throw e1; status('Converting ' + c.name + ' so Chrome can show it…');
+              try { var nf = await fixVideo(c.file, function (p) { status('Converting ' + c.name + ' so Chrome can show it… ' + Math.round(p * 100) + '%'); }); } catch (e2) { throw new Error(e1.message + ', ' + e2.message); }
+              URL.revokeObjectURL(c.url); c.url = URL.createObjectURL(nf); c.file = nf; c.fixed = true; a = await media.analyze(c.url, false);
+            }
+            media.cachePut(c.key, a);
+          }
           applyAnalysis(c, a);
         } catch (e) { c.failed = true; c.failReason = (e && e.message) || String(e); }
         done++; progress(done / total);
@@ -11546,7 +11563,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       for (var i = 0; i < L.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + L.length + '…'; files.push(await fetchFile(L[i].file_id, L[i].kind, i)); }
       var old = o.edit ? await getEdit(o.id) : o.reopened ? lastEdit() : null; if (old && old.clips) A.editMeta(old, files);
       await loadPlain(song); var secs = savedSecs(o); if (pcMode()) A.state.settings.comp.fps = 60; await A.addFiles(files);
-      if (old) { btn.textContent = 'Your edit…'; await until(function () { return A.state.clips.length && A.state.clips.every(function (c) { return c.analyzed || c.failed; }) && !A.state.busy; }, 600000, 'the clips'); await A.applyEdit(old); }
+      if (old) { btn.textContent = 'Your edit…'; await until(function () { return A.state.clips.length && A.state.clips.every(function (c) { return c.analyzed || c.failed; }) && !A.state.busy; }, 1800000, 'the clips'); await A.applyEdit(old); }
       setBrand(o);
       state.active = o; render(); panel.classList.add('hidden'); haptic();
       note('Custom edit #' + o.id + ' loaded' + (old ? (o.edit ? ', just as you left it' : ' with the last settings from this browser; check them') : secs ? ' with your song sections 🎚' : '') + (o.notes ? ' · notes: ' + o.notes : '') + '. Make it, export, then tap "Deliver to #' + o.id + '".');
@@ -11658,12 +11675,12 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
     savedBpm(o); if (A.setSections) A.setSections(o.sections && o.sections.length ? o.sections : []);   // your hand-set sections, if any
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
-    await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 300000, 'the clips');
+    await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 1800000, 'the clips');
     if (!S.clips.some(function (c) { return c.analyzed; })) throw new Error('None of the clips could be opened.');
     setGroups(S.clips, o.clips);
     if (A.findMovement && S.clips.some(function (c) { return c.analyzed && !c.still && !c.motion; })) { setMsg('#' + o.id + ': measuring movement in the clips…'); try { await A.findMovement(); } catch (e) {} }
     var bad = S.clips.filter(function (c) { return c.failed; });
-    if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened on this device (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
+    if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened, even after trying to convert them (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
     S.settings.fx.lut = { on: false, amt: 1, name: '' }; if (A.setLutText) A.setLutText(null);
     if (o.preset && !(window.RF.presets.builtin || {})[o.preset]) await loadStyles();
     var sel = document.getElementById('presetSel'); if (o.preset && sel) { sel.value = o.preset; sel.dispatchEvent(new Event('change')); }
@@ -12255,7 +12272,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     else try { resF = await fetchFile(job.result.file_id, 'video', 99); }
     catch (e) { if (/too big/i.test(e.message)) throw new Error('this video is over 20 MB and the Station has no stored copy of it (it was made before the update, or the Station was closed before the copy finished). ' + (job.id === 'mine' ? 'Tap 🔁 Redo this edit, then Before/After on the new one.' : 'New videos work at any size.')); throw e; }
-    function vid(file, muted) { return new Promise(function (res, rej) { var v = document.createElement('video'); v.muted = !!muted; v.playsInline = true; v.preload = 'auto'; promoV.push(v); v.src = URL.createObjectURL(file); v.onloadeddata = function () { res(v); }; v.onerror = function () { rej(new Error('a video would not open')); }; }); }
+    function vid(file, muted) { return new Promise(function (res, rej) { var v = document.createElement('video'); v.muted = !!muted; v.playsInline = true; v.preload = 'auto'; promoV.push(v); v.src = URL.createObjectURL(file); var fx = function () { if (file._fx || !window.RF.fixVideo) return rej(new Error('a video would not open')); window.RF.fixVideo(file).then(function (f2) { f2._fx = true; return vid(f2, muted); }).then(res, rej); }; v.onloadeddata = function () { if (v.videoWidth) res(v); else fx(); }; v.onerror = function () { fx(); }; }); }
     function img(file) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('a photo would not open')); }; im.src = URL.createObjectURL(file); }); }
     var items = []; for (i = 0; i < raws.length; i++) { try { items.push(raws[i].kind === 'photo' ? { im: await img(raws[i].file) } : { v: await vid(raws[i].file, true) }); } catch (e) {} }
     var R = await vid(resF, false), dur = R.duration || 20;
