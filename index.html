@@ -1823,6 +1823,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     for (i = 1; i < st.sections.length; i++) { k = nearestBeat(beats, st.sections[i].t0); forced[k] = true; secBeat.push(k); }
     for (i = 0; i < st.drops.length; i++) dropBeat[nearestBeat(beats, st.drops[i])] = true;
 
+    var tallV = S.comp.h > S.comp.w * 1.1; if (tallV && !L.duo && /^(triptych|cols4|cols5)$/.test(L.mode)) L = Object.assign({}, L, { mode: 'dynamic', dynamicSet: ['single', 'split2', 'mirror'] });
     var segStarts = [{ beat: -1, level: levelAt(st.sections, 0).level }]; // -1 = time 0
     var barsSince = 0;
     for (i = 0; i < nb; i++) {
@@ -1970,13 +1971,16 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       var name = L.mode, dseg = direct(cuts[ci].t + 0.01);
       if (dseg && dseg.layout && dseg.layout !== 'dynamic') name = dseg.layout;
       else if (L.mode === 'dynamic' || dseg) { // a directed part on auto (or dynamic) mixes layouts by loudness, whatever the global layout mode
-        var set = (L.dynamicSet && L.dynamicSet.length > 1) ? L.dynamicSet : (dseg ? ['single', 'split2', 'triptych', 'grid4', 'mirror'] : (L.dynamicSet && L.dynamicSet.length ? L.dynamicSet : ['single'])), wts = LAYOUT_WEIGHTS[segStarts[i].level] || LAYOUT_WEIGHTS.mid, tot = 0, w = [];
+        var set = (L.dynamicSet && L.dynamicSet.length > 1) ? L.dynamicSet : (dseg ? ['single', 'split2', 'triptych', 'grid4', 'mirror'] : (L.dynamicSet && L.dynamicSet.length ? L.dynamicSet : ['single']));
+        if (tallV) { set = set.filter(function (x) { return !/^(triptych|cols4|cols5)$/.test(x); }); if (!set.length || (set.length === 1 && set[0] !== 'single')) set = ['single', 'split2'].concat(set.filter(function (x) { return x !== 'split2'; })); }
+        var wts = LAYOUT_WEIGHTS[segStarts[i].level] || LAYOUT_WEIGHTS.mid, tot = 0, w = [];
         for (k = 0; k < set.length; k++) { var ww = (wts[set[k]] || 0.5) * (set[k] === prevName && set.length > 1 ? 0.15 : 1); w.push(ww); tot += ww; }
         var pick = rand() * tot;
         for (k = 0; k < set.length; k++) { pick -= w[k]; if (pick <= 0) break; }
         name = set[Math.min(k, set.length - 1)];
       }
       if (segStarts[i].cascade) name = CA.layout || 'grid4';
+      if (tallV && /^(triptych|cols4|cols5)$/.test(name)) name = segStarts[i].cascade ? 'grid4' : 'split2';
       if (segs.length && name === prevName && L.mode !== 'dynamic' && !(S.direct && S.direct.sections) && !segStarts[i].cascade) continue; // fixed mode: one long segment
       var cellsN = layoutCells(name, L, S.comp.h > S.comp.w * 1.1), echoRoll = rand();
       segs.push({ t0: cuts[ci].t, cut0: ci, layout: name, cells: cellsN, cascade: !!segStarts[i].cascade, echo: !segStarts[i].cascade && cellsN.length > 1 && echoRoll < (L.echo || 0) });
@@ -2293,7 +2297,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       steps.some(function (x) { roll -= x.n; pickS = x; return roll <= 0; });
       var fits = function (x) { var e = b + 4 * x.step; if (e >= nb) return false; var a = beats[b] - 0.02, z = beats[e] + 0.02; return beats[e] <= sec.t1 + 0.1 && !busy.some(function (q) { return q[0] < z - 0.05 && q[1] > a + 0.05; }); };
       if (!fits(pickS)) { pickS = steps.filter(fits)[0]; if (!pickS) continue; }
-      var stp = pickS.step, ta = snap(beats[b]), tb = snap(beats[b + 4 * stp]), name = L.mode === 'single' ? 'single' : (turn % 3 === 2 ? 'mirror' : 'triptych'), inner = name === 'triptych' ? sides[turn % 4] : [];
+      var stp = pickS.step, ta = snap(beats[b]), tb = snap(beats[b + 4 * stp]), name = L.mode === 'single' ? 'single' : (turn % 3 === 2 ? 'mirror' : tall ? 'split2' : 'triptych'), inner = name === 'triptych' ? sides[turn % 4] : [];
       turn++;
       // cuts: one at the start, the side switches, one at the end
       var at = [b].concat(inner.map(function (h) { return b + h * stp; }), [b + 4 * stp]), had = {};
@@ -2321,6 +2325,25 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     return count;
   }
 
+  /** Obsidian with several panels: the drop itself stays one full picture for four counts (it shatters open in slow motion), then the panels come in. */
+  function obsHero(tl, an, st, S) {
+    if (S.manual && S.manual.mode === 'only') return; var beats = an.beats, nb = beats.length, fps = S.comp.fps, snap = function (t) { return Math.round(t * fps) / fps; }, one = layoutCells('single', S.layout), any = false;
+    st.drops.forEach(function (d) {
+      var i = nearestBeat(beats, d); if (i < 1 || Math.abs(beats[i] - d) > 0.2) return; var bl = i >= 4 ? (beats[i] - beats[i - 4]) / 4 : beats[i] - beats[i - 1], e = Math.min(nb - 1, i + 4 * (bl < 0.4 ? 2 : 1)); if (e <= i) return;
+      var c0 = null; tl.cuts.forEach(function (c) { if (Math.abs(c.t - beats[i]) < 0.07) c0 = c; }); if (!c0) return;
+      var ta = c0.t, tb = snap(beats[e]), host = null; tl.segs.forEach(function (g) { if (g.t0 <= tb + 1.5 / fps) host = g; }); if (!host) return;
+      tl.cuts = tl.cuts.filter(function (c) { return c === c0 || c.t < ta - 1.5 / fps || c.t > tb + 1.5 / fps; });
+      if (tb < tl.end - 4 / fps) tl.cuts.push({ t: tb, beat: e, bar: ((e - st.downbeatPhase) % st.beatsPerBar + st.beatsPerBar) % st.beatsPerBar === 0, drop: false, level: levelAt(st.sections, tb + 0.01).level, energy: st.beatEnergy[e] });
+      tl.cuts.sort(function (x, y) { return x.t - y.t; });
+      tl.segs = tl.segs.filter(function (g) { return g.t0 < ta - 1.5 / fps || g.t0 > tb + 1.5 / fps; });
+      tl.segs.push({ t0: ta, layout: 'single', cells: one }); if (tb < tl.end - 4 / fps) tl.segs.push({ t0: tb, layout: host.layout, cells: host.cells, echo: host.echo });
+      tl.segs.sort(function (x, y) { return x.t0 - y.t0; }); any = true;
+    });
+    if (!any) return; tl.cuts.forEach(function (c, i) { c.t1 = i + 1 < tl.cuts.length ? tl.cuts[i + 1].t : tl.end; });
+    var cutAt = function (t) { for (var q = 0; q < tl.cuts.length; q++) if (tl.cuts[q].t >= t - 0.5 / fps) return q; return tl.cuts.length; };
+    tl.segs.forEach(function (g) { g.cut0 = cutAt(g.t0); }); tl.segs = tl.segs.filter(function (g, q) { return g.cut0 < tl.cuts.length && (q === tl.segs.length - 1 || tl.segs[q + 1].cut0 > g.cut0); }); if (tl.segs.length) tl.segs[0].cut0 = 0;
+    tl.segs.forEach(function (g, q) { var nx = tl.segs[q + 1]; g.t0 = tl.cuts[g.cut0].t; g.cut1 = nx ? nx.cut0 : tl.cuts.length; g.t1 = nx ? tl.cuts[nx.cut0].t : tl.end; });
+  }
   function duoParts(tl, an, st, S) {
     var beats = an.beats, nb = beats.length, fps = S.comp.fps, L = S.layout, bpb = st.beatsPerBar, tall = S.comp.h > S.comp.w * 1.1; if (nb < 8) return;
     var bl = (beats[nb - 1] - beats[0]) / (nb - 1), snap = function (t) { return Math.round(t * fps) / fps; };
@@ -2335,12 +2358,12 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     function seg(b, layout, o) { var g = { t0: segs.length ? snap(at(b)) : first.t, layout: layout, cells: cells(layout) }; for (var k in o || {}) g[k] = o[k]; segs.push(g); }
     parts.forEach(function (p, i) {
       var b0 = p.b0, b1 = i + 1 < parts.length ? parts[i + 1].b0 : nb - 1, nx = parts[i + 1], b, len = b1 - b0;
-      if (manual) { seg(b0, p.level === 'quiet' ? 'single' : p.level === 'mid' ? 'split2' : 'triptych'); return; }
+      if (manual) { seg(b0, p.level === 'quiet' ? 'single' : p.level === 'mid' || tall ? 'split2' : 'triptych'); return; }
       if (p.level === 'high') {
         for (b = b0; b < b1; ) {   // the drop: babe full screen for 4 hits, then the triptych; again every 8 bars
           var stop = Math.min(b1, b + 8 * bpb), hero = stop - b >= 12 || b === b0;
           if (hero) { seg(b, 'single', { mom: 1 }); cut(b, 'high', { drop: b === b0 && i > 0 }); b += 4; if (b >= b1) break; }
-          seg(b, 'triptych'); for (; b < stop; b += 2) cut(b, 'high');
+          seg(b, tall ? 'split2' : 'triptych'); for (; b < stop; b += 2) cut(b, 'high');
           b = stop;
         }
         return;
@@ -2399,7 +2422,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var byId = {};
     for (i = 0; i < clips.length; i++) byId[clips[i].id] = clips[i];
 
-    var tl = buildTimeline(an, st, S, rand), moments = S.layout.duo ? 0 : syncMoments(tl, an, st, S, clips); if (S.layout.duo) duoParts(tl, an, st, S);
+    var tl = buildTimeline(an, st, S, rand), moments = S.layout.duo ? 0 : syncMoments(tl, an, st, S, clips); if (S.layout.duo) duoParts(tl, an, st, S); else if (S.fx.obs && S.fx.obs.on && S.layout.mode !== 'single') obsHero(tl, an, st, S);
     var cuts = tl.cuts, segs = tl.segs;
     var nSlots = 1;
     for (i = 0; i < segs.length; i++) nSlots = Math.max(nSlots, segs[i].cells.length);
@@ -3171,7 +3194,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       about: 'Premium: dark and glossy. Light sweeps over the calm parts; every drop gets its own build-up: a heartbeat, a tunnel of clips, and glass that cracks and shatters into slow motion on the last one.',
       settings: {
         timing: { density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 1, burst: 0.35, rampProb: 0, velProb: 0, freezeProb: 0, pushIn: true, pushAmount: 4, snap: 'grid' },
-        layout: { mode: 'single', fit: 'smart' }, scrollAuto: { on: false },
+        layout: { mode: 'dynamic', dynamicSet: ['single', 'split2', 'triptych', 'grid4'], changeBars: 2, gap: 0, mirrorSides: true, centerWidth: 0.4, multiCut: 'lead', sideHold: 2, transFrames: 6, fit: 'smart' }, scrollAuto: { on: false },
         select: { energyMatch: 0.9, arc: 0.7, colorGroup: 0.6, screenMatch: 0.5, autoColor: 0, colorMatch: false },
         fx: { intensity: 0.9, flash: { on: false }, zoom: { on: true, amt: 0.35, prob: 0.5 }, shake: { on: true, amt: 0.25, prob: 0.25 }, chroma: { on: false }, glow: { on: false }, impact: { on: false }, glitch: { on: false }, pulse: 0, drift: 0.35, react: 0.3, look: 'none', vignette: 0, grain: 0, tilt: 0,
           riser: { on: false }, cine: { bars: 'off', beat: 0 }, trans: { on: true, prob: 0.6, frames: 6, types: ['whipEase', 'whip', 'zoom'] }, obs: { on: true } }
@@ -4426,6 +4449,17 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var BQ = { shot: [8, 16, 32, 64][q - 1], cam: [6, 12, 24, 48][q - 1], gauss: BF.shape === 'box' ? 0 : 1, angle: Math.max(0.1, Math.min(1.5, (BF.shutter || 270) / 360)), k: BF.amt > 0 ? Math.min(2, BF.amt) : 1 }; // 360 = the whole move since the last frame
     gl.bindVertexArray(this.vao);
 
+    if (C.w > C.h * 1.1) st.layers.forEach(function (L) {
+      var sh = L.shot, r = L.rect; if (L.snug || sh.fit !== 'fitBlur' || sh.scroll || r.h < C.h * 0.9) return;
+      var inf = lookup(L); if (!inf || !inf.w || !inf.h) return;
+      var mid = C.w / 2, l = r.cx - r.w / 2, rt = r.cx + r.w / 2, tol = C.w * 0.02, dir = l <= tol ? 1 : rt >= C.w - tol ? -1 : 0, off = Math.abs((dir > 0 ? rt : l) - mid);
+      if (!dir || off > C.w * 0.08) return; L.snug = dir;
+      var w = off <= tol ? 1 : 1 - (off - tol) / (C.w * 0.06); w = w * w * (3 - 2 * w);   // slides in with the panel while a layout changes
+      if (off <= tol) { if (dir > 0) rt = mid; else l = mid; L.rect = r = { cx: (l + rt) / 2, cy: r.cy, w: rt - l, h: r.h }; }   // no gutter between them either
+      var k = L.k > 1 ? (L.k < 1.25 ? 1 + (L.k - 1) * 0.3 : L.k - 0.175) : L.k, slack = (r.w - Math.min(r.w, r.h * inf.w / inf.h) * k) / 2;   // the size it is drawn at right now
+      if (slack <= 0) return; if (Math.abs(L.ox) < r.w * 0.03) L.ox *= 1 - w;   // the slow drift would open a gap; real transitions still move
+      L.ox += dir * (slack + 0.5) * w;
+    });
     var hqBg = QL('bg') && this.hqOk(), hqMb = QL('mb') ? 1 : 0, hqSh = QL('sharp'), bgT = {};
     if (hqBg) st.layers.forEach(function (L, n) { var inf = L.shot.fit === 'fitBlur' && lookup(L), rc = inf && self.tex[inf.key]; if (rc && rc.ok) bgT[n] = self._bgTex(n, rc, inf, L.rect, L.shot.mirror); });
     // ---- 1. scene ----
