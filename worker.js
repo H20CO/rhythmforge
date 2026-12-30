@@ -699,6 +699,7 @@ const DESC = {
   'Matched Panels': 'split screens where the side panels match the main one in colours and setting',
   'Cock Hero': 'glowing pink dots glide into a ring on the beat in stroke patterns (1 · 1-2-3, 1-2 · 1-2, 1-2-3-4 · hold…), never more than 4 in a row except every-beat runs; slow when calm, busier when loud, a hold before each drop',
   'Minimal': 'clean cuts on the beat, no effects, full screen',
+  'Obsidian': 'premium: dark and glossy, light over the calm parts, and every drop gets its own build-up: a heartbeat, a tunnel of clips, glass that shatters into slow motion (⚠️ flashing light)',
   'Babecock': '🔞 two groups of clips, babe and cock, reacting to each other on the beat (you tell me which is which)'
 };
 // colour looks (built-in LUTs, made in the app); key → [name, description]
@@ -2775,6 +2776,7 @@ async function onUpdate(env, u) {
       const h = await happyFor(env, u); if (!h) { delete cd.free; await say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, cd); }
       cd.happyUse = h.id; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd);
     }
+    if (q.data === 'p:ob') { if (!premiumFor(cd)) return; cd.preset = PREMIUM; return askShape(env, cd); }
     if (q.data.startsWith('p:')) { const L = await allPresets(env), i = Number(q.data.slice(2)); const su = i < 0 && levelsOn(env) ? await getJ(env, 'user:' + q.from.id) : null, O = su && !cd.trial && !cd.tester ? L.filter(n => styleLv(env, L, n) <= lvOf(lvInit(su).xp)) : L.slice(); if (i < 0 && O.includes(DUO)) O.splice(O.indexOf(DUO), 1); cd.preset = i < 0 ? O[Math.floor(Math.random() * O.length)] : L[i]; if (!cd.preset) return; return isDuo(cd) ? askDuo(env, cd) : askShape(env, cd); }
     if (q.data.startsWith('duo:')) return duoTap(env, q, cd);
     if (q.data.startsWith('dg:') && isDuo(cd) && cd.step === 'duo') { if (q.data === 'dg:ok') return duoDone(env, cd); if (await duoPick(env, q, cd.clips, 'dg')) await putJ(env, 'draft:' + cd.chat, cd, 86400); return; }
@@ -3178,6 +3180,8 @@ const recShape = env => { const v = String(env.RECOMMEND_SHAPE ?? 'h').trim().to
 const STYLE_GROUPS = [["🔥 ", "Fast and loud", {"PMV Hype": ["⚡", "neon, a cut on every hit"], "PMV Hypno": ["🌀", "spirals and strobe ⚠️ flashing"], "High Energy Montage": ["💥", "split screens, punchy hits"], "Rapid Fire": ["⏩", "the fastest one"], "Cock Hero": ["🎯", "dots to follow on the beat"]}], ["🌊 ", "Smooth", {"Smooth Cinematic": ["🎬", "long, calm, like a movie"], "Flow": ["💫", "a smooth transition on every cut"], "Colour Story": ["🎨", "dreamy, clips grouped by colour"], "Minimal": ["⚪", "clean cuts, no effects"]}], ["📈 ", "Build-ups", {"Building Intensity": ["🌡", "starts calm, ends wild"], "Drop Riser": ["🎢", "a big build before every drop"]}], ["🔲 ", "Panels", {"Sync Wall": ["🧱", "a grid moving on the beat"], "Matched Panels": ["🪞", "side clips that match the main one"], "Babecock": ["🍆", "🔞 two groups of clips"]}]];
 const styleIco = n => { for (const g of STYLE_GROUPS) if (g[2][n]) return g[2][n][0] + ' '; return ''; };
 const shortTxt = (t, n) => { t = String(t || ''); return t.length <= n ? t : t.slice(0, n + 1).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '') + '…'; };
+// 💎 the premium style: for now only for your own edits and testers. Customers don't see it
+const PREMIUM = 'Obsidian', premiumFor = d => !!d && !d.custom && !!(d.own || d.tester);
 async function askPreset(env, d) {
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
   if (d.custom) { d.step = 'notes'; await putJ(env, 'draft:' + d.chat, d, 86400); return say(env, d.chat, `${d.clips.length} file${d.clips.length === 1 ? '' : 's'} ✔️ Now describe the edit you want in one message: style, mood, length, format (vertical/horizontal), anything special, links to examples…`); }
@@ -3187,6 +3191,7 @@ async function askPreset(env, d) {
   if (ri >= 0) rows.push([{ text: '👑 ' + L[ri] + ' (recommended)', callback_data: 'p:' + ri }]);
   const secs = STYLE_GROUPS.map(g => [g[0], g[1], L.filter((n, i) => i !== ri && g[2][n])]).concat([['⭐ ', 'Exclusive', L.filter((n, i) => i !== ri && !styleIco(n))]]).filter(g => g[2].length);
   const btns = secs.flatMap(g => g[2]).map(n => ({ text: (ST[n] ? '⭐ ' : styleIco(n)) + n, callback_data: 'p:' + L.indexOf(n) })); for (let i = 0; i < btns.length; i += 2) rows.push(btns.slice(i, i + 2));   // same order and icons as the list
+  if (premiumFor(d)) rows.unshift([{ text: '💎 ' + PREMIUM + ' (premium)', callback_data: 'p:ob' }]);
   rows.push([{ text: '🎲 Surprise me', callback_data: 'p:-1' }]);
   const pu = levelsOn(env) && !d.tester ? await getJ(env, 'user:' + d.user.id) : null, myLv = pu && !(d.trial && !pu.trialUsed) ? lvOf(lvInit(pu).xp) : 9, lock = n => styleLv(env, L, n) > myLv; let anyLock = false;
   for (const r of rows) for (const b of r) { const n = L[Number(b.callback_data.slice(2))]; if (n && lock(n)) { b.text = '🔒' + styleLv(env, L, n) + ' ' + b.text; anyLock = true; } }
@@ -3612,7 +3617,7 @@ async function handle(req, env) {
       if (path === '/api/styles/save' && req.method === 'POST') {
         const name = (url.searchParams.get('name') || '').replace(/[<>]/g, '').trim().slice(0, 40), desc = (url.searchParams.get('desc') || '').replace(/[<>]/g, '').trim().slice(0, 140);
         if (!name) return text(req, 'A name is needed.', 400);
-        if (presets(env).includes(name) || ALL_PRESETS.includes(name)) return text(req, 'That name is taken by a built-in style.', 400);
+        if (presets(env).includes(name) || ALL_PRESETS.includes(name) || name === PREMIUM) return text(req, 'That name is taken by a built-in style.', 400);
         let settings; try { settings = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad settings.', 400); }
         const st = await myStyles(env); st[name] = { s: settings, d: desc, at: Date.now() }; await putJ(env, 'styles', st);
         return json(req, { ok: true, count: Object.keys(st).length });
@@ -3651,7 +3656,7 @@ async function handle(req, env) {
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       const SM = path === '/api/queue' ? await songSecs(env) : null;
       const F60 = path === '/api/queue' ? await fpsMode(env) : 'off';
-      if (path === '/api/queue') { const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o).map(o => url.searchParams.has('tempo') ? o : oldTempo(o)), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
+      if (path === '/api/queue') { /* a page opened before the premium style existed can't make it: it stays in line for one that can */ const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(o.preset === PREMIUM && !url.searchParams.has('obs')) && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o).map(o => url.searchParams.has('tempo') ? o : oldTempo(o)), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
         // pages loaded before the background fix wait up to 45 minutes after an empty answer when their window is hidden, but only a minute after an error: so an empty queue is an error for them
         if (!url.searchParams.has('bg') && !Q.orders.length && !Q.hdq.length && !Q.hdno.length && !Q.promo) return text(req, 'no orders yet, looking again soon. Reload this page (Ctrl+Shift+R) when you can', 503);
         return json(req, Q); }
