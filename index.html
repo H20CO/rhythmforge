@@ -11615,7 +11615,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     return fetchFile0(id, kind, i, onMb);
   }
   function prefetchOrder(o) {
-    if (!o || !o.song || !o.clips || o.clips.length > 15) return;
+    if (!o || !o.song || !o.clips || o.clips.length > 50) return;
     var todo = [[o.song.file_id, 'song', 0]].concat(o.clips.map(function (c, i) { return [c.file_id, c.kind, i]; })), at = Date.now();
     Object.keys(dlCache).forEach(function (k) { if (Date.now() - dlCache[k].at > 1800000) delete dlCache[k]; });   // forget stale ones (30 min)
     (async function () { for (var j = 0; j < todo.length; j++) { var t = todo[j], k = t[0] + '|' + t[1] + '|' + t[2]; if (dlCache[k]) continue; var p = fetchFile0(t[0], t[1], t[2]); p.catch(function () {}); dlCache[k] = { p: p, at: at }; try { await p; } catch (e) { delete dlCache[k]; } } })();
@@ -11657,7 +11657,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).then(function () { auto.claimed = o.id; beat(); }).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
     var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     // the song and the clips download at the same time (3 at once) instead of one after another
-    var nDone = 0, songMb = '', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
+    var nDone = 0, songMb = '(0 MB)', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
     var tag = function (what) { return function (e) { var x = new Error(what + ': ' + e.message); x.taken = e.taken; throw x; }; };   // say which file failed
     var songP = fetchFile(o.song.file_id, 'song', 0, function (g, t) { songMb = '(' + g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB)'; show(); }).catch(tag('the song'));
     songP.then(function () { songMb = ''; show(); }, function () {});
@@ -12556,8 +12556,9 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (/rendering|plain audio/.test(m)) { x = st.match(/frame (\d+) \/ (\d+)/); var f = x ? +x[1] / +x[2] : 0; return [30 + Math.round(65 * f), (/plain audio/.test(m) ? 'Rendering again with plain audio' : 'Rendering') + (x ? ' · frame ' + x[1] + ' / ' + x[2] : '') + ((x = st.match(/about ([^·]+) left/)) ? ' · ' + x[1].trim() + ' left' : '')]; }
     if (/looking at the clips/.test(m)) { var n = S && S.clips ? S.clips.length : 0, a = n ? S.clips.filter(function (c) { return c.analyzed || c.failed; }).length : 0; return [20 + Math.round(10 * (n ? a / n : 0)), 'Looking at the clips' + (n ? ' · ' + a + ' / ' + n : '')]; }
     if (/reading the song/.test(m)) return [16, 'Reading the song'];
-    if ((x = m.match(/downloading clip (\d+) \/ (\d+)/))) return [2 + Math.round(13 * (+x[1] - 1) / +x[2]), 'Downloading files · ' + x[1] + ' / ' + x[2]];
-    return [2, 'Getting the song'];
+    if (/measuring movement/.test(m)) return [30, 'Measuring movement in the clips'];
+    if ((x = m.match(/downloading( the song \(([^)]*)\),)? clips (\d+) \/ (\d+)/))) return [2 + Math.round(13 * +x[3] / Math.max(1, +x[4])), 'Downloading · clips ' + x[3] + ' / ' + x[4] + (x[1] ? ' · song ' + x[2] : ' · song ✓')];
+    return [2, 'Starting the downloads'];
   }
   var LABEL = { quote: '💬 custom, waiting on price/payment', custom: '🛠 custom, paid: make it in the editor', queued: '⏳ queued', rendering: '🎬 rendering', review: '🔎 your media review', replace: '🔁 waiting for replacements', check: '👀 waiting for your OK', failed: '⚠️ failed', done: '✅ sent', paid: '💳 paid' };
   var stTouch = 0;   // a finger is on the screen: don't rebuild the list under it

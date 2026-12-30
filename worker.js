@@ -1436,12 +1436,13 @@ async function nightSweep(env) {   // orders that were already waiting for your 
 async function nightCmd(env, chat, a, wh) {
   const to = Object.assign({ chat_id: chat }, wh || {}), send = (text, k) => TG(env, 'sendMessage', Object.assign({ text, parse_mode: 'HTML' }, k ? { reply_markup: { inline_keyboard: k } } : {}, to));
   if (/^off$/i.test(a)) { if (!await env.ORDERS.get('night')) return send('☀️ Night mode is already off.'); return nightEnd(env, to); }
-  await nightFix(env); const was = await nightOn(env); await putJ(env, 'night', { at: Date.now() }); const [n, more] = await nightSweep(env);
-  return send(`🌙 <b>Night mode is ${was ? 'still ' : ''}on.</b> Good night!\n\n• New orders go straight to the queue, and nothing reaches a customer until you check the finished video.\n• These still wait for you: Babecock, custom edits, and anyone whose files you declined before.\n• Orders from completely new people only render on your own Station. To let helpers make them, check their files in /helpers.\n${n ? `\n🎬 ${n} order${n === 1 ? '' : 's'} that waited for review ${n === 1 ? 'is' : 'are'} in the queue now${more ? `, ${more} more follow within minutes` : ''}.\n` : ''}${(await stationOn(env)) ? '' : '\n⚠️ No Station is running right now, so nothing gets made until one is.\n'}\nIt switches off by itself in 12 hours.`, [[{ text: '☀️ Turn off', callback_data: 'night:off' }]]);
+  await nightFix(env); const was = await nightOn(env); await putJ(env, 'night', { at: Date.now() }); const [n, more] = await nightSweep(env); if (!was) try { await rvNight(env, true); } catch (e) {} const rn = (await revsOf(env)).map(r => esc(r.name)).join(', ');
+  return send(`🌙 <b>Night mode is ${was ? 'still ' : ''}on.</b> Good night!\n\n• New orders go straight to the queue, and nothing reaches a customer until you check the finished video.\n• These still wait for you: Babecock, custom edits, and anyone whose files you declined before.\n• Orders from completely new people only render on your own Station. To let helpers make them, check their files in /helpers.\n${rn ? `• 👀 ${rn} ${rn.includes(',') ? 'were' : 'was'} told, and can send finished videos while you sleep.\n` : ''}${n ? `\n🎬 ${n} order${n === 1 ? '' : 's'} that waited for review ${n === 1 ? 'is' : 'are'} in the queue now${more ? `, ${more} more follow within minutes` : ''}.\n` : ''}${(await stationOn(env)) ? '' : '\n⚠️ No Station is running right now, so nothing gets made until one is.\n'}\nIt switches off by itself in 12 hours.`, [[{ text: '☀️ Turn off', callback_data: 'night:off' }]]);
 }
 async function nightEnd(env, to) {
   await env.ORDERS.delete('night'); to = to || { chat_id: env.OWNER_ID };
   for (const x of (await listOrders(env)).filter(o => o.status === 'queued' && o.unseen)) { const o = await getJ(env, 'order:' + x.id); if (!o || o.status !== 'queued' || !o.unseen) continue; o.status = 'review'; delete o.unseen; delete o.night; o.btnAt = Date.now(); await saveOrder(env, o); }   // new people nobody made yet: back to your review (they're in the list below)
+  try { await rvNight(env, false); await rvCatch(env, true); } catch (e) { console.log('reviewers', e && e.message); }
   const L = await waitingOnYou(env), made = L.filter(o => o.status === 'check').length;
   return TG(env, 'sendMessage', Object.assign(L.length ? waitMsg(L, `☀️ <b>Good morning! Night mode is off.</b>\n${made} finished video${made === 1 ? '' : 's'} to check, ${L.length - made} other${L.length - made === 1 ? '' : 's'} waiting.`) : { text: '☀️ Good morning! Night mode is off. Nothing is waiting for you.' }, to));
 }
@@ -1630,11 +1631,13 @@ const revsOf = async env => (await getJ(env, 'revs')) || [];
 const rvOk = o => !!o && !o.own && !o.custom && !isDuo(o) && !o.held && (o.status === 'review' || (o.status === 'check' && !!o.result));
 const rvTG = (env, method, chat, body) => tgRetry(env, method, Object.assign({ _raw: true, chat_id: chat, protect_content: true }, body));   // protect_content: can't be forwarded or saved
 const rvIdx = o => o.status === 'review' && o.reviewIdx ? o.reviewIdx : o.clips.map((c, i) => i);
-function rvKb(o) {
+function rvKb(o, sure) {
+  if (sure) return { inline_keyboard: [[{ text: '⚠️ Yes, deny the whole order', callback_data: 'rv:N:' + o.id }], [{ text: '↩️ No, go back', callback_data: 'rv:b:' + o.id }]] };
+  const no = { text: '⛔ Deny', callback_data: 'rv:n:' + o.id };
   const ask = { text: '🙋 Ask the owner', callback_data: 'rv:w:' + o.id }, rows = [];
-  if (o.status === 'check') return { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: 'rv:d:' + o.id }], [{ text: '🔁 Redo (new take)', callback_data: 'rv:o:' + o.id }], [{ text: '📎 Their files', callback_data: `rv:f:${o.id}:0` }, ask]] };
+  if (o.status === 'check') return { inline_keyboard: [[{ text: '✅ Send to customer', callback_data: 'rv:d:' + o.id }], [{ text: '🔁 Redo (new take)', callback_data: 'rv:o:' + o.id }, no], [{ text: '📎 Their files', callback_data: `rv:f:${o.id}:0` }, ask]] };
   const idx = rvIdx(o); for (let k = 0; k < idx.length; k += 5) rows.push(idx.slice(k, k + 5).map(i => ({ text: (o.clips[i] && o.clips[i].declined ? '❌' : '') + (i + 1), callback_data: `rv:x:${o.id}:${i}` })));
-  return { inline_keyboard: rows.concat([[{ text: '✅ Approve', callback_data: 'rv:a:' + o.id }], [{ text: '↩️ Ask for replacements', callback_data: 'rv:r:' + o.id }], [ask]]) };
+  return { inline_keyboard: rows.concat([[{ text: '✅ Approve', callback_data: 'rv:a:' + o.id }], [{ text: '↩️ Ask for replacements', callback_data: 'rv:r:' + o.id }], [no, ask]]) };
 }
 async function rvPage(env, o, chat, start) {
   const idx = rvIdx(o), part = idx.slice(start, start + 10); if (!part.length) return;
@@ -1643,7 +1646,7 @@ async function rvPage(env, o, chat, start) {
 }
 async function rvSend(env, o, only) {   // a new review or a finished edit: to every reviewer
   if (!rvOk(o)) return; const all = await revsOf(env), was = o.rvFor === o.status ? o.rvm || [] : [], L = (only ? all.filter(r => r.id === only) : all).filter(r => !(o.user && o.user.id === r.id) && !was.some(m => m[0] === r.id)); if (!L.length) return;
-  const info = `${o.preset}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}`, idx = rvIdx(o), n = idx.length, sent = [], quiet = o.night && await nightOn(env) ? { disable_notification: true } : {}, gone = [];
+  const info = `${o.preset}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}`, idx = rvIdx(o), n = idx.length, sent = [], quiet = {}, gone = [];   // these ring at night too: a reviewer who is awake can send them out
   for (const r of L) {
     const x = o.status === 'check'
       ? await rvTG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', r.id, Object.assign({ [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: `🎬 #${o.id} is finished (${info}).\nWatch it to the end: is it on the beat, with no broken clips?${o.unseen ? '\n⚠️ Nobody has checked these files yet: tap 📎 first.' : ''}`, reply_markup: rvKb(o) }, quiet))
@@ -1662,6 +1665,16 @@ async function rvSend(env, o, only) {   // a new review or a finished edit: to e
   const now = await getJ(env, 'order:' + o.id); if (!now || now.status !== o.status) { for (const m of sent) await rvLabel(env, m, '✅ Already handled'); return; }   // someone decided while these were on their way
   now.rvm = (now.rvFor === now.status ? now.rvm || [] : []).concat(sent); now.rvFor = now.status; o.rvm = now.rvm; o.rvFor = now.rvFor; await saveOrder(env, now);
 }
+async function rvCatch(env, now) {   // every 10 minutes: anything waiting that a reviewer never got (left over from the night, a failed send, a new reviewer). Two at a time
+  const R = await revsOf(env); if (!R.length) return; let n = 0;
+  for (const x of (await listOpen(env)).filter(o => rvOk(o) && (o.rvTry || 0) < 3 && (now || Date.now() - waitSince(o) > 3 * 60000)).sort((a, b) => waitSince(a) - waitSince(b))) {
+    const has = x.rvFor === x.status ? x.rvm || [] : []; if (!R.some(r => !(x.user && x.user.id === r.id) && !has.some(m => m[0] === r.id))) continue;
+    if (++n > 2) break; const o = await getJ(env, 'order:' + x.id); if (!rvOk(o)) continue; o.rvTry = (o.rvTry || 0) + 1; await saveOrder(env, o); await rvSend(env, o);
+  }
+}
+async function rvNight(env, on) {   // tell the reviewers
+  for (const r of await revsOf(env)) await rvTG(env, 'sendMessage', r.id, { text: on ? '🌙 Night mode is on: the owner is away.\n\nNew orders are now made without checking the files first, so you mostly get finished videos. If you are awake, you can send them out, redo or deny them.\n\n⚠️ When it says nobody has checked the files yet, tap 📎 Their files before you send it.' : '☀️ Night mode is off. New files come to you first again, before the edit is made.' });
+}
 const rvLabel = (env, m, t) => m[1] ? TG(env, 'editMessageReplyMarkup', { _raw: true, chat_id: m[0], message_id: m[1], reply_markup: { inline_keyboard: [[{ text: t, callback_data: 'noop' }]] } }) : null;
 const rvDone = o => o.rvFor === 'check' ? (o.status === 'done' ? '✅ Sent to the customer' : o.status === 'queued' ? '🔁 Being made again' : '✔️ Handled') : o.status === 'queued' ? '✅ Approved' : o.status === 'replace' ? '↩️ Asked for replacements' : '✔️ Handled';
 async function rvSync(env, o, not) {   // a number was tapped: everyone sees the same ❌
@@ -1675,16 +1688,22 @@ async function rvButton(env, q) {
   if (kind === 'f') return rvPage(env, o, chat, Math.max(0, Number(n) || 0));
   if (kind === 'w') { await sayO(env, o, `🙋 <b>${esc(me.name)}</b> wants you to decide on #${o.id} (${o.status === 'check' ? 'the finished edit' : 'the files'}).`, { reply_markup: { inline_keyboard: [[{ text: '👀 Show it', callback_data: 'w:' + o.id }]] } }); return back(`👍 #${o.id}: the owner was asked to decide. You can leave this one.`); }
   if ((['x', 'a', 'r'].includes(kind) && o.status !== 'review') || (['d', 'o'].includes(kind) && o.status !== 'check')) return back(`#${o.id} has moved on. Use its newest message.`);
+  if (kind === 'n' || kind === 'b') return q.message.message_id ? TG(env, 'editMessageReplyMarkup', { _raw: true, chat_id: chat, message_id: q.message.message_id, reply_markup: rvKb(o, kind === 'n') }) : undefined;
+  if (kind === 'N' && o.paid > 0) {   // denying gives Stars back: that stays your decision
+    if (q.message.message_id) await TG(env, 'editMessageReplyMarkup', { _raw: true, chat_id: chat, message_id: q.message.message_id, reply_markup: rvKb(o) });
+    await sayO(env, o, `⛔ <b>${esc(me.name)}</b> wants to deny #${o.id}. It was paid (${o.paid}⭐), so you decide.`, { reply_markup: { inline_keyboard: [[{ text: '👀 Show it', callback_data: 'w:' + o.id }]] } }); return back(`👍 #${o.id}: the owner has to confirm this one, and was asked. You can leave it.`);
+  }
   if (kind === 'x') { const c = o.clips[Number(n)]; if (!c) return; c.declined = !c.declined; await saveOrder(env, o); await rvSync(env, o); if (o.btnM && o.btnM[1]) await TG(env, 'editMessageReplyMarkup', { chat_id: o.btnM[0], message_id: o.btnM[1], reply_markup: reviewKb(o) }); return; }
   if (kind === 'a' && !o.clips.some(c => !c.declined)) return back('Every file is declined. Tap "Ask for replacements" instead.');
   if (kind === 'r' && !o.clips.some(c => c.declined)) return back('First tap the numbers of the files to replace, then this button.');
-  if (!['a', 'r', 'd', 'o'].includes(kind)) return;
+  if (!['a', 'r', 'd', 'o', 'N'].includes(kind)) return;
   // the same steps as your own buttons; what they answer (it can hold a name or a price) goes to your side, not to the reviewer
-  const D = await dest(env, o), was = o.status;
+  const D = await dest(env, o), was = o.status, all = o.rvm || [];
   await ownerButton(env, { data: `${kind}:${id}`, from: q.from, message: { message_id: (o.btnM || [])[1] || 0, message_thread_id: D.message_thread_id, chat: { id: D.chat_id } } });
   const a = await getJ(env, 'order:' + id);
   if (a && a.status === was) return back(`⚠️ #${id}: that didn't work. The owner can see why.`);
   const w = R.find(r => r.id === me.id); w[was === 'check' ? 'e' : 'm'] = (w[was === 'check' ? 'e' : 'm'] || 0) + 1; await putJ(env, 'revs', R);
+  if (kind === 'N') { for (const m of all) await rvLabel(env, m, '⛔ Denied'); await say(env, env.OWNER_ID, `👀 <b>${esc(me.name)}</b> denied #${id} (free order).`, { disable_notification: true }); return back(`⛔ #${id} was denied and the customer was told.`); }
   if (a) await sayO(env, a, `👀 <b>${esc(me.name)}</b> ${{ a: 'approved the files', r: 'asked for replacements', d: 'sent the finished edit to the customer', o: 'asked for a new take' }[kind]} (#${id}).`, { disable_notification: true });
   return back({ a: `✅ #${id} approved. It gets made now.`, r: `↩️ #${id}: the customer was asked for new files. They come to you when they arrive.`, d: `✅ #${id} was sent to the customer.`, o: `🔁 #${id} is being made again. The new take comes to you.` }[kind]);
 }
@@ -1699,7 +1718,7 @@ async function rvJoin(env, q) {
   if (!c) return say(env, chat, 'This link was already used or has expired.');
   if (R.length >= REV_MAX) return say(env, chat, 'The review team is full right now.');
   await env.ORDERS.delete(k); R.push({ id: q.from.id, name: c.name, at: Date.now() }); await putJ(env, 'revs', R);
-  await rvTG(env, 'sendMessage', chat, { text: '🎉 You are on the review team!\n\n🔎 New files: tap the number of a bad one, then "Ask for replacements". All good? "Approve".\n🎬 Finished edits: "Send to customer" or "Redo".\n🙋 Not sure? "Ask the owner".\n\nIf someone else decides first, your buttons change by themselves. Keep notifications on for this chat.' });
+  await rvTG(env, 'sendMessage', chat, { text: '🎉 You are on the review team!\n\n🔎 New files: tap the number of a bad one, then "Ask for replacements". All good? "Approve".\n🎬 Finished edits: "Send to customer" or "Redo".\n⛔ "Deny" turns down the whole order.\n🙋 Not sure? "Ask the owner".\n\nIf someone else decides first, your buttons change by themselves. Keep notifications on for this chat.' });
   await say(env, env.OWNER_ID, `👀 <b>${esc(c.name)}</b> joined as a reviewer. /reviewers shows what they did.`);
   let n = 0; for (const x of (await listOrders(env)).filter(rvOk)) { if (++n > 3) break; const o = await getJ(env, 'order:' + x.id); if (o) await rvSend(env, o, q.from.id); }   // what is waiting right now
 }
@@ -1986,7 +2005,7 @@ async function fixVideoCounts(env) {
   await env.ORDERS.put('meta:vidfix', '1');
 }
 // what a helper gets of an order: what the render needs, nothing about who it is for
-const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'by', 'own', 'ownWhere', 'mineAt', 'charge', 'note', 'result', 'quote', 'paid', 'contact', 'rvm', 'rvFor', 'btnM']) delete x[k]; return x; };
+const forHelper = o => { const x = Object.assign({}, o, { user: { first_name: 'Customer' }, song: Object.assign({}, o.song, { name: 'song' }) }); for (const k of ['chat', 'notes', 'by', 'own', 'ownWhere', 'mineAt', 'charge', 'note', 'result', 'quote', 'paid', 'contact', 'rvm', 'rvFor', 'rvTry', 'btnM']) delete x[k]; return x; };
 // ---- /money: what the bot earned, by kind, straight from Telegram's own list of payments (so it also covers the time before this command)
 const MONEY = { auto: '🎬 Automatic edits (longer, skip the line)', unlock: '💎 No watermark', custom: '✨ Custom edits', image: '🎨 Custom images', xp: '🎮 XP packs', other: '❔ Other' };
 const kindOf = p => /^c:/.test(p) ? 'custom' : /^u:/.test(p) ? 'unlock' : /^x:/.test(p) ? 'xp' : /^i:/.test(p) ? 'image' : p ? 'auto' : 'other';
@@ -2913,7 +2932,7 @@ async function onUpdate(env, u) {
       const h = await happyFor(env, u); if (!h) { delete cd.free; await say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); return askPreset(env, cd); }
       cd.happyUse = h.id; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd);
     }
-    if (q.data === 'p:ob') { const sell = await obSell(env, cd); if (!premiumFor(cd) && !sell) return; cd.preset = PREMIUM; if (sell) { cd.prem = sell.pct || 0; cd.payOnly = true; if (sell.sample) await TG(env, 'sendVideo', { chat_id: cd.chat, video: sell.sample, caption: '💎 This is Obsidian', supports_streaming: true }); } return askShape(env, cd); }
+    if (q.data === 'p:ob') { const sell = await obSell(env, cd); if (!premiumFor(cd) && !sell) return; cd.preset = PREMIUM; if (sell) { cd.prem = sell.pct || 0; cd.payOnly = true; if (sell.sample) await TG(env, sell.sampleDoc ? 'sendDocument' : 'sendVideo', { chat_id: cd.chat, [sell.sampleDoc ? 'document' : 'video']: sell.sample, caption: '💎 This is Obsidian' }); } return askShape(env, cd); }
     if (cd.payOnly && /^(l:(trial|lv|happy|f\d+)|quick:go)$/.test(q.data)) return;   // premium: paid videos (or a gift)
     if (q.data.startsWith('p:')) { delete cd.prem; delete cd.payOnly; const L = await allPresets(env), i = Number(q.data.slice(2)); const su = i < 0 && levelsOn(env) ? await getJ(env, 'user:' + q.from.id) : null, O = su && !cd.trial && !cd.tester ? L.filter(n => styleLv(env, L, n) <= lvOf(lvInit(su).xp)) : L.slice(); if (i < 0 && O.includes(DUO)) O.splice(O.indexOf(DUO), 1); cd.preset = i < 0 ? O[Math.floor(Math.random() * O.length)] : L[i]; if (!cd.preset) return; return isDuo(cd) ? askDuo(env, cd) : askShape(env, cd); }
     if (q.data.startsWith('duo:')) return duoTap(env, q, cd);
@@ -2942,6 +2961,7 @@ async function onUpdate(env, u) {
   }
   const m = u.message; if (!m || !m.chat) return;
   const chat = m.chat.id, from = m.from || {}, t = (m.text || '').trim();
+  if (/^\/obsidian(\s|$)/.test(m.caption || '') && isOwner(env, from.id)) return obsidianCmd(env, m, chat, m.caption.trim(), m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});   // the command as the caption of the video
   if (!isOwner(env, from.id) && await env.ORDERS.get('block:' + from.id)) { if (t === '/start' || t === '/order') return say(env, chat, 'Sorry, you can\'t place orders here.'); return; }
   if (!m.successful_payment && (m.chat.type === 'private' || isOwner(env, from.id)) && await ciMessage(env, m, chat, from, t)) return;   // 🎨 custom images
   // waiting for a price you are typing (after 💰 Set price)
@@ -3334,12 +3354,12 @@ async function obSell(env, d) {   // may this customer buy it? (not before their
   if (d.trial) { const u = await getJ(env, 'user:' + d.user.id); if (!u || !u.trialUsed) return null; } return c;
 }
 async function obsidianCmd(env, m, chat, t, wh) {
-  const out = (x, e) => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text: x, parse_mode: 'HTML' }, wh || {}, e || {})), a = (t.split(/\s+/)[1] || '').toLowerCase(), c = await obCfg(env), v = [m, m.reply_to_message].map(x => x && (x.video || x.animation)).find(Boolean);
-  if (a === 'sample') { if (!v) return out('Reply <code>/obsidian sample</code> to a video. People see it when they tap Obsidian. Use one that is fine to show everyone.'); c.sample = v.file_id; }
+  const out = (x, e) => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text: x, parse_mode: 'HTML' }, wh || {}, e || {})), a = (t.split(/\s+/)[1] || '').toLowerCase(), c = await obCfg(env), isV = x => x && (x.video || x.animation || (x.document && /^video\//.test(x.document.mime_type || '') ? x.document : null)), v = [m, m.reply_to_message].map(isV).find(Boolean);
+  if (a === 'sample') { if (!v) return out('Send a video with the caption <code>/obsidian sample</code>, or reply that to one. People see it when they tap Obsidian. Use one that is fine to show everyone.'); c.sample = v.file_id; c.sampleDoc = [m, m.reply_to_message].some(x => x && x.document && !x.animation && x.document.file_id === v.file_id); }
   else if (a === 'nosample') delete c.sample; else if (a === 'off') c.off = true; else if (a === 'on') delete c.off;
   else if (/^\d+%?$/.test(a)) { c.pct = Math.min(300, parseInt(a, 10)); delete c.off; }
   if (a) await putJ(env, 'obsidian', c);
-  return out(`💎 <b>Obsidian</b> for customers: ${c.off ? 'off' : `on, +${c.pct}% (30 s = ${premPrice(priceFor(env, 30), c.pct)}⭐ instead of ${priceFor(env, 30)}⭐)`}\nSample video: ${c.sample ? 'yes' : 'none yet'}\n\n/obsidian 50: how much more it costs, in %\n/obsidian sample: reply this to a video, people see it before they buy · /obsidian nosample\n/obsidian off · /obsidian on\n\nPaid videos only, shown after someone's free first video. Free for you and testers.`);
+  return out(`💎 <b>Obsidian</b> for customers: ${c.off ? 'off' : `on, +${c.pct}% (30 s = ${premPrice(priceFor(env, 30), c.pct)}⭐ instead of ${priceFor(env, 30)}⭐)`}\nSample video: ${c.sample ? 'yes' : 'none yet'}\n\n/obsidian 50: how much more it costs, in %\n/obsidian sample: as the caption of a video (or a reply to one), people see it before they buy · /obsidian nosample\n/obsidian off · /obsidian on\n\nPaid videos only, shown after someone's free first video. Free for you and testers.`);
 }
 // /buyers: one message to everyone who has paid, about the streak and Obsidian. Their streak starts with it. Each person gets it once
 const buyersOf = async env => (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.gone && !u.hush && !u.buyerMsg && everPaid(u));
@@ -3644,6 +3664,7 @@ export default {
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
     try { await lostBtns(ev2); } catch (e) { console.log('buttons', e && e.message); }
+    try { await rvCatch(ev2); } catch (e) { console.log('reviewers', e && e.message); }
     try { await nightRun(ev2); } catch (e) { console.log('night', e && e.message); }
     try { await sweepGone(ev2); } catch (e) { console.log('sweep', e && e.message); }
     try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
