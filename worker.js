@@ -2137,7 +2137,12 @@ const hName = x => String(x || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().sli
 async function helperEarn(env, o) {   // called once per delivered order
   if (!o.by || o.byPaid) return; const k = 'hpay:' + o.by, P = (await getJ(env, k)) || { m: {}, paid: 0 }, mo = dayKey(env, Date.now()).slice(0, 7), x = P.m[mo] = P.m[mo] || { n: 0, pn: 0, st: 0, sh: 0 };
   const h = (await helpersOf(env)).find(h => h.id === o.by), st = o.paid > 0 && !o.custom && !o.unlockOf ? o.paid : 0; o.byPaid = true;
-  x.n++; if (st) { x.pn++; x.st += st; x.sh += Math.round(st * (h ? h.pct : 0)) / 100; } await putJ(env, k, P);
+  const sh = Math.round(st * (h ? h.pct : 0)) / 100, day = dayKey(env, Date.now()); if (!P.d || P.d.k !== day) P.d = { k: day, sh: 0 };
+  x.n++; if (st) { x.pn++; x.st += st; x.sh += sh; P.d.sh += sh; } await putJ(env, k, P);
+}
+async function helperMoney(env, id, open) {   // 💰 on the helper's own Station: only their part, never what customers paid in total or what others made
+  const h = (await helpersOf(env)).find(h => h.id === id); if (!h) return null; const P = (await getJ(env, 'hpay:' + id)) || { m: {}, paid: 0 }, day = dayKey(env, Date.now()), M = Object.values(P.m), r = n => Math.round(n * 100) / 100, sum = k => M.reduce((a, x) => a + (x[k] || 0), 0), all = sum('sh');
+  return { pct: h.pct, owed: r(all - (P.paid || 0)), today: r(P.d && P.d.k === day ? P.d.sh : 0), month: r((P.m[day.slice(0, 7)] || { sh: 0 }).sh), all: r(all), n: sum('n'), pn: sum('pn'), wait: open.filter(o => o.by === id && o.status === 'check').length };
 }
 // what each helper's page last did: at = its minute signal (Auto-render on), q = last time it asked for orders, cur = the order it is making
 async function helperSeen(env, id, queue, p) {
@@ -3918,7 +3923,7 @@ async function handle(req, env) {
       if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOpen(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen && !o.hdc).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOpen(env, 20)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
+      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) { const HO = await listOpen(env); return json(req, { earn: helperId ? await helperMoney(env, helperId, HO) : null, orders: HO.filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen && !o.hdc).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); } return json(req, { orders: (await listOpen(env, 20)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
         if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
