@@ -3070,6 +3070,39 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var f = ['clipId', 'path', 'still', 'srcIn', 'srcOut', 'srcOff', 'slow', 'fit', 'focus', 'ftrack', 'color', 'ramp', 'freeze', 'hits', 'hitStep', 'hitmap', 'srcMax'];
     for (var i = 0; i < planObj.shots.length; i++) if (planObj.shots[i].mirror && planObj.shots[i].mirrorOf === s.id) for (var k = 0; k < f.length; k++) planObj.shots[i][f[k]] = s[f[k]];
   }
+  /** The same plan with other clips. T = { plan: the saved plan }, clips = the new ones. Timing, layout, ramps and effects stay; only what is in the picture changes. */
+  function remake(T, clips, an, seed) {
+    var P = JSON.parse(JSON.stringify(T.plan)), S = P.settings, olds = [], seen = {}, rand = rng(seed || 1), beats = P.markers.beats, bl = P.beatLen || 0.5;
+    if (!clips.length) return P; var own = P.shots.filter(function (s) { return !s.mirror; }).sort(function (a, b) { return a.t0 - b.t0 || a.slot - b.slot; }), sc = own.filter(function (s) { return s.scroll; }), mainS = own.filter(function (s) { return !s.scroll; });
+    var pool = clips.slice(), count = {}, map = {}, ci = 0; pool.forEach(function (c) { count[c.id] = 0; });
+    var pick = function (old, s, busy, last) {   // photo for photo and video for video when there are both; otherwise whatever there is
+      var best = null, bc = 1e9; pool.forEach(function (c, i) {
+        var cost = count[c.id] * 3 + i * 0.001; if (!!c.still !== !!s.still) cost += 4; if (busy[c.id]) cost += 50; if (last === c.id) cost += 20;
+        if (map[old] === c.id) cost -= pool.some(function (x) { return !count[x.id]; }) ? 0 : 2.5;   // the same picture comes back where it came back in the original, once every file has been used
+        if (c.w && c.h && s.rect) { var a = c.w / c.h, r = s.rect.w / s.rect.h; cost += Math.min(1, Math.abs(Math.log(a / r))) * 0.8; }
+        if (!c.still && c.duration && c.duration < (s.t1 - s.t0) * 0.6) cost += 2;
+        if (cost < bc) { bc = cost; best = c; }
+      }); return best;
+    };
+    var used = {}, cursor = {}, lastIn = {};
+    own.forEach(function (s) {
+      var busy = {}, o = { ramp: s.ramp, freeze: s.freeze, slow: s.slow, tail: s.tail, hits: s.hits, still: s.still, span: s.srcOut - s.srcIn, keys: s.scaleKeys, motionSynced: s.motionSynced };
+      own.forEach(function (x) { if (x !== s && x.done && x.t0 < s.t1 - 1e-3 && x.t1 > s.t0 + 1e-3) busy[x.clipId] = 1; });
+      var c = pick(s.clipId, s, busy, lastIn[s.slot]); if (!map[s.clipId]) map[s.clipId] = c.id; count[c.id]++; s.hits = null; s.hitStep = 1; s.hitmap = null; s.motion = null; s.motionSynced = false; s.pinned = false;
+      s.ramp = !o.still && o.ramp && !c.still ? JSON.parse(JSON.stringify(o.ramp)) : null; if (s.ramp && s.ramp.slow0 !== undefined) s.ramp.slow = s.ramp.slow0;
+      if (o.hits && o.motionSynced && !c.still && c.motion && c.motion.peaks && c.motion.strength >= 0.25 && root.RF && root.RF.motion && root.RF.motion.pick) {   // it moved on the beat: the new one does too, if its own movement allows it
+        var mp = root.RF.motion.pick(c.motion, s.t1 - s.t0, bl, c.range ? c.range[0] : 0, (c.range ? c.range[1] : c.duration) - 0.05, rand, o.hits.length > 2 ? null : null); if (mp) { s.hits = mp.hits; s.hitStep = mp.step; s.motionSynced = true; }
+      }
+      if (s.scroll) { var f0 = S.layout.fit; S.layout.fit = 'fill'; }
+      fillShot(s, c, { S: S, used: used, cursor: cursor, beats: beats, rand: rand, target: null, prevFocus: lastIn[s.slot + 'f'] || null });
+      if (s.scroll) S.layout.fit = f0;
+      if (o.slow && !o.hits && !s.still && !s.hitmap && !s.slow && o.span > 0.05 && o.span < (s.t1 - s.t0) * 0.95) { s.srcOut = Math.min(s.srcIn + o.span, s.srcMax || 1e9); s.slow = true; s.ramp = null; }   // a slow-motion moment stays slow motion
+      s.scaleKeys = o.keys; s.done = 1; lastIn[s.slot] = c.id; lastIn[s.slot + 'f'] = s.achieved;
+      var MO = c.motion; if (MO && MO.y && MO.y.length && !s.still) { var a0 = Math.max(0, Math.floor((Math.min(s.srcIn, s.srcOut) - 0.3 - MO.t0) * MO.fps)), a1 = Math.min(MO.y.length, Math.ceil((Math.max(s.srcIn, s.srcOut) + 0.6 - MO.t0) * MO.fps) + 1); if (a1 - a0 >= 2) s.motion = { fps: MO.fps, t0: MO.t0 + a0 / MO.fps, y: MO.y.slice(a0, a1), axis: MO.axis || 'y' }; }
+    });
+    own.forEach(function (s) { delete s.done; syncMirrors(P, s); });
+    P.summary.clipsUsed = pool.filter(function (c) { return count[c.id]; }).length; return P;
+  }
   /** Slip a planned shot's source by `sec` (clamped to the clip). Returns the applied amount. */
   function slipShot(planObj, shotId, sec, clipDuration) {
     var s = planObj.shots[shotId];
@@ -3111,7 +3144,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     return pins;
   }
 
-  var api = { velPos: velPos, velSpeed: velSpeed, velKeys: velKeys, velPeaks: velPeaks, scrollParts: scrollParts, slamExtra: slamExtra, defaults: defaults, merge: merge, plan: plan, layoutCells: layoutCells, cellRect: cellRect, rampAvg: rampAvg, swapClip: swapClip, slipShot: slipShot, setHits: setHits, mapHits: mapHits, hitMap: hitMap, collectPins: collectPins, composeScale: composeScale, rng: rng };
+  var api = { remake: remake, velPos: velPos, velSpeed: velSpeed, velKeys: velKeys, velPeaks: velPeaks, scrollParts: scrollParts, slamExtra: slamExtra, defaults: defaults, merge: merge, plan: plan, layoutCells: layoutCells, cellRect: cellRect, rampAvg: rampAvg, swapClip: swapClip, slipShot: slipShot, setHits: setHits, mapHits: mapHits, hitMap: hitMap, collectPins: collectPins, composeScale: composeScale, rng: rng };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (root) { root.RF = root.RF || {}; root.RF.planner = api; }
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
@@ -8135,9 +8168,9 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var an = state.audio.an, clips = eligible();
     if (!an || !clips.length) { state.plan = null; $('#planInfo').textContent = an ? 'Add clips to build the edit.' : (clips.length ? 'Choose a track to build the edit.' : ''); state.dirty = true; drawTimeline(); return; }
     var pins = state.plan ? planner.collectPins(state.plan) : null; if (state.pinsNext) { pins = state.pinsNext; state.pinsNext = null; }
-    try { state.plan = planner.plan(an, state.audio.st, clips, state.settings, pins); }
+    try { state.plan = state.tpl && state.tpl.exact ? JSON.parse(JSON.stringify(state.tpl.plan)) : state.tpl ? planner.remake(state.tpl, clips, an, state.settings.seed) : planner.plan(an, state.audio.st, clips, state.settings, pins); }
     catch (e) { status(e.message, 'err'); return; }
-    if (state.settings.fx.obs && state.settings.fx.obs.on) obsTune(state.plan);
+    if (!state.tpl && state.settings.fx.obs && state.settings.fx.obs.on) obsTune(state.plan);
     computeTarget();
     if (!keepSel) state.shotSel = -1;
     if (state.view.t1 <= 1.001 || state.view.t1 > state.plan.comp.duration) state.view = { t0: 0, t1: state.plan.comp.duration };
@@ -11450,7 +11483,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (typeof VideoEncoder === 'undefined') $('#exportNote').textContent = 'This browser cannot export video (no WebCodecs). Preview works; use current Chrome or Edge to render.';
   }
   function editData(small) {
-    var P = projectData(), ids = {}; state.clips.forEach(function (c) { ids[c.name] = c.id; }); P.ids = ids; P.pins = state.plan ? planner.collectPins(state.plan) : null; P.locked = !!state.lockMap;
+    var P = projectData(), ids = {}; state.clips.forEach(function (c) { ids[c.name] = c.id; }); P.ids = ids; P.pins = state.plan ? planner.collectPins(state.plan) : null; P.locked = !!state.lockMap; if (!small && state.plan) P.plan = state.plan;
     if (!small && state.lutText) P.lut = { name: state.lutName, text: state.lutText }; if (small) P.clips.forEach(function (c) { if (c.meta && c.meta.range) c.meta = { range: c.meta.range }; else delete c.meta; }); return P;
   }
   /** Before the clips are added: what is known about each one (trims, ratings, tags) goes under the new file's key. */
@@ -11644,7 +11677,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     window.RF.tgFullRate = fullRate;   // …and also come in full quality, as a link
     window.RF.tgBrandCopy = state.bot ? 'made with @' + state.bot : '';   // …but the copy for channel posts does
     try {
-      var A = window.RF.app, clr = document.getElementById('clipsClear'); if (clr) clr.click();
+      var A = window.RF.app, clr = document.getElementById('clipsClear'); A.state.tpl = null; if (clr) clr.click();
       var files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(b.song.file_id, 'song', 0);
       for (var i = 0; i < b.clips.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + b.clips.length + '…'; files.push(await fetchFile(b.clips[i].file_id, b.clips[i].kind, i)); }
@@ -11666,7 +11699,11 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   function pack(t) { return new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (b) { var u = new Uint8Array(b), s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }); }
   function unpack(t) { var b = atob(t), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
   async function keepEdit(id) {
-    try { var t = await pack(JSON.stringify(window.RF.app.editData(false))); if (t.length > 1400000) t = await pack(JSON.stringify(window.RF.app.editData(true))); if (t.length > 1400000) return; await api('/api/edit?order=' + encodeURIComponent(id), { method: 'POST', body: t }); } catch (e) {}
+    try { var t = await pack(JSON.stringify(window.RF.app.editData(false))); if (t.length > 1400000) t = await pack(JSON.stringify(window.RF.app.editData(true))); if (t.length > 1400000) return; await api('/api/edit?order=' + encodeURIComponent(id) + editInfo(), { method: 'POST', body: t }); } catch (e) {}
+  }
+  function editInfo() {   // what a template needs to know: length, shape, how many different files it uses
+    try { var S = window.RF.app.state, P = S.plan, a = S.x.from || 0, b = S.x.to > 0 ? Math.min(S.x.to, P.comp.duration) : P.comp.duration, u = {}; P.shots.forEach(function (s) { if (s.t0 < b && s.t1 > a) u[s.clipId] = 1; });
+      return '&plan=1&s=' + Math.round(b - a) + '&w=' + P.comp.w + '&h=' + P.comp.h + '&n=' + Object.keys(u).length + (P.settings.layout && P.settings.layout.duo ? '&duo=1' : ''); } catch (e) { return ''; }
   }
   async function getEdit(id) { try { var r = await api('/api/edit?order=' + encodeURIComponent(id), { cache: 'no-store' }), t = await r.text(); return t ? JSON.parse(await unpack(t)) : null; } catch (e) { return null; } }
   // sent before edits were kept with the order: offer what this browser still had from the last edit
@@ -11682,7 +11719,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // a free custom edit gets the tag too
       window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
+    window.RF.tgBrandCopy = state.bot && !o.hdc && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
   }
   // just before a custom order is exported: does it still get the watermark? (/nomark, or a price set after it was opened)
   function freshBrand() {
@@ -11693,7 +11730,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   async function openCustom(o, btn) {
     btn.disabled = true;
     try {
-      var A = window.RF.app, clr = document.getElementById('clipsClear'); if (clr) clr.click();
+      var A = window.RF.app, clr = document.getElementById('clipsClear'); A.state.tpl = null; if (clr) clr.click();
       var L = (o.clips || []).filter(function (c) { return !c.declined; }), files = [];
       btn.textContent = 'Song…'; var song = await fetchFile(o.song.file_id, 'song', 0);
       for (var i = 0; i < L.length; i++) { btn.textContent = 'File ' + (i + 1) + ' / ' + L.length + '…'; files.push(await fetchFile(L[i].file_id, L[i].kind, i)); }
@@ -11757,7 +11794,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     (async function () { for (var j = 0; j < todo.length; j++) { var t = todo[j], k = t[0] + '|' + t[1] + '|' + t[2]; if (dlCache[k]) continue; var p = fetchFile0(t[0], t[1], t[2]); p.catch(function () {}); dlCache[k] = { p: p, at: at }; try { await p; } catch (e) { delete dlCache[k]; } } })();
   }
   async function prefetchNext(curId) {
-    try { var q = await (await api('/api/queue?bg=1&tempo=1&obs=1')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
+    try { var q = await (await api('/api/queue?bg=1&tempo=1&obs=1&tpl=1&hdc=1')).json(), nx = (q.orders || []).filter(function (x) { return x.id !== curId; })[0]; if (nx) prefetchOrder(nx); } catch (e) {}
   }
   async function fetchFile0(id, kind, i, onMb) {
     var r = await api('/api/file?id=' + encodeURIComponent(id), { cache: 'no-store' }), b;
@@ -11784,14 +11821,14 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   function autoExport(A) { window.RF.tgNoFade = true; return A.exportVideo().finally(function () { window.RF.tgNoFade = false; }); }   // automatic orders end as before; the fade is for exports from the editor
   async function renderOrder(o, maxSeconds) {
     var A = window.RF.app, S = A.state; auto.cur = o; auto.curStart = Date.now();
-    window.RF.tgBrand = o.watermark && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
+    window.RF.tgBrand = o.watermark && !o.hdc && state.bot ? 'made with @' + state.bot : '';   // free videos for customers carry a small tag
     window.RF.tgFullRate = o.mine ? fullRate : null;   // your own edits only: a full-quality copy for the link
     window.RF.tgBrandEndOnly = o.watermark === 'end';   // paid with earned credits: end card only
     window.RF.tgBrandTagOnly = o.watermark === 'tag';   // testers: the bottom tag only, no end card
-    window.RF.tgBrandCopy = state.bot && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
+    window.RF.tgBrandCopy = state.bot && !o.hdc && o.watermark !== 'tag' && o.watermark !== 'full' ? 'made with @' + state.bot : '';   // the copy for channel posts: small tag + end card. Not for free videos: those are posted with their big watermark, or people could save a cleaner one from the channel
     setMsg('#' + o.id + ': getting the song and ' + o.clips.length + ' clips…');
     var marked = o.mine ? Promise.resolve() : api('/api/mark?order=' + o.id + '&status=rendering&by=' + STATION_ID).then(function () { auto.claimed = o.id; beat(); }).catch(function (e) { if (/^taken$/.test(e.message)) { var t = new Error('taken'); t.taken = true; throw t; } throw e; });
-    var clr = document.getElementById('clipsClear'); if (clr) clr.click();
+    S.tpl = null; var clr = document.getElementById('clipsClear'); if (clr) clr.click();
     // the song and the clips download at the same time (3 at once) instead of one after another
     var nDone = 0, songMb = '(0 MB)', show = function () { setMsg('#' + o.id + ': downloading' + (songMb ? ' the song ' + songMb + ',' : '') + ' clips ' + nDone + ' / ' + o.clips.length + '…'); };
     var tag = function (what) { return function (e) { var x = new Error(what + ': ' + e.message); x.taken = e.taken; throw x; }; };   // say which file failed
@@ -11810,6 +11847,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     await until(function () { return S.audio && S.audio.st; }, 120000, 'the song');
     savedBpm(o); if (A.setSections) A.setSections(o.sections && o.sections.length ? o.sections : []);   // your hand-set sections, if any
+    var HE = null; if (o.hdx) { HE = await getEdit(o.hdc); if (!HE) throw new Error('the saved cuts could not be loaded'); A.editMeta(HE, files); }   // /hd: this exact edit again
     setMsg('#' + o.id + ': looking at the clips…'); await A.addFiles(files);
     await until(function () { return S.clips.length && S.clips.every(function (c) { return c.analyzed || c.failed; }) && !S.busy; }, 1800000, 'the clips');
     var bad = S.clips.filter(function (c) { return c.failed; });
@@ -11818,6 +11856,17 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     setGroups(S.clips, o.clips);
     if (A.findMovement && S.clips.some(function (c) { return c.analyzed && !c.still && !c.motion; })) { setMsg('#' + o.id + ': measuring movement in the clips…'); try { await A.findMovement(); } catch (e) {} }
     if (bad.length) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': ' + bad.length + ' of ' + S.clips.length + ' files could not be opened, even after trying to convert them (' + bad.map(function (c) { return c.name + (c.failReason ? ': ' + c.failReason : ''); }).join(', ') + '). Rendering with the rest.')).catch(function () {});
+    S.tpl = null; var dur, L, win;
+    if (HE) {   // /hd: the saved plan as it is, with the same files (they get new ids every time they're loaded)
+      setMsg('#' + o.id + ': loading your edit…'); var ids = {}; S.clips.forEach(function (c) { if (c.analyzed && HE.ids && HE.ids[c.name]) ids[HE.ids[c.name]] = c.id; });
+      if (HE.plan) { var PL = JSON.parse(JSON.stringify(HE.plan), function (k, v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(ids, v) ? ids[v] : v; }), miss = PL.shots.some(function (x) { return x.clipId && !S.clips.some(function (c) { return c.id === x.clipId; }); }); if (miss) throw new Error('one of the clips of that edit could not be opened'); S.tpl = { plan: PL, exact: true }; }
+      await A.applyEdit(HE); await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
+      dur = S.plan.comp.duration; var hb = S.x.to > 0 ? Math.min(S.x.to, dur) : dur; L = Math.max(1, hb - (S.x.from || 0));
+    } else if (o.tpl) {   // same edit, new media: the saved plan with this person's files
+      setMsg('#' + o.id + ': loading the template…'); var TP = await getEdit('tpl:' + o.tpl); if (!TP || !TP.plan) throw new Error('The template "' + o.preset + '" could not be loaded.');
+      S.settings.seed = o.seed || 1; S.tpl = { plan: TP.plan }; TP.settings.seed = o.seed || 1; await A.applyEdit(TP); await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
+      dur = S.plan.comp.duration; var tb = S.x.to > 0 ? Math.min(S.x.to, dur) : dur; L = Math.max(1, tb - (S.x.from || 0)); setMsg('#' + o.id + ': template ready, ' + S.plan.shots.length + ' shots');
+    } else {
     S.settings.fx.lut = { on: false, amt: 1, name: '' }; if (A.setLutText) A.setLutText(null);
     if (o.preset && !(window.RF.presets.builtin || {})[o.preset]) await loadStyles();
     var sel = document.getElementById('presetSel'); if (o.preset && sel) { sel.value = o.preset; sel.dispatchEvent(new Event('change')); }
@@ -11838,7 +11887,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit');
     if (S.aopts.lockFrames) { await until(function () { return S.lockMap && !S.busy; }, 120000, 'the beats'); A.replan(); await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit'); }
     // length: what the customer picked; the cut is centred on the song's strongest drop so there is always one in it
-    var dur = S.plan.comp.duration, L = Math.min(dur, o.seconds || maxSeconds || 90), win = pickWindow(S.audio.st, dur, L);
+    dur = S.plan.comp.duration; L = Math.min(dur, o.seconds || maxSeconds || 90); win = pickWindow(S.audio.st, dur, L);
     if (o.cuts && o.cuts.length && L < dur) {   // with your marks, the part of the song you marked is the part that's used
       var c0 = onTrack(o.cuts[0]), c1 = onTrack(o.cuts[o.cuts.length - 1]), mid = c1 - c0 <= L ? (c0 + c1) / 2 - L / 2 : c0 - 0.5;
       win = [Math.max(0, Math.min(dur - L, mid)), 0, false];
@@ -11848,6 +11897,8 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     S.x.from = win[0]; S.x.to = win[0] + L;
     if (chosen) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (the part you picked)');
     if (win[2]) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (drop at ' + fmtT(win[1]) + ')');
+    }
+    if (o.hdc) return hdRender(o, A, S, L);
     // long video: Telegram's 50 MB would squeeze it, so first make a full-quality copy and keep it here; it's only uploaded if you tap "Send HD link" in the bot
     var hdMb = 0, pcH = pcMode(), tgRate = ((pcH ? 46.5 : 44) * 8 - 0.2 * L) / L;
     if (state.hdOn && !o.mine && tgRate < (pcH ? 9 : 4.5)) {
@@ -11881,6 +11932,25 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     if (!ok) await api('/api/note?order=' + o.id + '&msg=' + encodeURIComponent('⚠️ #' + o.id + ': the finished video seems to have no sound. Check it before sending.')).catch(function () {});
     setMsg('#' + o.id + ': sending…'); await sendBlob(auto.blob.blob, auto.blob.name, o.id, [], hdMb ? '&hd=' + Math.max(1, Math.round(hdMb)) + '&mbps=' + S.x.mbps.toFixed(1) : '');
+    if ((o.mine || o.own) && !o.tpl) await keepEdit(o.mine ? 'mine' : o.id);   // so /template can use it
+  }
+  // /hd: no 50 MB limit; the finished file goes to your chat as a file, or as a link when it's bigger
+  async function hdRender(o, A, S, L) {
+    var tries = auto.pcmOnly ? ['mov'] : ['mp4', 'mov'], F = null;
+    for (var ti = 0; ti < tries.length; ti++) {
+      S.x.container = tries[ti]; S.x.mbps = fullRate(L) / 1e6;
+      for (var si = 0; si < 3; si++) {
+        setMsg('#' + o.id + ': rendering ' + Math.round(L) + ' s in full quality (' + S.x.mbps.toFixed(0) + ' Mbps)' + (ti ? ', with plain audio' : '') + '…');
+        auto.target = o.id; auto.hold = true; auto.blob = null; fit.off = true;
+        try { await autoExport(A); } finally { fit.off = false; }
+        if (!auto.blob) { auto.target = null; throw new Error('The export did not finish.'); }
+        if (auto.blob.blob.size <= 21.5 * PART) break;
+        S.x.mbps *= 21 * PART / auto.blob.blob.size * 0.93;   // more than the link can hold: a little smaller
+      }
+      F = { blob: auto.blob.blob, ext: tries[ti] }; if (await hasSound(F.blob) || ti === tries.length - 1) break; auto.pcmOnly = true;
+    }
+    if (!o.hdx && !o.tpl && o.hdc !== 'x') await keepEdit(o.hdc);   // its cuts weren't saved yet: now they are (also for /template)
+    await sendFullLink(F, o);
   }
   // ---- House settings: on every automatic edit, on top of the chosen style ----
   var HOUSE_SCROLL = ['PMV Hype', 'PMV Hypno', 'High Energy Montage', 'Building Intensity', 'Drop Riser', 'Flow', 'Rapid Fire'];
@@ -12337,8 +12407,8 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var fits = (47 * 8 / Math.max(1, sec) - 1.6) * 1e6, pc = pcMode(); if (fits >= (pc ? 20e6 : 10e6)) return Math.min(pc ? 30e6 : 12e6, fits);
     return Math.min(pcMode() ? 30e6 : 12e6, (390 * 8 / Math.max(1, sec) - 1.6) * 1e6);   // longer: a link, up to ~400 MB
   }
-  async function sendFullLink(F) {   // your edit's full-quality copy, in pieces; the bot answers with a link you can save it from
-    var n = Math.ceil(F.blob.size / PART), mb = Math.round(F.blob.size / 1048576), q = (await videoMeta(F.blob)) || '';
+  async function sendFullLink(F, job) {   // your edit's full-quality copy, in pieces; the bot answers with a link you can save it from
+    var n = Math.ceil(F.blob.size / PART), mb = Math.round(F.blob.size / 1048576), q = ((await videoMeta(F.blob)) || '') + (job ? '&order=' + encodeURIComponent(job.id) : '');
     try {
       if (F.blob.size <= 49.3 * 1048576) {
         for (var k = 0; ; k++) { setMsg('🎬 sending the full-quality copy (' + mb + ' MB)…'); try { await api('/api/full/file?ext=' + F.ext + q, { method: 'POST', body: F.blob }); break; } catch (e) { if (k >= 2) throw e; await sleep(4000 * (k + 1)); } }
@@ -12351,7 +12421,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
         catch (e) { if (tr >= 3) throw e; await sleep(4000 * (tr + 1)); }
       }
       setMsg('🎬 Full-quality link sent ✅');
-    } catch (e) { setMsg('⚠️ The full-quality copy failed: ' + e.message + ' (the normal video was sent)'); api('/api/note?msg=' + encodeURIComponent('⚠️ The full-quality copy of your edit failed: ' + e.message + '. Tap Redo under the video to try again.')).catch(function () {}); }
+    } catch (e) { if (job) throw e; setMsg('⚠️ The full-quality copy failed: ' + e.message + ' (the normal video was sent)'); api('/api/note?msg=' + encodeURIComponent('⚠️ The full-quality copy of your edit failed: ' + e.message + '. Tap Redo under the video to try again.')).catch(function () {}); }
   }
   async function storeParts(blob, id, t) {
     for (var i = 0; i < partCount(blob); i++) {
@@ -12589,7 +12659,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       try {
         while (auto.paused && auto.on) await sleep(1000);
         if (auto.mineJob) { var mj = auto.mineJob; auto.mineJob = null; await runMine(mj); continue; }
-        var q = await (await api('/api/queue?bg=1&tempo=1&obs=1')).json(), L = q.orders || [];
+        var q = await (await api('/api/queue?bg=1&tempo=1&obs=1&tpl=1&hdc=1')).json(), L = q.orders || [];
         state.hdOn = !!q.hd;
         for (var hn = 0; hn < (q.hdno || []).length; hn++) await hdStore('del', q.hdno[hn]);
         while (auto.promoBusy && auto.on) await sleep(500);
@@ -12670,7 +12740,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     sheet = el('div', 'tgSheet'); var box = el('div', 'tgBox');
     box.appendChild(el('b', '', name)); box.appendChild(el('div', 'muted', (blob.size / 1048576).toFixed(1) + ' MB' + (blob.size > 50 * 1048576 ? ' — over Telegram\'s 50 MB limit for bots: export shorter, at 720p or a lower quality.' : '')));
     var btns = [];
-    if (state.active && state.active.mine) { var dm = el('button', 'primary', '📤 Send to Telegram (My edits)'); dm.onclick = function () { sendBlob(blob, name, 'mine', btns); }; btns.push(dm); }
+    if (state.active && state.active.mine) { var dm = el('button', 'primary', '📤 Send to Telegram (My edits)'); dm.onclick = function () { sendBlob(blob, name, 'mine', btns).then(function () { keepEdit('mine'); }); }; btns.push(dm); }
     else if (state.active) { var d = el('button', 'primary', 'Deliver to #' + state.active.id); d.onclick = function () { var id = state.active.id; btns.forEach(function (b) { b.disabled = true; }); note('Saving your edit, so you can reopen it…'); keepEdit(id).then(function () { return sendBlob(blob, name, id, btns); }); }; btns.push(d); }
     var me = el('button', state.active ? '' : 'primary', 'Send to my chat'); me.onclick = function () { sendBlob(blob, name, null, btns); }; btns.push(me);
     var cancel = el('button', '', 'Close'); cancel.onclick = closeSheet; btns.push(cancel);

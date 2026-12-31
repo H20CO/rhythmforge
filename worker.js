@@ -79,7 +79,7 @@ const IMG_TEXTS = {
     en: `✍️ Got it! Now <b>describe what you want</b> in one message. The more detail, the better.`,
     es: `✍️ ¡Listo! Ahora <b>describe lo que quieres</b> en un solo mensaje. Mientras más detalles, mejor.`,
     ru: `✍️ Получено! Теперь <b>опишите, что вы хотите</b>, одним сообщением. Чем подробнее, тем лучше.`,
-    pt: `✍️ Recebi! Agora <b>descreva o que você quer</b> em uma mensagem. Quanto mais detalhes, melhor.` },
+    pt: `✍️ Recebemos! Agora <b>descreva o que você quer</b> em uma mensagem. Quanto mais detalhes, melhor.` },
   check: { about: '4. Shows the request before sending it',
     en: `👀 <b>Ready to send?</b>\n\n🖼 Images: {n}\n✍️ {desc}\n\nWant to change the description? Just write it again.`,
     es: `👀 <b>¿Lo envío?</b>\n\n🖼 Imágenes: {n}\n✍️ {desc}\n\n¿Quieres cambiar la descripción? Escríbela otra vez.`,
@@ -224,7 +224,7 @@ const I18N = [
   ['• Or tap 📎 → File to pick it from your phone', '• O toca 📎 → Archivo para elegirla desde tu teléfono', '• Или нажмите 📎 → Файл, чтобы выбрать её в телефоне', '• Ou toque em 📎 → Arquivo para escolher no seu celular'],
   ['Please send the song as an audio file (MP3, M4A, WAV…) or a video with the sound. /cancel to stop.', 'Envía la canción como archivo de audio (MP3, M4A, WAV…) o un video con el sonido. /cancel para salir.', 'Отправьте песню аудиофайлом (MP3, M4A, WAV…) или видео со звуком. /cancel — отмена.', 'Envie a música como arquivo de áudio (MP3, M4A, WAV…) ou um vídeo com o som. /cancel para sair.'],
   ['That file is over 20 MB, which bots cannot download. Please send a smaller MP3.', 'Ese archivo pesa más de 20 MB y los bots no pueden descargarlo. Envía un MP3 más pequeño.', 'Файл больше 20 МБ — боты не могут его скачать. Отправьте MP3 поменьше.', 'Esse arquivo tem mais de 20 MB e bots não conseguem baixá-lo. Envie um MP3 menor.'],
-  ['✅ Got the song 🎵', '✅ Recibí la canción 🎵', '✅ Песня получена 🎵', '✅ Recebi a música 🎵'],
+  ['✅ Got the song 🎵', '✅ Recibimos la canción 🎵', '✅ Песня получена 🎵', '✅ Recebemos a música 🎵'],
   ['<b>Step 2:</b> send up to <b>{1}</b> photos or videos (you can select several at once).', '<b>Paso 2:</b> envía hasta <b>{1}</b> fotos o videos (puedes elegir varios a la vez).', '<b>Шаг 2:</b> отправьте до <b>{1}</b> фото или видео (можно выбрать сразу несколько).', '<b>Passo 2:</b> envie até <b>{1}</b> fotos ou vídeos (dá para escolher vários de uma vez).'],
   ['Each one gets a 👍 when it\'s saved. When <b>all</b> of them have a 👍, tap <b>Done</b> or send /done.', 'Cada uno recibe un 👍 cuando se guarda. Cuando <b>todos</b> tengan su 👍, toca <b>Listo</b> o envía /done.', 'Каждый файл получает 👍, когда сохранён. Когда 👍 будет у <b>всех</b>, нажмите <b>Готово</b> или отправьте /done.', 'Cada um recebe um 👍 quando é salvo. Quando <b>todos</b> tiverem 👍, toque em <b>Pronto</b> ou envie /done.'],
   ['Send photos or videos, then tap Done (or send /done).', 'Envía fotos o videos y luego toca Listo (o envía /done).', 'Отправьте фото или видео, затем нажмите «Готово» (или /done).', 'Envie fotos ou vídeos e depois toque em Pronto (ou envie /done).'],
@@ -322,7 +322,7 @@ const I18N = [
   ['You don\'t have {1} credits anymore. Send /order to start again.', 'Ya no tienes {1} créditos. Envía /order para empezar de nuevo.', 'У вас уже нет {1} кредитов. Отправьте /order, чтобы начать заново.', 'Você não tem mais {1} créditos. Envie /order para começar de novo.'],
   ['This order expired. Send /order to start again.', 'Este pedido caducó. Envía /order para empezar de nuevo.', 'Срок заказа истёк. Отправьте /order, чтобы начать заново.', 'Este pedido expirou. Envie /order para começar de novo.'],
   ['That order expired. Send /order to start again.', 'Ese pedido caducó. Envía /order para empezar de nuevo.', 'Срок заказа истёк. Отправьте /order, чтобы начать заново.', 'Esse pedido expirou. Envie /order para começar de novo.'],
-  ['Sorry, you can\'t place orders here.', 'Lo siento, no puedes hacer pedidos aquí.', 'Извините, здесь вы не можете делать заказы.', 'Desculpe, você não pode fazer pedidos aqui.'],
+  ['Sorry, you can\'t place orders here.', 'Lo sentimos, no puedes hacer pedidos aquí.', 'Извините, здесь вы не можете делать заказы.', 'Desculpe, você não pode fazer pedidos aqui.'],
   // order placed, status
   ['✅ Order <b>#{1}</b> received! Our team is reviewing your media; then it goes into the queue. /status shows where it is.', '✅ ¡Pedido <b>#{1}</b> recibido! Nuestro equipo está revisando tus archivos; luego entra en la fila. /status muestra cómo va.', '✅ Заказ <b>#{1}</b> получен! Наша команда проверяет ваши материалы, затем заказ встанет в очередь. /status — где он сейчас.', '✅ Pedido <b>#{1}</b> recebido! O Nuestro equipo está revisando suas mídias; depois ele entra na fila. /status mostra o andamento.'],
   ['✅ Order <b>#{1}</b> is in the queue (place {2}). Style: {3}, {4}. Your video will arrive here. /status shows where it is.', '✅ El pedido <b>#{1}</b> está en la fila (lugar {2}). Estilo: {3}, {4}. Tu video llegará aquí. /status muestra cómo va.', '✅ Заказ <b>#{1}</b> в очереди (место {2}). Стиль: {3}, {4}. Видео придёт сюда. /status — где он сейчас.', '✅ O pedido <b>#{1}</b> está na fila (posição {2}). Estilo: {3}, {4}. Seu vídeo vai chegar aqui. /status mostra o andamento.'],
@@ -454,7 +454,7 @@ const I18N = [
   ['⚠️ The song for order #{1} couldn\'t be opened (the file seems damaged or in an unusual format).\n\nPlease <b>send the song again</b>, as an MP3 or M4A, or a video with the sound. Your order keeps its place in the queue.', '⚠️ No se pudo abrir la canción del pedido #{1} (el archivo parece dañado o tiene un formato poco común).\n\nPor favor <b>envía la canción otra vez</b>, en MP3 o M4A, o un video con el sonido. Tu pedido conserva su lugar en la fila.', '⚠️ Не удалось открыть песню для заказа #{1} (файл повреждён или в необычном формате).\n\nПожалуйста, <b>отправьте песню ещё раз</b> в MP3 или M4A, или видео со звуком. Заказ сохраняет место в очереди.', '⚠️ Não foi possível abrir a música do pedido #{1} (o arquivo parece danificado ou em um formato incomum).\n\nPor favor, <b>envie a música de novo</b>, em MP3 ou M4A, ou um vídeo com o som. Seu pedido mantém o lugar na fila.'],
   ['🔇 The video you sent as the song for order #{1} has no sound in it.\n\nPlease <b>send the song</b> as an MP3 or M4A, or a video that has the music in it. Your order keeps its place in the queue.', '🔇 El video que enviaste como canción del pedido #{1} no tiene sonido.\n\nPor favor <b>envía la canción</b> en MP3 o M4A, o un video que tenga la música. Tu pedido conserva su lugar en la fila.', '🔇 Видео, которое вы отправили как песню для заказа #{1}, без звука.\n\nПожалуйста, <b>отправьте песню</b> в MP3 или M4A, или видео с музыкой. Заказ сохраняет место в очереди.', '🔇 O vídeo que você enviou como música do pedido #{1} não tem som.\n\nPor favor, <b>envie a música</b> em MP3 ou M4A, ou um vídeo que tenha a música. Seu pedido mantém o lugar na fila.'],
   ['Please send the song as an MP3 or M4A file, or a video with the sound.', 'Envía la canción como archivo MP3 o M4A, o un video con el sonido.', 'Отправьте песню файлом MP3 или M4A или видео со звуком.', 'Envie a música como arquivo MP3 ou M4A, ou um vídeo com o som.'],
-  ['✅ Got the new song. Order #{1} is back in the queue.', '✅ Recibí la nueva canción. El pedido #{1} volvió a la fila.', '✅ Новая песня получена. Заказ #{1} снова в очереди.', '✅ Recebi a nova música. O pedido #{1} voltou para a fila.'],
+  ['✅ Got the new song. Order #{1} is back in the queue.', '✅ Recibimos la nueva canción. El pedido #{1} volvió a la fila.', '✅ Новая песня получена. Заказ #{1} снова в очереди.', '✅ Recebemos a nova música. O pedido #{1} voltou para a fila.'],
   ['🔥 <b>Liked it?</b> Your first paid video is <b>{1}% off</b> for the next {2} hours. Videos start at <b>{3}⭐</b>, without the watermark.', '🔥 <b>¿Te gustó?</b> Tu primer video pagado tiene <b>{1}% de descuento</b> durante las próximas {2} horas. Los videos empiezan en <b>{3}⭐</b>, sin marca de agua.', '🔥 <b>Понравилось?</b> Ваше первое платное видео со скидкой <b>{1}%</b> в течение {2} часов. Видео от <b>{3}⭐</b>, без водяного знака.', '🔥 <b>Gostou?</b> Seu primeiro vídeo pago tem <b>{1}% de desconto</b> nas próximas {2} horas. Os vídeos começam em <b>{3}⭐</b>, sem marca d\'água.'],
   ["⛓ <b>Streak ×{1}</b>: order again in the next {2} hours and get <b>+{3}% extra time for free</b> (30 s becomes {4} s).", "⛓ <b>Racha ×{1}</b>: pide otro en las próximas {2} horas y recibe <b>+{3}% de tiempo extra gratis</b> (30 s se vuelven {4} s).", "⛓ <b>Серия ×{1}</b>: закажите ещё раз в ближайшие {2} ч и получите <b>+{3}% времени бесплатно</b> (30 с станут {4} с).", "⛓ <b>Sequência ×{1}</b>: peça outro nas próximas {2} horas e ganhe <b>+{3}% de tempo extra grátis</b> (30 s viram {4} s)."],
   ["Each order in a row adds more: +20%, +35%, then +50%.", "Cada pedido seguido suma más: +20%, +35% y luego +50%.", "Каждый заказ подряд даёт больше: +20%, +35%, затем +50%.", "Cada pedido seguido soma mais: +20%, +35% e depois +50%."],
@@ -464,6 +464,20 @@ const I18N = [
   ["💎 <b>Premium</b>", "💎 <b>Premium</b>", "💎 <b>Премиум</b>", "💎 <b>Premium</b>"],
   ["Obsidian · build-ups, shattering glass, slow motion ⚠️ flashing", "Obsidian · subidas de tensión, cristal que estalla, cámara lenta ⚠️ destellos", "Obsidian · нарастания, разбивающееся стекло, замедление ⚠️ вспышки", "Obsidian · crescendos, vidro estilhaçando, câmera lenta ⚠️ flashes"],
   ["⛓ Paid video, +{1}% extra time", "⛓ Video de pago, +{1}% de tiempo extra", "⛓ Платное видео, +{1}% времени", "⛓ Vídeo pago, +{1}% de tempo extra"],
+  ["🔁 Same edit, your media", "🔁 Mismo edit, tus archivos", "🔁 Тот же эдит с вашими файлами", "🔁 Mesmo edit, suas mídias"],
+  ["🔁 <b>Same edit, your media</b>", "🔁 <b>Mismo edit, tus archivos</b>", "🔁 <b>Тот же эдит с вашими файлами</b>", "🔁 <b>Mesmo edit, suas mídias</b>"],
+  ["Pick an edit you like. We make it again with your own photos and videos: the same cuts, effects and song.", "Elige un edit que te guste. Lo hacemos otra vez con tus propias fotos y videos: los mismos cortes, efectos y canción.", "Выберите понравившийся эдит. Мы сделаем его заново с вашими фото и видео: те же склейки, эффекты и песня.", "Escolha um edit de que goste. Fazemos de novo com suas próprias fotos e vídeos: os mesmos cortes, efeitos e música."],
+  ["Length: {1} s, {2}", "Duración: {1} s, {2}", "Длина: {1} с, {2}", "Duração: {1} s, {2}"],
+  ["Song: {1}", "Canción: {1}", "Песня: {1}", "Música: {1}"],
+  ["Price: <b>{1}⭐</b>, no watermark", "Precio: <b>{1}⭐</b>, sin marca de agua", "Цена: <b>{1}⭐</b>, без водяного знака", "Preço: <b>{1}⭐</b>, sem marca d’água"],
+  ["You send your photos and videos, everything else stays the same.", "Tú envías tus fotos y videos, todo lo demás queda igual.", "Вы присылаете фото и видео, всё остальное остаётся таким же.", "Você envia suas fotos e vídeos, todo o resto fica igual."],
+  ["✅ Make it with my media", "✅ Hacerlo con mis archivos", "✅ Сделать с моими файлами", "✅ Fazer com minhas mídias"],
+  ["⬅️ Other edits", "⬅️ Otros edits", "⬅️ Другие эдиты", "⬅️ Outros edits"],
+  ["Now send your photos and videos: at least <b>{1}</b>. The original uses {2} different ones, so the more you send, the less they repeat.", "Ahora envía tus fotos y videos: al menos <b>{1}</b>. El original usa {2} diferentes, así que cuantos más envíes, menos se repiten.", "Теперь отправьте фото и видео: минимум <b>{1}</b>. В оригинале их {2}, поэтому чем больше отправите, тем меньше повторов.", "Agora envie suas fotos e vídeos: pelo menos <b>{1}</b>. O original usa {2} diferentes, então quanto mais você enviar, menos eles se repetem."],
+  ["Videos look best, up to 20 MB each.", "Los videos quedan mejor, hasta 20 MB cada uno.", "Лучше всего смотрятся видео, до 20 МБ каждое.", "Vídeos ficam melhores, até 20 MB cada."],
+  ["This edit needs at least <b>{1}</b> photos or videos. You have sent {2}.", "Este edit necesita al menos <b>{1}</b> fotos o videos. Has enviado {2}.", "Для этого эдита нужно минимум <b>{1}</b> фото или видео. Вы отправили {2}.", "Este edit precisa de pelo menos <b>{1}</b> fotos ou vídeos. Você enviou {2}."],
+  ["Sorry, that edit is no longer available. /order makes you a new one.", "Lo sentimos, ese edit ya no está disponible. /order te hace uno nuevo.", "Извините, этот эдит больше недоступен. /order — сделать новый.", "Desculpe, esse edit não está mais disponível. /order faz um novo."],
+  ["There are no ready-made edits right now. /order makes you a new one.", "Ahora no hay edits listos. /order te hace uno nuevo.", "Сейчас готовых эдитов нет. /order — сделать новый.", "Não há edits prontos agora. /order faz um novo."],
   ["💎 This is Obsidian", "💎 Esto es Obsidian", "💎 Это Obsidian", "💎 Este é o Obsidian"],
   ["premium: dark and glossy, light over the calm parts, and every drop gets its own build-up: a heartbeat, a tunnel of clips, glass that shatters into slow motion (⚠️ flashing light)", "premium: oscuro y brillante, luz en las partes tranquilas, y cada drop con su propia subida: un latido, un túnel de clips, cristal que estalla en cámara lenta (⚠️ luces intermitentes)", "премиум: тёмный и глянцевый, свет в спокойных местах, и у каждого дропа своё нарастание: сердцебиение, туннель из клипов, стекло, разбивающееся в замедлении (⚠️ мигающий свет)", "premium: escuro e brilhante, luz nas partes calmas, e cada drop com seu próprio crescendo: um batimento, um túnel de clipes, vidro que estilhaça em câmera lenta (⚠️ luzes piscando)"],
   ["💜 <b>Thank you for ordering from us!</b> There is something new for you:", "💜 <b>¡Gracias por pedir con nosotros!</b> Hay algo nuevo para ti:", "💜 <b>Спасибо, что заказываете у нас!</b> У нас есть кое-что новое для вас:", "💜 <b>Obrigado por pedir com a gente!</b> Temos novidades para você:"],
@@ -511,7 +525,7 @@ const I18N = [
   ['🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.', '🎉 El happy hour acaba de terminar o se acabaron los lugares. Tus archivos están guardados: aún puedes hacer este video.', '🎉 Счастливый час закончился, или места разобрали. Файлы сохранены: это видео всё ещё можно сделать.', '🎉 O happy hour acabou de terminar ou as vagas esgotaram. Seus arquivos estão salvos: você ainda pode fazer este vídeo.'],
   ['🎵 <b>Send us the song</b>\n• an MP3 or audio file\n• or a video with music: a screen recording works too, we use its sound\n• or forward a song from any Telegram chat\n\nPhotos and videos can come before or after, in any order. /cancel to stop.', '🎵 <b>Envíanos la canción</b>\n• un MP3 o archivo de audio\n• o un video con música: también sirve una grabación de pantalla, usamos su sonido\n• o reenvía una canción de cualquier chat de Telegram\n\nLas fotos y videos pueden llegar antes o después, en cualquier orden. /cancel para parar.', '🎵 <b>Отправьте песню</b>\n• MP3 или аудиофайл\n• или видео с музыкой: подойдёт и запись экрана, мы возьмём звук\n• или перешлите песню из любого чата Telegram\n\nФото и видео можно отправить до или после, в любом порядке. /cancel, чтобы остановить.', '🎵 <b>Nos envie a música</b>\n• um MP3 ou arquivo de áudio\n• ou um vídeo com música: gravação de tela também serve, usamos o som\n• ou encaminhe uma música de qualquer chat do Telegram\n\nFotos e vídeos podem vir antes ou depois, em qualquer ordem. /cancel para parar.'],
   ['🎬 Use that video as my clip too', '🎬 Usar ese video también como clip', '🎬 Взять это видео и как клип', '🎬 Usar esse vídeo também como clipe'],
-  ['✅ Got the song 🎵 Files saved so far: <b>{1}</b>. Send more, or tap <b>Done</b>.', '✅ Recibí la canción 🎵 Archivos guardados: <b>{1}</b>. Envía más o toca <b>Listo</b>.', '✅ Песня получена 🎵 Файлов сохранено: <b>{1}</b>. Отправьте ещё или нажмите <b>Готово</b>.', '✅ Recebi a música 🎵 Arquivos salvos: <b>{1}</b>. Envie mais ou toque em <b>Pronto</b>.'],
+  ['✅ Got the song 🎵 Files saved so far: <b>{1}</b>. Send more, or tap <b>Done</b>.', '✅ Recibimos la canción 🎵 Archivos guardados: <b>{1}</b>. Envía más o toca <b>Listo</b>.', '✅ Песня получена 🎵 Файлов сохранено: <b>{1}</b>. Отправьте ещё или нажмите <b>Готово</b>.', '✅ Recebemos a música 🎵 Arquivos salvos: <b>{1}</b>. Envie mais ou toque em <b>Pronto</b>.'],
   ['📸 <b>Now send your photos or videos</b> (up to {1}, several at once is fine). Even one video is enough.\nEach one gets a 👍 when it\'s saved. Then tap <b>Done</b>.', '📸 <b>Ahora envía tus fotos o videos</b> (hasta {1}, puedes enviar varios a la vez). Con un solo video basta.\nCada uno recibe un 👍 cuando se guarda. Luego toca <b>Listo</b>.', '📸 <b>Теперь отправьте фото или видео</b> (до {1}, можно сразу несколько). Хватит и одного видео.\nКаждый файл получит 👍, когда сохранится. Затем нажмите <b>Готово</b>.', '📸 <b>Agora envie suas fotos ou vídeos</b> (até {1}, pode enviar vários de uma vez). Um só vídeo já basta.\nCada um recebe um 👍 quando é salvo. Depois toque em <b>Pronto</b>.'],
   ['We need the song first: send an MP3 or a video with the music in it. Can\'t find a file? Screen-record the song for a few seconds and send us that video.', 'Primero necesitamos la canción: envía un MP3 o un video que tenga la música. ¿No tienes el archivo? Graba la pantalla con la canción unos segundos y envíanos ese video.', 'Сначала нужна песня: отправьте MP3 или видео с музыкой. Нет файла? Запишите экран с песней и отправьте нам это видео.', 'Primeiro precisamos da música: envie um MP3 ou um vídeo que tenha a música. Não tem o arquivo? Grave a tela com a música por alguns segundos e nos envie esse vídeo.'],
   ['Send us a song and your photos or videos, and we make the edit. Or tap the button 👇', 'Envíanos una canción y tus fotos o videos, y nosotros hacemos el edit. O toca el botón 👇', 'Отправьте песню и свои фото или видео, и мы сделаем эдит. Или нажмите кнопку 👇', 'Nos envie uma música e suas fotos ou vídeos, e nós fazemos o edit. Ou toque no botão 👇'],
@@ -764,7 +778,7 @@ const clipsFor = (env, sec, d) => d && d.own ? 100 : Math.min(maxClips(env), CLI
 const freeSecs = (env, u, trial, hh, lf) => trial ? trialFor(env, u) : hh ? HAPPY_SECS : lf && lf.ok ? lf.s : 0;   // the free video they are about to make (0 = a paid one)
 const trialMax = (env, sec, d) => Math.min(trialClips(env) + (isDuo(d) ? 6 : 0), clipsFor(env, sec, d));
 const songMax = (env, d) => Math.min(maxSecs(env), Math.floor((d.song && d.song.dur) || 0) || Infinity);
-const limitFor = (env, d) => !d ? maxClips(env) : d.custom ? customMax(env) : d.trial && !d.big ? trialMax(env, d.freeS ? Math.min(d.freeS, songMax(env, d)) : 30, d) : clipsFor(env, Math.min(d.freeS && !d.big ? d.freeS : Infinity, songMax(env, d)), d);
+const limitFor = (env, d) => !d || d.tpl ? maxClips(env) : d.custom ? customMax(env) : d.trial && !d.big ? trialMax(env, d.freeS ? Math.min(d.freeS, songMax(env, d)) : 30, d) : clipsFor(env, Math.min(d.freeS && !d.big ? d.freeS : Infinity, songMax(env, d)), d);
 const maxClips = env => env._pc ? Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50)) : Math.max(1, Math.min(100, Number(env.MAX_CLIPS) || 15));   // PC mode (set from the Station) allows more
 const maxSecs = env => Math.max(15, Math.min(300, Number(env.MAX_SECONDS) || 90));
 const SHAPES = { v: ['Vertical 9:16', '📱'], h: ['Horizontal 16:9', '🖥'], q: ['Square 1:1', '⬛'] };
@@ -779,7 +793,7 @@ const prio = env => Math.max(0, Math.round(Number(env.PRIORITY_STARS) || 0));
 const customOn = env => String(env.CUSTOM ?? '1') !== '0';
 const customMax = env => Math.max(1, Math.min(100, Number(env.MAX_CLIPS_PC) || 50));
 const withDeal = (p, pct) => pct > 0 ? Math.max(1, Math.round(p * (100 - pct) / 100)) : p;
-const totalFor = (env, d) => d.custom ? (d.quote || 0) : (d.free || d.tester) ? 0 : withDeal(basePrice(env, d) + (d.priority ? prio(env) : 0), d.deal || 0);
+const totalFor = (env, d) => d.tpl ? (d.tester || d.own ? 0 : d.tplPrice || 0) : d.custom ? (d.quote || 0) : (d.free || d.tester) ? 0 : withDeal(basePrice(env, d) + (d.priority ? prio(env) : 0), d.deal || 0);
 const basePrice = (env, d) => premPrice(priceFor(env, (d.seconds || 0) - (d.bonus || 0)), d.prem);   // streak seconds are free
 const premPrice = (p, pct) => pct > 0 ? Math.round(p * (100 + pct) / 100) : p;
 // ---- first-order deal: offered once, right after someone's free video, for people who have never paid
@@ -883,7 +897,60 @@ async function goLv(env, d, u) {   // order the free video of their level
   const f = await lvFree(env, u); if (!f || !f.ok) { if (f) await say(env, d.chat, lvWhy(f)); return askLength(env, d); }
   const dur = Math.floor((d.song && d.song.dur) || 0); d.lvFree = true; d.lv = f.n; d.free = true; d.priority = false; d.seconds = dur ? Math.min(f.s, dur) : f.s; return checkout(env, d);
 }
+// ---- 🔁 templates: one of your finished edits, made again with a customer's own photos and videos. Every cut, panel, ramp and effect stays
+// tpls = [{ id, name, song, secs, shape, n (different files in the original), pv (preview), price, at, sold, off }] · tpl:e:<id> = the saved edit
+const TPL_MIN = 385;   // about $5 for you; a longer edit costs at least what a normal video of that length costs
+const tplsOf = async env => (await getJ(env, 'tpls')) || [];
+const tplLive = async env => per30(env) > 0 ? (await tplsOf(env)).filter(t => !t.off) : [];
+const tplPrice = (env, t) => t.price > 0 ? t.price : Math.max(TPL_MIN, priceFor(env, t.secs));
+const tplFew = t => Math.max(3, Math.min(10, Math.ceil((t.n || 10) / 3)));
+const tplRow = async env => (await tplLive(env)).length ? [[{ text: '🔁 Same edit, your media', callback_data: 'tpls' }]] : [];
+async function templateCmd(env, m, chat, t, wh) {
+  const out = x => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text: x, parse_mode: 'HTML', disable_web_page_preview: true }, wh || {})), cmd = t.split(/\s+/)[0].split('@')[0], L = await tplsOf(env); let name = t.split(/\s+/).slice(1).join(' ').trim();
+  const find = n => L.find(x => x.name.toLowerCase() === String(n).toLowerCase());
+  if (cmd === '/template_off' || cmd === '/template_on') { const x = find(name); if (!x) return out('No template with that name. /templates shows them.'); if (cmd === '/template_off') x.off = true; else delete x.off; await putJ(env, 'tpls', L); return out(`${x.off ? '🙈' : '✅'} <b>${esc(x.name)}</b> is ${x.off ? 'hidden from customers' : 'on sale again'}.`); }
+  if (cmd === '/template_price') { const w = name.split(/\s+/), v = Number(w.pop()), x = find(w.join(' ')); if (!x || !(v >= 0)) return out('Use: /template_price NAME 385 (0 = automatic)'); if (v > 0) x.price = Math.min(10000, Math.round(v)); else delete x.price; await putJ(env, 'tpls', L); return out(`💰 <b>${esc(x.name)}</b>: ${tplPrice(env, x)}⭐`); }
+  if (cmd === '/templates' || !name) return out((L.length ? `🔁 <b>Templates</b>\n${L.map(x => `${x.off ? '🙈' : '✅'} <b>${esc(x.name)}</b>: ${x.secs} s, ${SHAPES[x.shape][0]}, ${tplPrice(env, x)}⭐, sold ${x.sold || 0}`).join('\n')}\n\n` : '🔁 No templates yet.\n\n') + '<b>To add one:</b> make an edit of your own, then send /template NAME. As a reply to a finished edit, it uses that one.\n/template_price NAME 385 · /template_off NAME · /template_on NAME');
+  name = name.replace(/[<>&]/g, '').slice(0, 30); const rp = m.reply_to_message && !m.reply_to_message.forum_topic_created && (m.reply_to_message.video || m.reply_to_message.document || m.reply_to_message.animation) ? m.reply_to_message : null;
+  let src = null, key = ''; if (rp) { const f = await findMine(env, '', rp); if (f.e) { src = f.e; key = 'mine:' + src.k; } else if (f.order) { const o = await getJ(env, 'order:' + f.order); if (o && o.own) { src = o; key = o.id; } } if (!src) return out('That is not one of your own edits (or it was made too long ago). A template has to be your own edit, because customers see its video as the preview.'); }
+  else { src = await getJ(env, 'mine:last'); key = src && src.k ? 'mine:' + src.k : ''; }
+  const data = src && key ? await env.ORDERS.get('edit:' + key) : null, info = data ? await getJ(env, 'einfo:' + key) : null;
+  if (!data || !info) return out('This edit was made before templates existed, so its cuts were not saved. Make it once more (🔁 Redo) with the newest page, then send /template NAME.');
+  if (info.duo) return out('Babecock edits can\'t be templates: they need two sorted groups of clips.');
+  const rf = src.result; if (!rf || !rf.file_id) return out('The finished video of that edit is gone. Make it once more, then send /template NAME.');
+  const old = find(name), id = old ? old.id : newId(), T = Object.assign(old || {}, { id, name, song: src.song, secs: info.s, shape: info.w > info.h * 1.1 ? 'h' : info.h > info.w * 1.1 ? 'v' : 'q', n: info.n, pv: rf, at: Date.now() }); delete T.off; if (src.bpm !== undefined) T.bpm = src.bpm;
+  await env.ORDERS.put('tpl:e:' + id, data); if (!old) L.push(T); await putJ(env, 'tpls', L);
+  return out(`🔁 <b>${esc(name)}</b> is ${old ? 'updated' : 'on sale'}!\n${T.secs} s, ${SHAPES[T.shape][0]}, ${T.n} different files in the original · <b>${tplPrice(env, T)}⭐</b>\n\nCustomers find it under /start → 🔁 Same edit, your media, and see your finished video as the preview.\n/template_price ${esc(name)} STARS changes the price · /template_off ${esc(name)} hides it`);
+}
+async function tplList(env, chat) {
+  const L = await tplLive(env); if (!L.length) return say(env, chat, 'There are no ready-made edits right now. /order makes you a new one.');
+  return say(env, chat, '🔁 <b>Same edit, your media</b>\nPick an edit you like. We make it again with your own photos and videos: the same cuts, effects and song.', { reply_markup: { inline_keyboard: L.slice(0, 20).map(t => [{ text: `${t.name} · ${t.secs} s · ${tplPrice(env, t)}⭐`, callback_data: 'tpl:' + t.id }]) } });
+}
+async function tplShow(env, chat, id) {
+  const t = (await tplLive(env)).find(x => x.id === id); if (!t) return tplList(env, chat);
+  const v = t.pv.kind === 'video';
+  return TG(env, v ? 'sendVideo' : 'sendDocument', { chat_id: chat, [v ? 'video' : 'document']: t.pv.file_id, protect_content: true, parse_mode: 'HTML', caption: `🔁 <b>${esc(t.name)}</b>\nLength: ${t.secs} s, ${SHAPES[t.shape][0]}\nSong: ${esc(t.song.name || '')}\nPrice: <b>${tplPrice(env, t)}⭐</b>, no watermark\n\nYou send your photos and videos, everything else stays the same.`, reply_markup: { inline_keyboard: [[{ text: '✅ Make it with my media', callback_data: 'tplgo:' + t.id }], [{ text: '⬅️ Other edits', callback_data: 'tpls' }]] } });
+}
+async function tplStart(env, chat, from, id) {
+  const t = (await tplLive(env)).find(x => x.id === id); if (!t) return tplList(env, chat);
+  const u = await onStart(env, from, ''), own = isOwner(env, from.id);
+  if (!u.agreed && !own) return say(env, chat, TERMS, { reply_markup: { inline_keyboard: [[{ text: '✅ I agree', callback_data: 'tplok:' + id }]] } });
+  const d = { id: newId(), chat, user: { id: from.id, first_name: from.first_name, username: from.username }, step: 'clips', clips: [], created: Date.now(), at: Date.now(), custom: false, trial: false, tester: !!u.tester, own: own || undefined, tpl: t.id, tplPrice: tplPrice(env, t), tplN: t.n, tplMin: tplFew(t), song: t.song, seconds: t.secs, shape: t.shape, preset: t.name, payOnly: true };
+  if (t.bpm !== undefined) d.bpm = t.bpm; await putJ(env, 'draft:' + chat, d, 86400);
+  return say(env, chat, `🔁 <b>${esc(t.name)}</b> ✔️\nNow send your photos and videos: at least <b>${d.tplMin}</b>. The original uses ${t.n} different ones, so the more you send, the less they repeat.\nVideos look best, up to 20 MB each.`);
+}
+async function tplDone(env, d) {
+  if ((d.clips || []).length < d.tplMin) return say(env, d.chat, `This edit needs at least <b>${d.tplMin}</b> photos or videos. You have sent ${(d.clips || []).length}.`);
+  const t = (await tplLive(env)).find(x => x.id === d.tpl); if (!t) { await env.ORDERS.delete('draft:' + d.chat); return say(env, d.chat, 'Sorry, that edit is no longer available. /order makes you a new one.'); }
+  d.tplPrice = tplPrice(env, t); return checkout(env, d);
+}
+async function tplTap(env, q) {
+  const [k, id] = q.data.split(':'), chat = q.message.chat.id; if (k === 'tpls') return tplList(env, chat); if (k === 'tpl') return tplShow(env, chat, id);
+  if (k === 'tplok') { const u = await userRec(env, q.from); if (!u.agreed) { u.agreed = Date.now(); await saveUser(env, u); } try { await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Agreed', callback_data: 'noop' }]] } }); } catch (e) {} }
+  return tplStart(env, chat, q.from, id);
+}
 async function afterClips(env, d) {
+  if (d.tpl) return tplDone(env, d);
   if (d.step === 'duoadd') return duoDone(env, d);
   if (d.step === 'duo') return askDuo(env, d);
   if (!d.clips || !d.clips.length) return say(env, d.chat, 'Send at least one photo or video first.');
@@ -959,14 +1026,23 @@ async function remix(env, chat, from, id) {   // same song and files, another st
 let CTX = null;   // the request's context, so background jobs can finish after the reply
 const FU = { cart: '🛒 unfinished order', levels: '🎮 levels news', nudge: '🎁 free-video reminder', ask0: '❓ "what stopped you?"', deal: '🔥 first-order deal', remind: '⏳ deal-ending reminder', unlock: '💎 no-watermark offer', survey: '📝 survey', streak: '⛓ streak reminder' };
 const fuParts = tally => Object.keys(tally).filter(k => tally[k]).map(k => `${tally[k]} ${FU[k]}${tally[k] === 1 || k === 'ask0' || k === 'levels' ? '' : 's'}`).join(', ');
+// the job notes where it is ('fu:step'), so /stats can say where it stopped if it doesn't finish
+const fuStep = async (env, s, n) => { await putJ(env, 'fu:step', { at: Date.now(), s, n }); if (env.ORDERS.flush) await env.ORDERS.flush(); };
 async function followups(env, force) {
+  try { return await followupsRun(env, force); } catch (e) { try { await fuStep(env, 'error: ' + String(e && e.message || e).slice(0, 150)); } catch (x) {} throw e; }
+}
+async function followupsRun(env, force) {
   if (env.FOLLOWUPS === '0') return { off: true };
   const S = env.ORDERS, fresh = async k => { try { return JSON.parse((S.fresh ? await S.fresh(k) : await S.get(k)) || 'null'); } catch (e) { return null; } };
   const last = Number(await S.get('fu:last')) || 0; if (!force && Date.now() - last < 540000) return { skipped: true };   // 9 min, so the 10-minute timer never misses a round by a few seconds
   const an = await fresh('ann'); if (an && an.state === 'go') return { busy: true };   // an announcement is going out: nobody gets two messages
   await S.put('fu:last', String(Date.now())); if (S.flush) await S.flush();
-  const now = Date.now(), H = 3600000, users = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.tester && !u.hush && !u.gone);
-  const dk = (await S.list({ prefix: 'draft:' })).keys.map(k => k.name), drafts = new Set(dk.map(k => k.slice(6))), dv = S.getMany ? await S.getMany(dk) : null, lastFree = (await getJ(env, 'lastfree')) || {};
+  // 150 people per round, then the next 150: reading everyone at once is too much for one free Cloudflare run
+  const every = (await S.list({ prefix: 'user:' })).keys.map(k => k.name).filter(k => /^user:\d+$/.test(k)).sort(), at0 = Number(await S.get('fu:pos')) || 0, p0 = at0 < every.length ? at0 : 0, names = every.slice(p0, p0 + 150);
+  await S.put('fu:pos', String(p0 + 150 < every.length ? p0 + 150 : 0)); await fuStep(env, 'reading people', p0);
+  const all = []; if (S.getMany) { const g = await S.getMany(names); for (const k of names) { try { const v = JSON.parse(g.get(k) || 'null'); if (v && v.id) all.push(v); } catch (e) {} } } else for (const k of names) { const v = await getJ(env, k); if (v) all.push(v); }
+  const now = Date.now(), H = 3600000, users = all.filter(u => !isOwner(env, u.id) && !u.tester && !u.hush && !u.gone);
+  const mineIds = new Set(names.map(k => k.slice(5))), dk = (await S.list({ prefix: 'draft:' })).keys.map(k => k.name).filter(k => mineIds.has(k.slice(6))), drafts = new Set(dk.map(k => k.slice(6))), dv = S.getMany ? await S.getMany(dk) : null, lastFree = (await getJ(env, 'lastfree')) || {};
   const byUser = {}; for (const o of await listOpen(env)) if (o.user) (byUser[o.user.id] = byUser[o.user.id] || []).push(o);
   const making = [[{ text: '🎬 Make my video', callback_data: 'order' }]], next = [[{ text: '🎬 Make my next video', callback_data: 'order' }]];
   // what this person should get now, if anything: [kind, text, buttons]; marks it on u
@@ -998,7 +1074,7 @@ async function followups(env, force) {
     if (!u.unlockAsked && !dealFor(u)) { const o = lastFree[u.id] ? await getJ(env, 'order:' + lastFree[u.id]) : null; if (o && canUnlock(env, o) && !o.unlockSeen) { u.unlockAsked = now; return ['unlock', `💎 Want your last video <b>without the watermark</b>? We still have your song and files: one tap, ${unlockPrice(env, o)}⭐, nothing to send again.`, afterKb(env, o)]; } }
     return null;
   };
-  let sent = 0, copied = 0; const tally = {}; for (const k of Object.keys(FU)) tally[k] = 0;
+  await fuStep(env, 'choosing', p0); let sent = 0, copied = 0; const tally = {}; for (const k of Object.keys(FU)) tally[k] = 0;
   for (const u0 of users) {
     if (sent >= 5) break;   // a few each run, the bot can only make so many calls at once
     if (!(await pick(Object.assign({}, u0, u0.deal && { deal: Object.assign({}, u0.deal) }, u0.combo && { combo: Object.assign({}, u0.combo) }, u0.st && { st: Object.assign({}, u0.st) })))) continue;   // nothing for them (checked on a copy, no extra reads)
@@ -1016,7 +1092,7 @@ async function followups(env, force) {
   if (sent && env.FOLLOWUP_REPORT !== '0' && !force) {   // a quiet note to you: what went out this round
     try { await TG(env, 'sendMessage', { chat_id: env.OWNER_ID, text: `📬 Sent ${sent} follow-up${sent === 1 ? '' : 's'}: ${fuParts(tally)}. (/stats for totals)`, disable_notification: true }); } catch (e) {}
   }
-  await putJ(env, 'fu:done', { at: Date.now(), sent }); return { sent, copied, tally };
+  await putJ(env, 'fu:done', { at: Date.now(), sent }); await fuStep(env, 'done', p0); return { sent, copied, tally, from: p0 + 1, to: Math.min(every.length, p0 + 150), of: every.length };
 }
 // ---- /announce: one message to everyone who started the bot, each in their language. You see it first; nothing goes out until you tap Send.
 const ANN = env => { const n = freeCap(env); return {
@@ -1470,6 +1546,7 @@ async function placeOrder(env, o) {
     o.fdAt = Date.now(); u.fd = (u.fd || []).filter(t => t > Date.now() - DAY).concat(o.fdAt); await putJ(env, 'user:' + u.id, u);
   }
   await fnStep(env, o.user && o.user.id, 'placed');
+  if (o.tpl) { const L = await tplsOf(env), t = L.find(x => x.id === o.tpl); if (t && o.paid > 0) { t.sold = (t.sold || 0) + 1; await putJ(env, 'tpls', L); } }
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
   if (o.own) { const b = await getJ(env, 'mine'); if (b && b.created === o.mineAt) await env.ORDERS.delete('mine'); return queueOrder(env, o); }
@@ -1797,6 +1874,32 @@ async function redoReply(env, m, from, wh) {   // /redo: alone = your last edit,
   if (f.e) return redoMineEdit(env, f.e, wh);
   return TG(env, 'sendMessage', Object.assign({ text: f.gone ? 'That edit is no longer kept (30 days).' : f.old ? "I can't find the files of that video: it isn't one of your own edits, or it was made before I kept each edit separately. Your latest edit: send /redo without replying." : 'Reply /redo to a finished video, or send /redo by itself for your latest edit.' }, wh));
 }
+// ---- 📥 /hd: one of your own finished edits again in full quality (also ones a helper's PC made). Your own Station renders it from the saved
+// cuts, or, for edits made before cuts were saved, from the same settings and seed. hdc = where its edit is kept: an order id, or mine:<key>
+async function hdCmd(env, m, wh) {
+  const out = x => TG(env, 'sendMessage', Object.assign({ text: x, parse_mode: 'HTML' }, wh)), R = m.reply_to_message, rp = R && !R.forum_topic_created ? R : null;
+  let src = null, key = '', mine = false, older = false;
+  if (rp) {
+    const f = await findMine(env, '', rp); if (f.gone) return out('That edit is no longer kept (30 days).');
+    if (f.e) { src = f.e; mine = true; key = src.k ? 'mine:' + src.k : ''; }
+    else if (f.order) {
+      src = await getJ(env, 'order:' + f.order); key = f.order; if (!src) return out('That edit is no longer kept (30 days).'); if (!src.own) return out('/hd is only for your own edits, and that one is a customer\'s.');
+      const v = rp.video || rp.document || rp.animation, u = v && v.file_unique_id, last = u && await env.ORDERS.get('bc:last:' + src.id); older = !!(last && last !== u);
+    }
+    if (!src) return out('I can\'t tell which edit that is. Reply /hd to the video I sent you, the one with the 🔁 Redo button under it.');
+  } else {
+    const a = await getJ(env, 'mine:last'), b = await getJ(env, 'own:last'), o = b && !(a && a.sentAt > b.at) ? await getJ(env, 'order:' + b.id) : null;
+    if (o) { src = o; key = o.id; } else if (a) { src = a; mine = true; key = a.k ? 'mine:' + a.k : ''; } else return out('Reply /hd to one of your own finished edits.');
+  }
+  const J = mine ? src.job : src, kept = key && !src.tpl ? !!(await env.ORDERS.get('edit:' + key)) : false;
+  if (!src.song || !(src.clips || []).length || (!kept && !(J && J.preset && J.seed))) return out('I didn\'t keep the cuts of that edit (it was set up by hand in the editor before cuts were saved), so I can\'t make the same one again. Its full-quality copy came right after the video: search this chat for "full quality".');
+  if (!mine && src.status !== 'done') return out(`#${src.id} is being made again right now. Send /hd when it's finished.`);
+  const dup = (await listOpen(env)).find(x => x.hdc && x.hdc === key && ['queued', 'rendering'].includes(x.status)); if (dup) return out('📥 The HD copy of that edit is already in line.');
+  const me = Number(env.OWNER_ID), d = { id: newId(), chat: me, user: { id: me, first_name: 'You' }, created: Date.now(), custom: false, trial: false, tester: true, own: true, ownWhere: wh, hdc: key || 'x', hdx: kept, toldMaking: true, anyway: true, song: src.song, clips: src.clips.filter(c => !c.declined), preset: (J && J.preset) || 'My edit', shape: (J && J.shape) || 'v', seconds: Math.min(OWN_MAX, Number(J && J.seconds) || OWN_MAX) };
+  for (const k of ['cuts', 'sections', 'from', 'bpm', 'tpl']) if (src[k] !== undefined) d[k] = src[k]; for (const k of ['seed', 'look', 'adv']) if (J && J[k]) d[k] = J[k]; if (mine) d.hf = true;
+  d.status = 'queued'; d.queuedAt = Date.now(); await saveOrder(env, d);
+  return out(`📥 <b>Making the HD copy</b>${src.song.name ? '\n🎵 ' + esc(src.song.name) : ''}\n\n${kept ? 'Same cuts, same effects, just sharper.' : 'I don\'t have its saved cuts, so I make it again with the same settings. It should come out the same or very close.'}${older ? '\n⚠️ You replied to an older take. I make the newest one.' : ''}\n\nOnly your own Station can make it, on the newest page: open it on your PC and tap ▶ Start. It comes here as a file, or as a link if it's over 50 MB.`);
+}
 async function redoMineEdit(env, last, wh) {
   if (await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 });
   const cur = await getJ(env, 'mine'); if (cur && (cur.song || (cur.clips || []).length)) return TG(env, 'sendMessage', Object.assign({ text: 'You have another edit in progress. Send /newedit first, then redo again.' }, wh));
@@ -2078,7 +2181,7 @@ async function showStats(env, chat, extra) {
   const since = ms => users.filter(u => u.joined && now - u.joined < ms).length;
   const vids = u => Math.max((u.st && u.st.vids) || 0, orderStats(orders, u.id).n), stars = u => Math.max((u.st && u.st.stars) || 0, orderStats(orders, u.id).stars);
   const made = users.filter(u => vids(u) > 0 || u.trialUsed).length, paid = users.filter(u => stars(u) > 0 || everPaid(u)).length;
-  const fd = await getJ(env, 'fu:done'), totalVids = users.reduce((a, u) => a + vids(u), 0), totalStars = users.reduce((a, u) => a + stars(u), 0) + orders.filter(o => o.paid > 0 && o.status !== 'done' && o.status !== 'cancelled' && !(o.user && isOwner(env, o.user.id))).reduce((a, o) => a + o.paid, 0), invited = users.filter(u => u.invitedBy).length;
+  const fd = await getJ(env, 'fu:done'), fs = await getJ(env, 'fu:step'), ca = Number(await env.ORDERS.get('cron:at')) || 0, totalVids = users.reduce((a, u) => a + vids(u), 0), totalStars = users.reduce((a, u) => a + stars(u), 0) + orders.filter(o => o.paid > 0 && o.status !== 'done' && o.status !== 'cancelled' && !(o.user && isOwner(env, o.user.id))).reduce((a, o) => a + o.paid, 0), invited = users.filter(u => u.invitedBy).length;
   const pct = n => users.length ? ` (${Math.round(n * 100 / users.length)}%)` : '';
   const L = [
     `📈 <b>RhythmGen in numbers</b>${env.ORDERS.getMany ? '' : ' (first 40 only on KV storage)'}`, '',
@@ -2089,7 +2192,8 @@ async function showStats(env, chat, extra) {
     `🤝 Came through an invite link: <b>${invited}</b>${pct(invited)}`, '',
     ...(() => { const T = users.filter(u => u.fn), c = k => T.filter(u => u.fn[k]).length, o = c('open'), pc = k => o ? ` (${Math.round(c(k) * 100 / o)}%)` : ''; return [`🪜 <b>Ordering, step by step</b> (since this was added)`, `   opened an order ${o} → sent a song ${c('song')}${pc('song')} → sent files ${c('clips')}${pc('clips')} → ordered ${c('placed')}${pc('placed')}`, `❓ Never made the free video because: 🎵 ${users.filter(u => u.why0 === 'song').length} no song · 📁 ${users.filter(u => u.why0 === 'clips').length} no clips · 🤔 ${users.filter(u => u.why0 === 'how').length} confusing · 👀 ${users.filter(u => u.why0 === 'look').length} just looking`, `🔕 Blocked the bot or muted reminders: ${users.filter(u => u.gone || u.hush).length}`, '']; })(),
     `💎 Bought "no watermark": ${orders.filter(o => o.unlockOf).length} · 🛒 ${users.filter(u => u.cart).length} unfinished-order reminders`,
-    `📬 Follow-ups sent: 🎁 ${users.filter(u => u.nudged).length} free-video reminders · 🔥 ${users.filter(u => u.dealSent).length} first-order deals · ⏳ ${users.filter(u => u.deal && u.deal.reminded).length} deal-ending reminders · 📝 ${users.filter(u => u.surveyed).length} surveys${fd ? ` · last finished ${agoTxt(Date.now() - fd.at)} ago` : ''}`,
+    `📬 Follow-ups sent: 🎁 ${users.filter(u => u.nudged).length} free-video reminders · 🔥 ${users.filter(u => u.dealSent).length} first-order deals · ⏳ ${users.filter(u => u.deal && u.deal.reminded).length} deal-ending reminders · 📝 ${users.filter(u => u.surveyed).length} surveys`,
+    `   ⏱ timer: ${ca ? `ran ${agoTxt(Date.now() - ca)} ago` : 'has not run yet'} · follow-ups: ${fd ? `last finished ${agoTxt(Date.now() - fd.at)} ago` : 'never finished yet'}${fs && fs.s !== 'done' ? ` · stopped at "${esc(fs.s)}" ${agoTxt(Date.now() - fs.at)} ago` : ''}`,
     `⛓ Streak orders: ${users.reduce((a, u) => a + ((u.st && u.st.streak) || 0), 0)} · on a streak now: ${users.filter(u => comboOf(env, u)).length} · 💎 Obsidian sold: ${users.reduce((a, u) => a + ((u.st && u.st.prem) || 0), 0)}`,
     `🔥 Deals used: ${users.filter(u => u.dealSent && everPaid(u)).length} of ${users.filter(u => u.dealSent).length} bought after getting the deal`,
     `📝 Survey: ${['price', 'stars', 'quality', 'free', 'later'].map(k => ({ free: '🎮', price: '💰', stars: '⭐', quality: '👎', later: '⏳' })[k] + ' ' + users.filter(u => u.why === k).length).join(' · ')} (💰 too expensive · ⭐ how to pay · 👎 video · 🎮 free ones are enough · ⏳ later)`, '',
@@ -2236,6 +2340,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /night: render new orders while you sleep; you check the finished videos · /night off
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
+/hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
+/template NAME: sell your last own edit as "same edit, your media" · /templates
 /obsidian: the premium style for customers, its price and sample · /buyers: tell past buyers about streaks and Obsidian
 /stats: how many people started the bot, got a video, paid; new this week/month
 /early [N] [XP]: the first N people who joined; add an amount of XP to thank them (once per person)
@@ -2816,6 +2922,7 @@ async function onUpdate(env, u) {
     }
     if (q.data.startsWith('ci:') && (isOwner(env, q.from.id) || !(await env.ORDERS.get('block:' + q.from.id)))) return ciButton(env, q);
     if (q.data === 'order' || q.data === 'custom') await env.ORDERS.delete('cidraft:' + q.message.chat.id);
+    if (/^(tpls|tpl:|tplgo:|tplok:)/.test(q.data)) return tplTap(env, q);
     if (q.data === 'order') return startOrder(env, q.message.chat.id, q.from);
     if (/^[xardonNbBmzZyGwfj]:/.test(q.data) && isOwner(env, q.from.id)) return ownerButton(env, q);
     if (q.data.startsWith('sc:') && isOwner(env, q.from.id)) { const [, w, id] = q.data.split(':'); if (id === 'mine' && await env.ORDERS.get('mine:hold') === 'waiting') await env.ORDERS.put('mine:hold', 'drop', { expirationTtl: 300 }); return showcasePost(env, q, w, id); }
@@ -3002,6 +3109,8 @@ async function onUpdate(env, u) {
     if (cmd === '/reopen') return reopenCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/fps') return fpsCmd(env, chat, t.split(/\s+/)[1], m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/hd') return hdCmd(env, m, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
+    if (/^\/template(s|_off|_on|_price)?$/.test(cmd)) return templateCmd(env, m, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/obsidian') return obsidianCmd(env, m, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/buyers') return buyersCmd(env, chat, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (/^\/reviewer(s|_off)?$/.test(cmd)) return reviewersCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
@@ -3109,7 +3218,7 @@ async function onUpdate(env, u) {
     }
     const hh = await happyFor(env, su);
     if (hh && !isOwner(env, from.id)) await say(env, chat, `🎉 <b>HAPPY HOUR!</b> Free ${HAPPY_SECS} s videos for the next ${minsLeft(hh)} min. Spots left: <b>${hh.left}</b>. One per person.`, { reply_markup: { inline_keyboard: [[{ text: '🎉 Get my free video', callback_data: 'order' }]] } });
-    return say(env, chat, `👋 Hi! We make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is off right now.</b> It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(await ciMenu(env, chat)).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
+    return say(env, chat, `👋 Hi! We make music videos cut to the beat of your song.\n${onl ? '🟢 <b>Online</b>: new videos usually arrive within minutes.' : '🌙 <b>The bot is off right now.</b> It\'s still new, so we can\'t keep it running all day yet. You can still order: your video is made as soon as it\'s back on.'}\n\n${HOW(env)}${freeNow ? `\n\n🎁 <b>Remember: your first video is free.</b>` : ''}${su.isNew && su.friendCredits ? `\n\n🎁 You joined with a friend's link: <b>${su.friendCredits} credits</b> to start!` : ''}${levelsOn(env) && !freeNow ? '\n\n' + lvBar(lvInit(su)) : ''}${creditsOn(env) ? `\n\n🎁 Your credits: <b>${su.credits || 0}</b> · /daily to claim today's · /invite to earn more · /credits to check` : ''}${su.isNew ? `\n\nType /help any time to see all commands.` : ''}${extra}`, { reply_markup: { inline_keyboard: [[{ text: freeNow ? '🎁 Make my FREE video' : '🎬 Make my video', callback_data: 'order' }]].concat(customOn(env) ? [[{ text: '✨ Custom edit (made by hand)', callback_data: 'custom' }]] : []).concat(await tplRow(env)).concat(await ciMenu(env, chat)).concat(levelsOn(env) ? [[{ text: '🎮 My level', callback_data: 'level' }, { text: '🛒 Shop', callback_data: 'shop' }], lvKb()[1]] : creditsOn(env) ? creditsKb(env).inline_keyboard : []).concat(scButtons(env)).concat(isOwner(env, from.id) ? [] : [[{ text: '🌐 Language', callback_data: 'langs' }]]) } });
   }
   if (isOwner(env, from.id)) { const g = t || (m.caption || '').trim(); if (/^\/(happyhour|sources?|sample|addsong|songs|delsong)\b/.test(g) || ((m.video || m.animation || m.audio || m.document) && /^(sample|addsong)\b/i.test(g))) { if (await growthCmd(env, m, chat, g.replace(/^(sample|addsong)/i, x => x.toLowerCase()))) return; } }
   if (isOwner(env, from.id) && /^\/announce\b/.test(t || (m.caption || '').trim())) return announceCmd(env, m, chat, t || m.caption.trim());
@@ -3137,6 +3246,9 @@ async function onUpdate(env, u) {
   if (/^\/reopen\b/.test(t) && isOwner(env, from.id)) return reopenCmd(env, chat, t);
   if (/^\/fps\b/.test(t) && isOwner(env, from.id)) return fpsCmd(env, chat, t.split(/\s+/)[1]);
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
+  if (/^\/hd(@\w+)?$/.test(t) && isOwner(env, from.id)) return hdCmd(env, m, { chat_id: chat });
+  if (/^\/template(s|_off|_on|_price)?(\s|$)/.test(t) && isOwner(env, from.id)) return templateCmd(env, m, chat, t);
+  if (/^\/templates?$/.test(t)) return tplList(env, chat);
   if (/^\/obsidian(\s|$)/.test(t) && isOwner(env, from.id)) return obsidianCmd(env, m, chat, t);
   if (t === '/buyers' && isOwner(env, from.id)) return buyersCmd(env, chat);
   if (/^\/reviewer(s|_off)?(\s|$)/.test(t) && isOwner(env, from.id)) return reviewersCmd(env, chat, t);
@@ -3192,7 +3304,7 @@ async function onUpdate(env, u) {
     const r = await followups(env, true);
     if (r.off) return say(env, chat, 'Follow-ups are switched off (FOLLOWUPS=0).');
     if (r.busy) return say(env, chat, '📣 An announcement is going out. Follow-ups continue when it is done.');
-    return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${fuParts(r.tally)}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.sent >= 5 ? '\nMore are waiting: they go out 5 at a time, every 10 minutes (or send /followups again).' : '') + '\n/stats shows the totals.');
+    return say(env, chat, (r.sent ? `📬 Sent ${r.sent}: ${fuParts(r.tally)}.` : '📬 Nothing to send right now.') + (r.copied ? `\n♻️ ${r.copied} ${r.copied === 1 ? 'person was' : 'people were'} already reminded by the earlier run: marked as done, not sent again.` : '') + (r.of ? `\nChecked people ${r.from}–${r.to} of ${r.of}. The next ones come by themselves, or send /followups again.` : '') + '\n/stats shows the totals.');
   }
   if ((t.startsWith('/retry') || t.startsWith('/review ')) && isOwner(env, from.id)) {   // put a failed order back in the queue / show its photos and videos again with the review buttons
     const o = await getJ(env, 'order:' + (t.split(/\s+/)[1] || '').replace('#', ''));
@@ -3662,6 +3774,8 @@ export default {
   async scheduled(ev, env, ctx) {   // a Cron Trigger (every 10 min): follow-ups go out even when no Station is open
     const raw = env.ORDERS, st = await openStore(env);   // the same storage the bot uses (D1), saved at the end
     const ev2 = st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env;
+    try { await st.put('cron:at', String(Date.now())); } catch (e) {}
+    const mineFirst = Math.floor((ev && ev.scheduledTime || Date.now()) / 600000) % 2 === 1; if (mineFirst) { try { await followups(ev2); } catch (e) { console.log('followups', e && e.message); } }
     try { await freeStalled(ev2); } catch (e) { console.log('stalled', e && e.message); }
     try { await lostBtns(ev2); } catch (e) { console.log('buttons', e && e.message); }
     try { await rvCatch(ev2); } catch (e) { console.log('reviewers', e && e.message); }
@@ -3670,10 +3784,8 @@ export default {
     try { await awayTell(ev2); } catch (e) { console.log('away', e && e.message); }
     try { await remindYou(ev2); } catch (e) { console.log('remind', e && e.message); }
     try { await annRun(ev2); } catch (e) { console.log('announce', e && e.message); }
-    try { await followups(st ? Object.assign({}, env, { ORDERS: st, _store: st.kind, RAW_KV: raw }) : env); }
-    catch (e) { console.log('followups', e && e.message); }
     if (st) try { await st.flush(); } catch (e) { console.log('save', e && e.message); }
-    try { await idxdFix(ev2); } catch (e) { console.log('idxd', e && e.message); }   // last: the heaviest one
+    if (!mineFirst) try { await idxdFix(ev2); } catch (e) { console.log('idxd', e && e.message); }   // last: the heaviest one
     finally { if (st) try { await st.flush(); } catch (e) { console.log('save failed', e && e.message); } }
   },
   async fetch(req, env, ctx) {
@@ -3689,6 +3801,8 @@ export default {
 };
 
 const HOOK_UPD = ['message', 'callback_query', 'pre_checkout_query', 'channel_post', 'my_chat_member'];
+const hdJob = async (env, url) => { const o = url.searchParams.get('order') ? await getJ(env, 'order:' + url.searchParams.get('order')) : null; return o && o.hdc ? o : null; };
+async function hdJobDone(env, o) { if (!o) return; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o); }
 const FULL_PARTS = 22, FULL_KEEP = 7 * 86400;   // a free Worker may make 50 requests per visit, and each piece takes two
 // /v/<token> = a page to watch and save the video, /v/<token>/file = the video itself, read from Telegram piece by piece
 async function fullLink(req, env, path) {
@@ -3794,7 +3908,7 @@ async function handle(req, env) {
         if (url.searchParams.get('hv') !== '2') return text(req, 'This page was updated. Press Ctrl+Shift+R to reload it.', 403);   // an old copy of the page still had the editor
         const no = () => text(req, 'A helper link can\'t do this. Only the owner can.', 403), id = url.searchParams.get('order') || url.searchParams.get('id') || '';
         if (!(['/api/me', '/api/orders', '/api/queue', '/api/ping', '/api/styles', '/api/mode', '/api/note', '/api/file', '/api/mark', '/api/send', '/api/brandcopy', '/api/resultpart'].includes(path) || path.startsWith('/api/hd/')) || url.searchParams.get('mine') || id === 'mine') return no();
-        const live = o => o && ['queued', 'rendering'].includes(o.status) && !o.unseen;   // files you haven't seen from someone new stay on your own computer
+        const live = o => o && ['queued', 'rendering'].includes(o.status) && !o.unseen && !o.hdc;   // files you haven't seen from someone new stay on your own computer
         if (path === '/api/mode') return json(req, { ok: true, pc: (await env.ORDERS.get('mode')) === 'pc', maxClips: maxClips(env) });   // how many files customers can send stays your choice
         if (path === '/api/mark' || path === '/api/send') { if (!live(await getJ(env, 'order:' + id))) return no(); }
         if (path === '/api/file' && !(await listOpen(env)).some(o => live(o) && ((o.song && o.song.file_id === id) || (o.clips || []).some(c => c.file_id === id && !c.declined)))) return no();
@@ -3804,7 +3918,7 @@ async function handle(req, env) {
       if (path === '/api/me') return json(req, { owner, helper, name: user.first_name, bot: owner ? await botName(env) : '' });
       if (!owner) return text(req, 'Only the owner can do this.', 403);
       if (path === '/api/hold') { const h = await env.ORDERS.get('mine:hold'); return json(req, { state: h || 'none', job: h === 'ba' ? await promoJob(env, 'mine') : null }); }
-      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOpen(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOpen(env, 20)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
+      if (path === '/api/orders') { const SM = await songSecs(env), pj = !helper && (await getJ(env, 'promoq') || []).length ? await promoJob(env) : null; if (helper) return json(req, { orders: (await listOpen(env)).filter(o => ['queued', 'rendering'].includes(o.status) && !o.unseen && !o.hdc).map(o => forHelper(withSecs(SM, withMark(env, o)))), maxSeconds: maxSecs(env), mine: null, promo: null, helper }); return json(req, { orders: (await listOpen(env, 20)).slice(0, 50).map(o => withSecs(SM, withMark(env, o))), maxSeconds: maxSecs(env), mine: helper ? null : withSecs(SM, await getJ(env, 'mine')), promo: pj, helper }); }
       if (path === '/api/ping') { const off = url.searchParams.get('on') === '0', by = (url.searchParams.get('by') || '').slice(0, 40), cur = (url.searchParams.get('cur') || '').slice(0, 20), was = await getJ(env, 'station:seen');
         if (!(off && was && was.by && by && was.by !== by && Date.now() - was.at < 3 * 60000)) await putJ(env, 'station:seen', { at: Date.now(), off, by });   // one of several Stations stopping doesn't make you offline
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
@@ -3852,11 +3966,11 @@ async function handle(req, env) {
         setPart(o); setBpm(o, await songSecs(env)); if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
-      if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // saved with this request (at most once per 10 min)
+      if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } if (Date.now() - (Number(await env.ORDERS.get('cron:at')) || 0) > 30 * 60000) try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // the Station only steps in when the timer isn't running; saved with this request (at most once per 10 min)
       if (path === '/api/queue') { try { await freeStalled(env); } catch (e) { console.log('stalled', e && e.message); } }
       const SM = path === '/api/queue' ? await songSecs(env) : null;
       const F60 = path === '/api/queue' ? await fpsMode(env) : 'off';
-      if (path === '/api/queue') { /* a page opened before the premium style existed can't make it: it stays in line for one that can */ const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(o.preset === PREMIUM && !url.searchParams.has('obs')) && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o).map(o => url.searchParams.has('tempo') ? o : oldTempo(o)), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
+      if (path === '/api/queue') { /* a page opened before the premium style existed can't make it: it stays in line for one that can */ const Q = { orders: (await listOpen(env)).filter(o => o.status === 'queued' && !(o.preset === PREMIUM && !url.searchParams.has('obs')) && !(o.tpl && !url.searchParams.has('tpl')) && !(o.hdc && (helper || !url.searchParams.has('hdc'))) && !(helper && o.unseen) && !(o.notBefore > Date.now())).sort(queueSort).map(o => Object.assign({}, withSecs(SM, with60(F60, withMark(env, o))), { clips: o.clips.filter(c => !c.declined) })).map(o => helper ? forHelper(o) : o).map(o => url.searchParams.has('tempo') ? o : oldTempo(o)), maxSeconds: maxSecs(env), hd: hdOn(env), hdq: hdOn(env) && !helper ? (await getJ(env, 'hdq')) || [] : [], hdno: (await getJ(env, 'hdno')) || [], promo: helper ? null : await promoJob(env), helper };
         // pages loaded before the background fix wait up to 45 minutes after an empty answer when their window is hidden, but only a minute after an error: so an empty queue is an error for them
         if (!url.searchParams.has('bg') && !Q.orders.length && !Q.hdq.length && !Q.hdno.length && !Q.promo) return text(req, 'no orders yet, looking again soon. Reload this page (Ctrl+Shift+R) when you can', 503);
         return json(req, Q); }
@@ -3866,10 +3980,20 @@ async function handle(req, env) {
         return json(req, { ok: true, refunded });
       }
       if (path === '/api/edit') {   // your hand-made edit of a custom order, kept so it can be opened again
-        const eid = url.searchParams.get('order') || '', eo = await getJ(env, 'order:' + eid); if (!eo) return text(req, 'No such order.', 404);
+        const eid = url.searchParams.get('order') || ''; if (eid.startsWith('tpl:')) return text(req, (await env.ORDERS.get('tpl:e:' + eid.slice(4))) || '');
+        const einfo = url.searchParams.has('plan') ? { s: Math.max(1, Math.min(OWN_MAX, Number(url.searchParams.get('s')) || 30)), w: Number(url.searchParams.get('w')) || 1920, h: Number(url.searchParams.get('h')) || 1080, n: Math.max(1, Number(url.searchParams.get('n')) || 10), duo: url.searchParams.has('duo') } : null;
+        if (eid === 'mine') {   // your own edit, right after it was sent: kept with it for /template
+          if (req.method !== 'POST' || helper) return text(req, ''); const ml = await getJ(env, 'mine:last'), mb = await req.text(); if (!ml || !ml.k || !einfo || mb.length > 1500000 || !/^[A-Za-z0-9+/=]+$/.test(mb)) return text(req, 'Not kept.', 400);
+          await env.ORDERS.put('edit:mine:' + ml.k, mb, { expirationTtl: MINE_KEEP }); await putJ(env, 'einfo:mine:' + ml.k, einfo, MINE_KEEP); return json(req, { ok: true });
+        }
+        if (eid.startsWith('mine:')) {   // …read back (or stored late) for /hd
+          if (helper) return text(req, ''); if (req.method !== 'POST') return text(req, (await env.ORDERS.get('edit:' + eid)) || ''); const mb = await req.text(); if (!einfo || mb.length > 1500000 || !/^[A-Za-z0-9+/=]+$/.test(mb) || !(await getJ(env, 'mine:e:' + eid.slice(5)))) return text(req, 'Not kept.', 400);
+          await env.ORDERS.put('edit:' + eid, mb, { expirationTtl: MINE_KEEP }); await putJ(env, 'einfo:' + eid, einfo, MINE_KEEP); return json(req, { ok: true });
+        }
+        const eo = await getJ(env, 'order:' + eid); if (!eo) return text(req, 'No such order.', 404);
         if (req.method !== 'POST') return text(req, (await env.ORDERS.get('edit:' + eid)) || '');
         const body = await req.text(); if (body.length > 1500000 || !/^[A-Za-z0-9+/=]+$/.test(body)) return text(req, 'Too big.', 413);
-        await env.ORDERS.put('edit:' + eid, body, { expirationTtl: REOPEN_KEEP }); eo.edit = Date.now(); await saveOrder(env, eo); return json(req, { ok: true });
+        await env.ORDERS.put('edit:' + eid, body, { expirationTtl: REOPEN_KEEP }); if (einfo) await putJ(env, 'einfo:' + eid, einfo, REOPEN_KEEP); eo.edit = Date.now(); await saveOrder(env, eo); return json(req, { ok: true });
       }
       if (path === '/api/clear') {   // everything unfinished, except an order that is rendering right now (skip=id)
         const skip = url.searchParams.get('skip'), L = (await listOrders(env)).filter(o => o.status !== 'done' && o.id !== skip && !(url.searchParams.get('unpaid') === '0' && o.custom && o.status === 'quote'));   // unpaid custom requests aren't on screen: keep them
@@ -3916,7 +4040,7 @@ async function handle(req, env) {
           await sayO(env, o, `🔄 #${o.id}: Telegram couldn't hand over a file (${esc(o.note)}). Trying again in 5 minutes (try ${o.retries} of 2).`);
           return json(req, { ok: true });
         }
-        if (st === 'failed' && gone && /^clip (\d+):/.test(o.note)) {   // one photo/video can't be fetched: ask for that one again
+        if (st === 'failed' && gone && !o.hdc && /^clip (\d+):/.test(o.note)) {   // one photo/video can't be fetched: ask for that one again
           o.clips = o.clips.filter(c => !c.declined);   // ones declined earlier are already left out
           const n = Number(o.note.match(/^clip (\d+):/)[1]), ix = o.clips[n - 1] ? n - 1 : undefined;
           if (ix !== undefined) {
@@ -4004,14 +4128,15 @@ async function handle(req, env) {
       }
       // 📥 your own edit in full quality: the Station sends it in pieces, then you get a private link that puts them together
       if (path === '/api/full/file' && req.method === 'POST') {   // under 50 MB: straight into your chat as a file, no link needed
-        const blob = await req.blob(), last = await getJ(env, 'mine:last'), D = (last && last.where) || { chat_id: env.OWNER_ID }, wh = [url.searchParams.get('w'), url.searchParams.get('h')].map(Number);
+        const blob = await req.blob(), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere } : await getJ(env, 'mine:last'), D = (last && last.where) || { chat_id: env.OWNER_ID }, wh = [url.searchParams.get('w'), url.searchParams.get('h')].map(Number);
         const r = await sendFile(env, D.chat_id, blob, 'rhythmgen-edit.' + (url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4'), `📥 Your edit in full quality (${Math.round(blob.size / 1048576)} MB${wh[0] ? `, ${wh[0]}×${wh[1]}` : ''}). Open it, then Share → Save Video.`, undefined, D.message_thread_id, { asDoc: true });
+        if (r.ok) await hdJobDone(env, ho);
         return r.ok ? json(req, { ok: true }) : text(req, 'Telegram refused it: ' + (r.description || ''), 502);
       }
       if (path === '/api/full/start') {
-        const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), last = await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
+        const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere } : await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
         const t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 40);
-        await putJ(env, 'full:' + t, { n, size: q('size'), ps: q('ps'), w: q('w'), h: q('h'), ext: url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4', ids: [], where: (last && last.where) || { chat_id: env.OWNER_ID } }, FULL_KEEP); return json(req, { t });
+        await putJ(env, 'full:' + t, { n, size: q('size'), ps: q('ps'), w: q('w'), h: q('h'), ext: url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4', ids: [], job: ho ? ho.id : undefined, where: (last && last.where) || { chat_id: env.OWNER_ID } }, FULL_KEEP); return json(req, { t });
       }
       if (path === '/api/full/part' && req.method === 'POST') {
         const k = 'full:' + url.searchParams.get('t'), i = Number(url.searchParams.get('i')), F = await getJ(env, k); if (!F || !(i >= 0 && i < F.n)) return text(req, 'No such upload.', 404);
@@ -4023,6 +4148,7 @@ async function handle(req, env) {
           for (let j = 0; j < F.n; j++) if (!F.ids[j]) return text(req, 'A piece is missing.', 409);
           const link = url.origin + '/v/' + url.searchParams.get('t');
           await TG(env, 'sendMessage', Object.assign({ text: `📥 <b>Your edit in full quality</b> (${Math.round(F.size / 1048576)} MB${F.w ? `, ${F.w}×${F.h}` : ''})\n\nOpen it on your phone and save it. The link works for 7 days. Anyone who has it can watch the video, so keep it to yourself.`, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '📥 Open and save', url: link }]] } }, F.where));
+          if (F.job) await hdJobDone(env, await getJ(env, 'order:' + F.job));
         }
         return json(req, { ok: true });
       }
@@ -4052,7 +4178,7 @@ async function handle(req, env) {
           await noteSent(env, 'mine', r);
           const rr = r.result || {}, rf = rr.video || rr.document;
           if (b) {
-            const rec = Object.assign({}, b, { job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null });
+            const rec = Object.assign({}, b, { k: ek, job: job && typeof job === 'object' ? job : null, sentAt: Date.now(), result: rf ? { file_id: rf.file_id, kind: rr.video ? 'video' : 'document' } : null });
             await putJ(env, 'mine:last', rec, 7 * 86400); await putJ(env, 'mine:e:' + ek, rec, MINE_KEEP);
             if (rf && rf.file_unique_id) await env.ORDERS.put('mine:u:' + rf.file_unique_id, ek, { expirationTtl: MINE_KEEP });
           }
@@ -4068,7 +4194,7 @@ async function handle(req, env) {
         if (o.own) {   // your own edit made through the queue: it's yours, nothing to approve
           const D = await dest(env, o), kb = scOn(env) ? postKb(env, o.id) : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }, { text: '🎞 Before/After', callback_data: `ba:${o.id}` }]);
           const r1 = await sendFile(env, D.chat_id, blob, name, `🎬 Your edit is ready (#${o.id}, ${o.preset}).`, kb, D.message_thread_id, vmeta(url)); if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
-          await noteSent(env, o.id, r1); const x = r1.result || {}, v = x.video || x.document || {}; o.result = { file_id: v.file_id, kind: x.video ? 'video' : 'document' }; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o);
+          await noteSent(env, o.id, r1); const x = r1.result || {}, v = x.video || x.document || {}; o.result = { file_id: v.file_id, kind: x.video ? 'video' : 'document' }; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o); await putJ(env, 'own:last', { id: o.id, at: Date.now() }, REOPEN_KEEP);
           return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const quiet = o.night && await nightOn(env) ? { silent: true } : null;
