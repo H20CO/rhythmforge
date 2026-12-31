@@ -504,7 +504,9 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       <div class="subhead">Speed ramps</div>
       <canvas id="rampCurve" height="92" title="Speed over a shot with the current settings. Orange: arc ramp on a 4-beat and an 8-beat shot. Blue: velocity shot, one kick per beat."></canvas>
       <label class="row" title="Speed of the slow part. The fast part is linked: 50% slow = 200% fast, 25% slow = 400% fast."><span>Slow speed</span><input type="range" data-k="timing.rampSlow" min="0.2" max="1" step="0.05"><output id="rampOut"></output></label>
-      <label class="row" title="Chance a normal shot gets a fast–slow–fast arc ramp."><span>Arc ramps</span><input type="range" data-k="timing.rampProb" min="0" max="1" step="0.05"><output></output></label>
+      <label class="row" title="Spike: the clip slows down, shoots up to the peak speed exactly on a beat, and falls back into slow motion (the After Effects velocity look). Arc: the older soft fast–slow–fast."><span>Ramp shape</span><select data-k="timing.rampStyle"><option value="spike">Spike on the beat</option><option value="arc">Soft arc</option></select></label>
+      <label class="row" title="Speed at the very top of the spike. It only lasts a few frames."><span>Spike speed</span><input type="range" data-k="timing.rampPeak" min="1.5" max="6" step="0.25"><output data-unit="×"></output></label>
+      <label class="row" title="Chance a normal shot gets a speed ramp."><span>Speed ramps</span><input type="range" data-k="timing.rampProb" min="0" max="1" step="0.05"><output></output></label>
       <label class="row" title="How much of each arc-ramped shot plays at the slow speed. The rest is split between the fast start and the fast end."><span>Slow part of shot</span><input type="range" data-k="timing.rampSlowPart" min="0.2" max="0.95" step="0.05"><output data-pct="1"></output></label>
       <label class="row" title="No clip ever plays faster than this, whatever the style asks for. Matching a clip's movement to the beat stays below three quarters of it."><span>Fastest speed</span><select data-k="timing.maxSpeed" data-num><option value="1.5">1.5x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="0">No limit</option></select></label>
       <label class="row" title="Longest the fast start and the fast end may each last. Long shots then stay slow for longer instead of running fast for longer."><span>Fast parts at most</span><select data-k="timing.rampFastMax" data-num><option value="0">No limit</option><option value="0.25">¼ beat</option><option value="0.5">½ beat</option><option value="1">1 beat</option><option value="2">2 beats</option></select></label>
@@ -1611,7 +1613,8 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
         minShot: 0.2, maxShot: 10, // seconds
         snap: 'grid',             // 'grid' | 'onset' (pull cuts to the nearest real transient)
         snapTolMs: 70,
-        rampProb: 0.2, rampSlow: 0.5,   // arc ramp (fast-slow-fast): slow-part speed; fast part = 1 / slow (50% <-> 200%)
+        rampStyle: 'spike', rampPeak: 3,  // 'spike': 100% > slow > a sharp peak on a beat > slow > 100%; 'arc': the older fast-slow-fast
+        rampProb: 0.2, rampSlow: 0.4,   // arc ramp (fast-slow-fast): slow-part speed; fast part = 1 / slow (50% <-> 200%)
         stutter: true,
         syncHold: 0.7,            // loud parts: how often a clip moving on the beat is held for 4 of its hits (0 = never)
         motionSync: 0.7, syncPanels: true, syncPrefer: 0.6,                // share of shots whose clip has a measured bounce that get it landed on the beats                  // the last two beats before a drop repeat in shorter and shorter slices
@@ -2217,9 +2220,43 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     return shot;
   }
 
+  // ---- velocity curve: keys [t, kind] with kind e (edge, 100%), s (slow), p (peak); handles measured from the reference graph ----
+  var VK = { es: [0.02, 0.88, 0.67, 1], sp: [0.33, 0, 0.97, 0], ps: [0.03, 0.79, 0.58, 1], se: [0.33, 0, 0.97, 0.1] }, VT = {}, VN = 512;
+  function velTable(k) {   // eased 0..1 and its running integral, both by time
+    if (VT[k]) return VT[k]; var h = VK[k], y = new Float64Array(VN + 1), I = new Float64Array(VN + 1), i;
+    for (i = 0; i <= VN; i++) { var x = i / VN, lo = 0, hi = 1, u = 0.5; for (var q = 0; q < 40; q++) { u = (lo + hi) / 2; var bx = 3 * (1 - u) * (1 - u) * u * h[0] + 3 * (1 - u) * u * u * h[2] + u * u * u; if (bx < x) lo = u; else hi = u; } y[i] = 3 * (1 - u) * (1 - u) * u * h[1] + 3 * (1 - u) * u * u * h[3] + u * u * u; }
+    y[0] = 0; y[VN] = 1; for (i = 1; i <= VN; i++) I[i] = I[i - 1] + (y[i - 1] + y[i]) / 2 / VN; return VT[k] = { y: y, I: I };
+  }
+  function velLook(A, x) { var f = clamp(x, 0, 1) * VN, i = Math.min(VN - 1, Math.floor(f)); return A[i] + (A[i + 1] - A[i]) * (f - i); }
+  function velVal(r, k) { return k === 'p' ? r.fast : k === 's' ? r.slow : 1; }
+  function velSpeed(r, d) {
+    var K = r.keys, i = 0; if (d <= 0) return 1; while (i + 2 < K.length && d >= K[i + 1][0]) i++; if (d >= K[K.length - 1][0]) return velVal(r, K[K.length - 1][1]);
+    var a = velVal(r, K[i][1]), b = velVal(r, K[i + 1][1]), k = K[i][1] + K[i + 1][1]; if (!VK[k]) return a; return a + (b - a) * velLook(velTable(k).y, (d - K[i][0]) / ((K[i + 1][0] - K[i][0]) || 1));
+  }
+  function velPos(r, d) {   // source seconds used up after d seconds
+    var K = r.keys, pos = 0; for (var i = 0; i + 1 < K.length; i++) {
+      var T = K[i + 1][0] - K[i][0]; if (T <= 0) continue; var a = velVal(r, K[i][1]), b = velVal(r, K[i + 1][1]), k = K[i][1] + K[i + 1][1], u = clamp((d - K[i][0]) / T, 0, 1);
+      pos += T * (a * u + (VK[k] ? (b - a) * velLook(velTable(k).I, u) : 0)); if (d < K[i + 1][0]) return pos;
+    }
+    return pos + Math.max(0, d - K[K.length - 1][0]) * velVal(r, K[K.length - 1][1]);
+  }
+  /** Keys for a shot of D seconds with peaks at the given times. A side never takes longer than 0.55 s: longer shots just stay slow in between. */
+  function velKeys(D, peaks) {
+    var K = [[0, 'e']], M = 0.55, add = function (t, k) { if (t > K[K.length - 1][0] + 1e-4) K.push([t, k]); };
+    peaks.forEach(function (p, i) { var a = i ? peaks[i - 1] : 0, h = Math.min(M, (p - a) / 2); add(a + h, 's'); add(p - h, 's'); add(p, 'p'); });
+    var l = peaks.length ? peaks[peaks.length - 1] : 0, h2 = Math.min(M, (D - l) / 2); add(l + h2, 's'); add(D - h2, 's'); add(D, 'e'); return K;
+  }
+  /** Which beats get a peak. one: a single peak near the middle (more only in long shots); otherwise on every beat, or every other beat in fast songs. */
+  function velPeaks(beats, bl, D, one) {   // beats: [seconds after the start of the shot, is it a bar line]
+    var B = beats.filter(function (b) { return b[0] > 0.3 && b[0] < D - 0.25; }), out = [], last;
+    if (!B.length) return [];
+    if (one && D <= 3.2) { var best = null, bc = 9; B.forEach(function (b) { var c = Math.abs(b[0] / D - 0.52) - (b[1] ? 0.06 : 0); if (c < bc) { bc = c; best = b; } }); return bc < 0.25 ? [best[0]] : []; }
+    var gap = one ? 1.4 : 0.45, step = 1; while (step * bl < gap) step *= 2; last = 0; B.forEach(function (b) { if (b[0] - last >= step * bl - 0.06) { out.push(b[0]); last = b[0]; } }); return out;
+  }
   /** Average playback speed of a ramp (how much source one second of shot consumes). */
   function rampAvg(r) {
     if (!r) return 1;
+    if (r.mode === 'keys') return velPos(r, r.keys[r.keys.length - 1][0]) / r.keys[r.keys.length - 1][0];
     if (r.mode === 'beat' && r.k !== undefined) return r.slow + (r.fast - r.slow) * r.k / 4;
     if (r.mode !== 'beat' && r.f !== undefined) return r.slow + (r.fast - r.slow) * r.f;
     return r.mode === 'beat' ? r.slow + (r.fast - r.slow) / 4 : (r.slow + r.fast) / 2; // beat: speed = slow + (fast-slow)(1-u)^3 per beat
@@ -2529,12 +2566,15 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
         s.ramp = { mode: 'beat', slow: clamp(T.rampSlow, 0.1, 1), fast: clamp(T.velFast, 1.2, 8), k: clamp(T.velKick === undefined ? 1 : T.velKick, 0.1, 1), marks: marks };
       }
       var cap = T.maxSpeed > 0 ? Math.max(1.2, T.maxSpeed) : 99; if (s.ramp) s.ramp.fast = Math.min(s.ramp.fast, cap);
+      var spike = T.rampStyle !== 'arc', velB = function () { var o = []; for (var vb = 0; vb < an.beats.length; vb++) o.push([Math.round((an.beats[vb] - s.t0) * 1000) / 1000, ((vb - st.downbeatPhase) % st.beatsPerBar + st.beatsPerBar) % st.beatsPerBar === 0]); return o; };
+      if (spike && s.ramp) { var pk1 = velPeaks(velB(), beatLen, D, false); s.ramp = pk1.length ? { mode: 'keys', slow: s.ramp.slow, fast: clamp(Math.min(T.rampPeak || 3, T.velFast || 3), 1.2, 8), keys: velKeys(D, pk1) } : null; }
       var rollRamp = rand(); // drawn for every shot so timing stays identical across clip folders
       if (!storyHand && !s.freeze && !s.ramp && s.beats >= 1.9 && rollRamp < T.rampProb) {
         // f = share of the shot taken by EACH fast end. Capped in beats so a long shot gets a longer slow middle, not longer fast parts.
         var fEnd = clamp((1 - (T.rampSlowPart === undefined ? 0.6 : T.rampSlowPart)) / 2, 0, 0.5);
         if (T.rampFastMax > 0) fEnd = Math.min(fEnd, T.rampFastMax * beatLen / D);
-        s.ramp = { slow: clamp(T.rampSlow, 0.1, 1), fast: Math.min(cap, 1 / clamp(T.rampSlow, 0.1, 1)), f: fEnd };
+        if (spike) { var pk2 = velPeaks(velB(), beatLen, D, true); if (pk2.length) s.ramp = { mode: 'keys', slow: clamp(T.rampSlow, 0.1, 1), fast: clamp(T.rampPeak || 3, 1.2, 8), keys: velKeys(D, pk2) }; }
+        else s.ramp = { slow: clamp(T.rampSlow, 0.1, 1), fast: Math.min(cap, 1 / clamp(T.rampSlow, 0.1, 1)), f: fEnd };
       }
       var prevS = lastInSlot[s.slot];
       if (!storyHand && F.trans.on && F.trans.types.length && !s.first && prevS && prevS.seg === s.seg && D > (F.trans.frames + 2) / fps && rand() < F.trans.prob * F.intensity) {
@@ -3071,7 +3111,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     return pins;
   }
 
-  var api = { scrollParts: scrollParts, slamExtra: slamExtra, defaults: defaults, merge: merge, plan: plan, layoutCells: layoutCells, cellRect: cellRect, rampAvg: rampAvg, swapClip: swapClip, slipShot: slipShot, setHits: setHits, mapHits: mapHits, hitMap: hitMap, collectPins: collectPins, composeScale: composeScale, rng: rng };
+  var api = { velPos: velPos, velSpeed: velSpeed, velKeys: velKeys, velPeaks: velPeaks, scrollParts: scrollParts, slamExtra: slamExtra, defaults: defaults, merge: merge, plan: plan, layoutCells: layoutCells, cellRect: cellRect, rampAvg: rampAvg, swapClip: swapClip, slipShot: slipShot, setHits: setHits, mapHits: mapHits, hitMap: hitMap, collectPins: collectPins, composeScale: composeScale, rng: rng };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (root) { root.RF = root.RF || {}; root.RF.planner = api; }
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
@@ -3299,6 +3339,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (t <= ts) return s.srcIn;
     var play = s.t1 - ts, dt = t - ts;
     if (s.slow) return s.srcIn + dt * (s.srcOut - s.srcIn) / play;
+    if (s.ramp && s.ramp.mode === 'keys') return s.srcIn + root.RF.planner.velPos(s.ramp, dt);
     if (s.ramp && s.ramp.mode === 'beat') return s.srcIn + beatPos(s.ramp, dt);
     if (s.ramp && s.ramp.f !== undefined) return s.srcIn + play * arcPos(s.ramp, Math.min(1, dt / play)) + Math.max(0, dt - play) * s.ramp.fast;
     if (s.ramp) {
@@ -3385,6 +3426,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (s.still || t < ts) return 0;
     var play = s.t1 - ts;
     if (s.slow) return (s.srcOut - s.srcIn) / play;
+    if (s.ramp && s.ramp.mode === 'keys') return root.RF.planner.velSpeed(s.ramp, t - ts);
     if (s.ramp && s.ramp.mode === 'beat') {
       var m = s.ramp.marks, d = t - ts, i = 0;
       while (i + 2 < m.length && d >= m[i + 1]) i++;
@@ -4296,10 +4338,32 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     ' float cf = 0., cw = 0.; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 q = vUv + vec2(float(i), float(j))*uPx*2.6; vec2 u0 = texture(uF01, q).xy, u1 = texture(uF10, q).xy;' +
     '  vec2 r0 = (u0 + texture(uF10, q + u0).xy)/uPx, r1 = (u1 + texture(uF01, q + u1).xy)/uPx; float gw = exp(-float(i*i + j*j)*0.18); cf += gw*0.5*(exp(-dot(r0, r0)*0.3) + exp(-dot(r1, r1)*0.3)); cw += gw; } cf /= cw;' +   // trusted by area, not pixel by pixel
     ' vec4 A = texture(uImA, vUv), B = texture(uImB, vUv); vec4 far = uSafe > 1.5 ? mix(A, B, t) : (t < 0.5 ? A : B); o = mix(far, m, smoothstep(0.55, 0.85, cf)); }';
+  // the motion seen from the in-between moment: every pixel tries the motions around it and keeps the one for which both pictures agree
+  var FS_FMID = HEAD + 'uniform sampler2D uF01, uF10, uA, uB, uM; uniform float uT, uRound; uniform vec2 uPx;' +
+    'float cost(vec2 f){ float c = 0., n = 0.; vec2 da = -uT * f, db = (1. - uT) * f; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { if (abs(i) + abs(j) > 2 || (i + j) % 2 != 0) continue; vec2 q = vUv + vec2(float(i), float(j)) * uPx; vec3 a = texture(uA, q + da).rgb, b = texture(uB, q + db).rgb; float w = exp(-float(i*i + j*j) * 0.15);' +
+    '  c += w * (min(abs(a.r - b.r), 0.25) + min(length(a.gb - b.gb), 0.12)); n += w; }' +
+    '  vec2 ea = abs(vUv + da - 0.5), eb = abs(vUv + db - 0.5); if (max(ea.x, ea.y) > 0.5 || max(eb.x, eb.y) > 0.5) c += 0.03 * n; return c / n; }' +
+    'void main(){ vec2 best = uRound < 0.5 ? 0.5 * (texture(uF01, vUv).xy - texture(uF10, vUv).xy) : texture(uM, vUv).xy; float bc = cost(best); float st = uRound < 0.5 ? 4. : uRound < 1.5 ? 2. : 1.;' +
+    ' for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 q = vUv + vec2(float(i), float(j)) * uPx * st; float pen = 0.0006 * float(abs(i) + abs(j));' +
+    '  if (uRound < 0.5) { vec2 f = texture(uF01, q).xy; float c = cost(f) + pen; if (c < bc - 0.0015) { bc = c; best = f; } f = -texture(uF10, q).xy; c = cost(f) + pen; if (c < bc - 0.0015) { bc = c; best = f; } }' +
+    '  else { vec2 f = texture(uM, q).xy; float c = cost(f) + pen; if (c < bc - 0.0015) { bc = c; best = f; } } }' +
+    ' o = vec4(best, bc, 1.); }';
+  // even it out where neighbours agree, keep the step where two things really move differently
+  var FS_FMSM = HEAD + 'uniform sampler2D uM; uniform vec2 uPx; void main(){ vec4 c = texture(uM, vUv); vec3 s = vec3(0.); float ws = 0.; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec4 m = texture(uM, vUv + vec2(float(i), float(j)) * uPx); vec2 d = (m.xy - c.xy) / uPx;' +
+    ' float w = exp(-float(i*i + j*j) / 4. - dot(d, d) * (c.z > 0.03 ? 0.02 : 0.25)) / (0.004 + m.z); s += m.xyz * w; ws += w; } o = vec4(s / ws, 1.); }';
+  var FS_FMWARP = HEAD + 'uniform sampler2D uImA, uImB, uF01, uF10, uM; uniform float uT; uniform vec2 uPx;' +
+    'void main(){ float t = uT; vec3 m = texture(uM, vUv).xyz; vec2 f = m.xy, p0 = vUv - t * f, p1 = vUv + (1. - t) * f; vec4 a = texture(uImA, p0), b = texture(uImB, p1);' +
+    ' vec2 e0 = (texture(uF01, p0).xy - f) / uPx, e1 = (texture(uF10, p1).xy + f) / uPx;' +   // a side whose own motion says something else is hidden in the other picture
+    ' float k0 = 0., k1 = 0., kn = 0.; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 d = vec2(float(i), float(j)) * uPx * 1.5; vec2 fq = texture(uM, vUv + d).xy; e0 = (texture(uF01, p0 + d).xy - fq) / uPx; e1 = (texture(uF10, p1 + d).xy + fq) / uPx; float g = exp(-float(i*i + j*j) * 0.25); k0 += g * exp(-dot(e0, e0) * 0.06); k1 += g * exp(-dot(e1, e1) * 0.06); kn += g; }' +   // judged by area, so the switch between the two pictures has no ragged edge
+    ' float w0 = (1. - t) * (k0 / kn + 0.05), w1 = t * (k1 / kn + 0.05);' +
+    ' vec2 x0 = abs(p0 - 0.5), x1 = abs(p1 - 0.5); if (max(x0.x, x0.y) > 0.5) w0 *= 0.02; if (max(x1.x, x1.y) > 0.5) w1 *= 0.02;' +
+    ' float cf = 0., cw = 0.; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { float g = exp(-float(i*i + j*j) * 0.2); cf += g * texture(uM, vUv + vec2(float(i), float(j)) * uPx * 2.).z; cw += g; } cf /= cw;' +
+    ' vec4 r = (a * w0 + b * w1) / (w0 + w1), far = mix(texture(uImA, vUv), texture(uImB, vUv), t); o = mix(r, far, smoothstep(0.035, 0.08, cf)); }';
   Renderer.prototype.flowOk = function () {
-    if (this._flowOk === undefined) { try { this._flowOk = !!this.gl.getExtension('EXT_color_buffer_float'); if (this._flowOk) { this.pFLuma = this._prog(FS_FLUMA); this.pFGrad = this._prog(FS_FGRAD); this.pFLK = this._prog(FS_FLK); this.pFSmooth = this._prog(FS_FSMOOTH); this.pFWarp = this._prog(FS_FWARP); this.pFPick = this._prog(FS_FPICK); } } catch (e) { this._flowOk = false; } }
+    if (this._flowOk === undefined) { try { this._flowOk = !!this.gl.getExtension('EXT_color_buffer_float'); if (this._flowOk) { this.pFLuma = this._prog(FS_FLUMA); this.pFGrad = this._prog(FS_FGRAD); this.pFLK = this._prog(FS_FLK); this.pFSmooth = this._prog(FS_FSMOOTH); this.pFWarp = this._prog(FS_FWARP); this.pFPick = this._prog(FS_FPICK); this.pFMid = this._prog(FS_FMID); this.pFMsm = this._prog(FS_FMSM); this.pFMWarp = this._prog(FS_FMWARP); } } catch (e) { this._flowOk = false; } }
     return this._flowOk;
   };
+  var FLOW_W = 480;
   Renderer.prototype._ffbo = function (w, h) { // half-float target for motion and brightness
     var gl = this.gl, t = gl.createTexture(), f = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -4321,11 +4385,11 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     try { var tA = src('flowSrcA', elA), tB = src('flowSrcB', elB); } catch (e) { return this.accumulateTwo(key, elA, elB, w, h, t, mips); }
     // pyramid: motion worked out at up to 480 px wide, down to ~24 px
-    var bw = Math.min(480, aw), bh = Math.max(8, Math.round(bw * ah / aw)), sig = bw + 'x' + bh;
+    var bw = Math.min(RF.flowW || FLOW_W, aw), bh = Math.max(8, Math.round(bw * ah / aw)), sig = bw + 'x' + bh;
     var FB = this.flowAll = this.flowAll || []; this.flowBufs = FB.filter(function (x) { return x.sig === sig; })[0];
     if (this.flowBufs) { FB.splice(FB.indexOf(this.flowBufs), 1); FB.push(this.flowBufs); }
     else {
-      while (FB.length > 3) FB.shift().L.forEach(function (v) { v.lum.concat(v.grad, v.f[0], v.f[1]).forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); });
+      while (FB.length > 3) { var oB = FB.shift(); (oB.M || []).forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); oB.L.forEach(function (v) { v.lum.concat(v.grad, v.f[0], v.f[1]).forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); }); }
       this.flowBufs = { sig: sig, L: [] }; FB.push(this.flowBufs);
       for (var lw = bw, lh = bh; lw >= 24 && lh >= 8; lw = Math.round(lw / 2), lh = Math.round(lh / 2)) {
         this.flowBufs.L.push({ w: lw, h: lh, lum: [this._ffbo(lw, lh), this._ffbo(lw, lh)], grad: [this._ffbo(lw, lh), this._ffbo(lw, lh)], f: [[this._ffbo(lw, lh), this._ffbo(lw, lh)], [this._ffbo(lw, lh), this._ffbo(lw, lh)]] });
@@ -4368,6 +4432,12 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       });
       gl.activeTexture(gl.TEXTURE0); if (!acc.last) return r;
       pass(this.pLOut, r, aw, ah, function (u) { bind(0, r.lt, u.uTex); });
+    }
+    else if (!(RF.q && RF.q.twix === false) && QL('mb')) {
+      var L0 = LV[0], M = this.flowBufs.M = this.flowBufs.M || [this._ffbo(L0.w, L0.h), this._ffbo(L0.w, L0.h)], mi = 0, tq = t;
+      for (var rd = 0; rd < 2; rd++) { pass(self.pFMid, M[1 - mi], L0.w, L0.h, function (u) { bind(0, cur[0].t, u.uF01); bind(1, cur[1].t, u.uF10); bind(2, L0.grad[0].t, u.uA); bind(3, L0.grad[1].t, u.uB); bind(4, rd ? M[mi].t : cur[0].t, u.uM); gl.uniform1f(u.uT, tq); gl.uniform1f(u.uRound, rd); gl.uniform2f(u.uPx, 1 / L0.w, 1 / L0.h); }); mi = 1 - mi; }
+      pass(self.pFMsm, M[1 - mi], L0.w, L0.h, function (u) { bind(0, M[mi].t, u.uM); gl.uniform2f(u.uPx, 1 / L0.w, 1 / L0.h); }); mi = 1 - mi;
+      pass(self.pFMWarp, r, aw, ah, function (u) { bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); bind(4, M[mi].t, u.uM); gl.uniform1f(u.uT, tq); gl.uniform2f(u.uPx, 1 / L0.w, 1 / L0.h); });
     }
     else pass(this.pFWarp, r, aw, ah, function (u) { gl.uniform1f(u.uSafe, QL('mb') ? 1 : 0); bind(0, tA, u.uImA); bind(1, tB, u.uImB); bind(2, cur[0].t, u.uF01); bind(3, cur[1].t, u.uF10); gl.uniform1f(u.uT, t); gl.uniform2f(u.uPx, 1 / LV[0].w, 1 / LV[0].h); });
     gl.activeTexture(gl.TEXTURE0);
@@ -7691,7 +7761,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   function showOutput(el, v) {
     var out = el.parentNode.querySelector('output');
     if (!out || out.id === 'dbOut' || out.id === 'bitrateOut') return;
-    if (out.id === 'rampOut') { out.textContent = Math.round(v * 100) + '% · fast ' + Math.round(100 / v) + '%'; return; }
+    if (out.id === 'rampOut') { out.textContent = Math.round(v * 100) + '%' + (state.settings.timing.rampStyle === 'arc' ? ' · fast ' + Math.round(100 / v) + '%' : ''); return; }
     if (out.dataset.pct) { out.textContent = Math.round(v * 100) + '%' + (out.dataset.suffix || ''); return; }
     out.textContent = (Math.round(v * 100) / 100) + (out.dataset.unit || '');
   }
@@ -8173,6 +8243,27 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       } catch (er) {}
     })); } else if (OB.part && t > OB.part.t1) obsDrop();
     obsDraw(t, view, G, S, PHONE ? 4 : 7, fps, false); if (G.lost()) throw new Error('The graphics card stopped answering. Try again.'); return G.canvas;
+  }
+  // Slow motion between two source frames: repeated frames (anime, converted clips) are skipped so the movement spreads evenly over them,
+  // and two different shots inside one clip are never mixed.
+  var TWX = null;
+  function twixTiny(el) { if (!TWX) { TWX = document.createElement('canvas'); TWX.width = TWX.height = 48; TWX = TWX.getContext('2d', { willReadFrequently: true }); } TWX.drawImage(el, 0, 0, 48, 48); var d = TWX.getImageData(0, 0, 48, 48).data, o = new Uint8Array(2304 * 3); for (var i = 0, j = 0; i < d.length; i += 4) { o[j++] = d[i]; o[j++] = d[i + 1]; o[j++] = d[i + 2]; } return o; }
+  function twixSame(a, b) { var s = 0, m = 0; for (var i = 0; i < a.length; i++) { var d = Math.abs(a[i] - b[i]); s += d; if (d > m) m = d; } return s / a.length < 0.45 && m <= 6; }
+  function twixCut(a, b) {   // different shots: the coarse layout of brightness and colour changes everywhere at once
+    var ga = new Float64Array(108), gb = new Float64Array(108), s = 0, i; for (i = 0; i < 2304; i++) { var c = (Math.floor((i % 48) / 8) + 6 * Math.floor(i / 48 / 8)) * 3; for (var q = 0; q < 3; q++) { ga[c + q] += a[i * 3 + q] / 64; gb[c + q] += b[i * 3 + q] / 64; } }
+    var n = 0; for (i = 0; i < 108; i += 3) { var d = (Math.abs(ga[i] - gb[i]) + Math.abs(ga[i + 1] - gb[i + 1]) + Math.abs(ga[i + 2] - gb[i + 2])) / 3; s += d; if (d > 14) n++; } return s / 36 > 26 && n >= 24;
+  }
+  async function twixPair(e, hB, sa, sb, t, cf, lim) {
+    var T = e.twx = e.twx || {}, at = function (i) { return (i + 0.5) / cf; }, i0 = Math.round(sa * cf - 0.5), mx = Math.floor(lim * cf - 0.5), ks = Object.keys(T); if (ks.length > 40) ks.forEach(function (k) { if (Math.abs(+k - i0) > 12) delete T[k]; });
+    var get = async function (i, el) { if (T[i]) return T[i]; await media.seek(el, at(i)); return T[i] = twixTiny(el); };
+    try {
+      if (i0 + 1 > mx) return null; var A = await get(i0, e.el), B = await get(i0 + 1, hB), u0 = i0, u1 = i0 + 1;
+      while (u0 > 0 && i0 - u0 < 4 && twixSame(await get(u0 - 1, hB), T[u0])) u0--;
+      while (u1 < mx && u1 - i0 < 5 && twixSame(A, T[u1])) { u1++; await get(u1, hB); }
+      if (twixSame(A, T[u1]) || i0 - u0 >= 4) { u0 = i0; u1 = i0 + 1; }   // a picture that really stands still: nothing to spread
+      if (twixCut(T[u0], T[u1])) return { hold: true, a: at(u0) };
+      return { a: at(u0), b: at(u1), t: (i0 + t - u0) / (u1 - u0) };
+    } catch (er) { return null; }
   }
   /** Live preview: whatever frame the clips have right now, shown over the normal preview. */
   function obsPreview(t, view) {
@@ -8906,6 +8997,13 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = 92, T = state.settings.timing;
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    if (T.rampStyle !== 'arc') {
+      var PL = RF.planner, S1 = clamp(T.rampSlow, 0.1, 1), P1 = clamp(T.rampPeak || 3, 1.2, 8), tp = P1 * 1.08, pL = 30, pW = w - pL - 6, pH = h - 16, Xx = function (b) { return pL + b / 8 * pW; }, Yy = function (v) { return 4 + pH - v / tp * pH; };
+      g.font = '9px sans-serif'; g.lineWidth = 1; [S1, 1, P1].forEach(function (v) { g.strokeStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(pL, Yy(v)); g.lineTo(w - 6, Yy(v)); g.stroke(); g.fillStyle = '#6a6a72'; g.fillText(Math.round(v * 100) + '%', 2, Yy(v) + 3); });
+      for (var b0 = 0; b0 <= 8; b0++) { g.fillStyle = b0 % 4 ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.3)'; g.fillRect(Xx(b0), 4, 1, pH); }
+      [[4, true, '#ff7a1a', 0], [4, false, '#4aa3ff', 4]].forEach(function (q) { var bs = []; for (var i = 1; i < q[0]; i++) bs.push([i * 0.5, false]); var r = { slow: S1, fast: P1, keys: PL.velKeys(q[0] * 0.5, PL.velPeaks(bs, 0.5, q[0] * 0.5, q[1])) }; g.strokeStyle = q[2]; g.lineWidth = 1.6; g.beginPath(); for (i = 0; i <= 240; i++) { var bb = i / 240 * q[0], v = PL.velSpeed(r, bb * 0.5); if (i) g.lineTo(Xx(q[3] + bb), Yy(v)); else g.moveTo(Xx(q[3] + bb), Yy(v)); } g.stroke(); });
+      g.fillStyle = '#ff7a1a'; g.fillText('speed ramp, 4 beats', pL + 4, h - 2); g.fillStyle = '#4aa3ff'; g.fillText('velocity shot, 4 beats', pL + pW / 2 + 4, h - 2); return;
+    }
     var S = clamp(T.rampSlow, 0.1, 1), F = 1 / S, VF = clamp(T.velFast, 1.2, 8), top = Math.max(F, VF, 1) * 1.08, beats = 8, padL = 30, pw = w - padL - 6, ph = h - 16;
     var X = function (b) { return padL + b / beats * pw; }, Y = function (v) { return 4 + ph - v / top * ph; };
     g.font = '9px sans-serif'; g.fillStyle = '#6a6a72'; g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1;
@@ -9648,8 +9746,12 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
                 if (!e2.helpers.length) { var hv0 = document.createElement('video'); hv0.muted = true; hv0.preload = 'auto'; hv0.playsInline = true; hv0.src = e2.clip.url; e2.helpers.push(hv0); }
                 var hB = e2.helpers[0];
                 if (hB.readyState < 1) await new Promise(function (res) { hB.addEventListener('loadedmetadata', res, { once: true }); hB.addEventListener('error', res, { once: true }); });
-                await Promise.all([media.seek(e2.el, smp[0].src), media.seek(hB, smp[1].src)]);
-                renderer.interpolate('s' + k, e2.el, hB, e2.clip.w, e2.clip.h, smp[1].w / (smp[0].w + smp[1].w), mips);
+                var tw = (src.ramp || src.slow || src.hitmap) && !(RF.q && RF.q.twix === false) ? await twixPair(e2, hB, smp[0].src, smp[1].src, smp[1].w / (smp[0].w + smp[1].w), e2.clip.fps > 5 ? e2.clip.fps : 30, lim) : null;
+                if (tw && tw.hold) { await media.seek(e2.el, tw.a); renderer.upload('s' + k, e2.el, e2.clip.w, e2.clip.h, mips); }
+                else {
+                await Promise.all([media.seek(e2.el, tw ? tw.a : smp[0].src), media.seek(hB, tw ? tw.b : smp[1].src)]);
+                renderer.interpolate('s' + k, e2.el, hB, e2.clip.w, e2.clip.h, tw ? tw.t : smp[1].w / (smp[0].w + smp[1].w), mips);
+                }
                 e2.shown = null; e2.blend = true;
               } else if (!(RF.q && RF.q.mb === false) && plan.settings.timing.rampSmooth === 'flow' && renderer.interpolate && renderer.flowOk() && smp0.length > 1) { // sped-up shot: the movement between the source frames, drawn as a streak
                 var cfq = e2.clip.fps > 5 ? e2.clip.fps : 30, lo = clamp(smp0[0].src, 0, lim), hi = clamp(smp0[smp0.length - 1].src, 0, lim), md = (lo + hi) / 2, sg = Math.max(1e-4, (hi - lo) * 0.27), pr = [], p0 = Math.max(0, Math.floor(lo * cfq - 0.5));
@@ -11788,7 +11890,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     T.select.colorGroup = 0.7; T.select.screenMatch = 0.7;                       // group similar colours, match colours on screen
     T.fx.cine.beat = 0.4; T.fx.vignette = 0.2; T.fx.tilt = 0.2;                  // bars on the beat, vignette, 3D tilt
     T.fx.follow = 0;                                                              // never move the frame with the clip's own movement
-    T.timing.rampSlow = 0.25; T.timing.velFast = 4; T.timing.velKick = 1;        // slow 25% / fast 400%, kick = the whole beat
+    T.timing.rampStyle = 'spike'; T.timing.rampSlow = 0.4; T.timing.rampPeak = 3; T.timing.velFast = 3;   // the velocity graph: 100 > 40 > 300 on the beat > 40 > 100%
     T.fx.riser = Object.assign({ beats: 8 }, T.fx.riser || {}, { on: true, amt: 2, curve: 2.8 });   // riser before every drop: 200% boost, curve 2.8
     if (HOUSE_SCROLL.indexOf(o.preset) >= 0) T.scrollAuto = Object.assign({}, T.scrollAuto, { on: true, where: 'beforeDrops', rapidSwap: T.scrollAuto && T.scrollAuto.rapidSwap === 'all' ? 'all' : true, rapidRate: 12, rapidAccel: true, rapidPunch: true });   // scroll parts; every 2nd one is rapid cuts
     }
