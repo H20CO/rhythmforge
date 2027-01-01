@@ -1198,11 +1198,12 @@ async function growthCmd(env, m, chat, t) {
   if (cmd === '/addsong' || cmd === 'addsong') {
     const f = aud(m) || aud(R); if (!f) { await say(env, chat, 'Reply /addsong to an audio file (or send one with the caption "addsong"). Customers without a song can pick it. Only add music you made or have the rights to (royalty-free).'); return true; }
     const L = (await getJ(env, 'songs')) || [], name = (a.join(' ') || [f.performer, f.title].filter(Boolean).join(' - ') || (f.file_name || 'Song').replace(/\.[^.]+$/, '')).slice(0, 50);
-    L.push({ file_id: f.file_id, name, dur: f.duration || 0 }); await putJ(env, 'songs', L.slice(-20)); await say(env, chat, `🎶 Added: <b>${esc(name)}</b> (${Math.min(20, L.length)} in the list). /songs shows them.\n🎚 Want to set its calm / medium / hard parts yourself? Open your Station → 🎶 Songs.`); return true;
+    const O0 = (await getJ(env, 'songs:own')) || [], was = O0.find(x => x.uid && x.uid === f.file_unique_id); if (was) await putJ(env, 'songs:own', O0.filter(x => x !== was));   // it was only yours: it moves, with its sections
+    L.push(Object.assign({}, was || {}, { file_id: f.file_id, uid: f.file_unique_id, name, dur: f.duration || 0 })); await putJ(env, 'songs', L.slice(-20)); await say(env, chat, `🎶 Added: <b>${esc(name)}</b> (${Math.min(20, L.length)} in the list). /songs shows them.\n🎚 Want to set its calm / medium / hard parts yourself? Open your Station → 🎶 Songs.`); return true;
   }
   if (cmd === '/songs' || cmd === '/delsong') {
-    const L = (await getJ(env, 'songs')) || []; if (cmd === '/delsong') { const k = Number(a[0]) - 1; if (L[k]) { L.splice(k, 1); await putJ(env, 'songs', L); } }
-    await say(env, chat, L.length ? '🎶 <b>Songs customers can pick</b>\n' + L.map((x, k) => `${k + 1}. ${esc(x.name)}${x.sections ? ' · 🎚 your sections' : ''}`).join('\n') + '\n\n/delsong NUMBER removes one. Set their sections in your Station → 🎶 Songs.' : 'No songs yet. Reply /addsong to an audio file you have the rights to.'); return true;
+    const L = (await getJ(env, 'songs')) || [], M = (await getJ(env, 'songs:own')) || [], dm = cmd === '/delsong' && /^m(\d+)$/i.exec(a[0] || ''); if (dm) { if (M[dm[1] - 1]) { M.splice(dm[1] - 1, 1); await putJ(env, 'songs:own', M); } } else if (cmd === '/delsong') { const k = Number(a[0]) - 1; if (L[k]) { L.splice(k, 1); await putJ(env, 'songs', L); } }
+    await say(env, chat, (L.length ? '🎶 <b>Songs customers can pick</b>\n' + L.map((x, k) => `${k + 1}. ${esc(x.name)}${x.sections ? ' · 🎚 your sections' : ''}`).join('\n') + '\n\n/delsong NUMBER removes one. Set their sections in your Station → 🎶 Songs.' : 'No songs for customers yet. Reply /addsong to an audio file you have the rights to.') + (M.length ? '\n\n💾 <b>Only for your own edits</b>\n' + M.map((x, k) => `m${k + 1}. ${esc(x.name)}${x.sections ? ' · 🎚 your sections' : ''}`).join('\n') + '\n\n/delsong m1 removes one.' : '') + '\n\n/song picks one for your own edit.'); return true;
   }
   return false;
 }
@@ -1330,9 +1331,11 @@ const withMark = (env, o) => Object.assign({}, o, { watermark: !needsMark(env, o
 const songKey = x => String(x.name || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/\s+/g, ' ').trim();
 // a page opened before the ♩ BPM setting existed doesn't know o.bpm, but it does follow a tempo written on each section
 const oldTempo = o => o.bpm > 0 && (o.sections || []).length ? Object.assign({}, o, { sections: o.sections.map(x => Object.assign({}, x, { bpm: o.bpm })) }) : o;
-async function songSecs(env) { const m = new Map(); for (const x of (await getJ(env, 'songs')) || []) if ((x.sections && x.sections.length) || x.bpm) { m.set(x.file_id, x); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
+const rkey = () => Math.random().toString(36).slice(2, 10);
+// songs = the ones customers can pick · songs:own = saved only for your own edits
+async function songSecs(env) { const m = new Map(); for (const x of ((await getJ(env, 'songs:own')) || []).concat((await getJ(env, 'songs')) || [])) if ((x.sections && x.sections.length) || x.bpm) { m.set(x.file_id, x); if (x.uid) m.set('u:' + x.uid, x); if (songKey(x) && x.dur) m.set('n:' + songKey(x), x); } return m; }
 // a list song, or the same song sent by the customer (same name, and the same length within a second)
-const songFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x : null; };
+const songFor = (m, g) => { if (!g) return null; if (m.has(g.file_id)) return m.get(g.file_id); if (g.uid && m.has('u:' + g.uid)) return m.get('u:' + g.uid); const x = m.get('n:' + songKey(g)); return x && g.dur && Math.abs(g.dur - x.dur) <= 1 ? x : null; };
 const secsFor = (m, g) => { const x = songFor(m, g); return x && x.sections && x.sections.length ? x.sections : null; };
 const withSecs = (m, o) => { const L = o && o.song && o.sections === undefined ? secsFor(m, o.song) : null; const x = o && o.song && o.bpm === undefined ? songFor(m, o.song) : null; return L || (x && x.bpm) ? Object.assign({}, o, L ? { sections: L, listSecs: true } : {}, x && x.bpm ? { bpm: x.bpm } : {}) : o; };
 const qRank = o => o.priority ? 3 : (o.paid > 0 || o.custom || o.gift || o.own) ? 2 : o.lvFree && !(o.lv >= 4) ? 0 : 1;   // paid first, then first videos and level 4+, then the other free ones
@@ -1876,7 +1879,8 @@ async function redoReply(env, m, from, wh) {   // /redo: alone = your last edit,
 }
 // ---- 📥 /hd: one of your own finished edits again in full quality (also ones a helper's PC made). Your own Station renders it from the saved
 // cuts, or, for edits made before cuts were saved, from the same settings and seed. hdc = where its edit is kept: an order id, or mine:<key>
-async function hdCmd(env, m, wh) {
+const hdBtn = d => ({ text: '📥 HD copy', callback_data: 'hd:k:' + d });
+async function hdCmd(env, m, wh, tap) {
   const out = x => TG(env, 'sendMessage', Object.assign({ text: x, parse_mode: 'HTML' }, wh)), R = m.reply_to_message, rp = R && !R.forum_topic_created ? R : null;
   let src = null, key = '', mine = false, older = false;
   if (rp) {
@@ -1891,6 +1895,9 @@ async function hdCmd(env, m, wh) {
     const a = await getJ(env, 'mine:last'), b = await getJ(env, 'own:last'), o = b && !(a && a.sentAt > b.at) ? await getJ(env, 'order:' + b.id) : null;
     if (o) { src = o; key = o.id; } else if (a) { src = a; mine = true; key = a.k ? 'mine:' + a.k : ''; } else return out('Reply /hd to one of your own finished edits.');
   }
+  const H = key ? await getJ(env, 'hdc:' + key) : null;   // made before: the same file or link again, no new render
+  if (H && H.f) { const r = await TG(env, 'sendDocument', Object.assign({ document: H.f, caption: '📥 Your edit in full quality. Open it, then Share → Save Video.' }, wh)); if (r.ok) return; }
+  if (H && H.t && await env.ORDERS.get('full:' + H.t)) return TG(env, 'sendMessage', Object.assign({ text: '📥 <b>Your edit in full quality</b>\n\nOpen it on your phone and save it.', parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '📥 Open and save', url: ORIGIN + '/v/' + H.t }]] } }, wh));
   const J = mine ? src.job : src, kept = key && !src.tpl ? !!(await env.ORDERS.get('edit:' + key)) : false;
   if (!src.song || !(src.clips || []).length || (!kept && !(J && J.preset && J.seed))) return out('I didn\'t keep the cuts of that edit (it was set up by hand in the editor before cuts were saved), so I can\'t make the same one again. Its full-quality copy came right after the video: search this chat for "full quality".');
   if (!mine && src.status !== 'done') return out(`#${src.id} is being made again right now. Send /hd when it's finished.`);
@@ -2331,6 +2338,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /happyhour [MINUTES] [SPOTS]: free 15 s videos for a while, one per person, full watermark (default 60 min, 20 spots) · /happyhour off
 /sample: reply to a video and new people see it when they press Start · /sample off
 /addsong: reply to an audio you have the rights to; customers without a song can pick it · /songs · /delsong N
+/song: pick one of your saved songs for your own edit
 /source NAME: a link to use in one place (reddit, x, a creator…) · /sources: which places bring people who order and pay
 /announce: message everyone about levels and free daily videos, with the video, in their language (you see it first). Your own text: /announce en: … then es: … ru: … pt: … on new lines, also as the caption of a photo or video · /announce stop
 /followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
@@ -2394,6 +2402,39 @@ function mediaOf(m) {
   if (doc && /^(image|video)\//.test(mt)) return { f: doc, role: isSongCap && /^video/.test(mt) ? 'song' : 'clip', kind: /^image/.test(mt) ? 'photo' : 'video', video: /^video/.test(mt) };
   return null;
 }
+// 🎶 a song from your lists for your own edit: picked with /song, or recognised when you send it
+async function mySongs(env) {
+  const P = (await getJ(env, 'songs')) || [], M = (await getJ(env, 'songs:own')) || []; for (const [L, key] of [[P, 'songs'], [M, 'songs:own']]) { let ch = false; for (const x of L) if (!x.k) { x.k = rkey(); ch = true; } if (ch) await putJ(env, key, L); }
+  return { P, M, all: P.concat(M) };
+}
+const songNames = f => [f.file_name, [f.performer, f.title].filter(Boolean).join(' - '), f.title].filter(Boolean).map(n => songKey({ name: n }).slice(0, 50).trim());
+async function knownSong(env, f) {   // the same file, or the same name and length
+  const S = await mySongs(env), N = songNames(f); let x = S.all.find(x => x.file_id === f.file_id || (x.uid && x.uid === f.file_unique_id)) || S.all.find(x => x.dur && f.duration && Math.abs(x.dur - f.duration) <= 1 && N.includes(songKey(x))); if (x) return x;
+  let n = 0, ch = [false, false]; for (const y of S.all) if (y.uid === undefined && n < 15) {   // songs saved before this: ask Telegram once which file each one is
+    n++; const r = await TG(env, 'getFile', { file_id: y.file_id }); if (r.ok || /too big|wrong file|invalid/i.test(r.description || '')) { y.uid = (r.ok && r.result.file_unique_id) || ''; ch[S.P.includes(y) ? 0 : 1] = true; if (y.uid && y.uid === f.file_unique_id) { x = y; break; } }
+  }
+  if (ch[0]) await putJ(env, 'songs', S.P); if (ch[1]) await putJ(env, 'songs:own', S.M); return x || null;
+}
+const songState = x => x.sections && x.sections.length ? '✓ your saved sections' + (x.bpm ? ' and tempo' : '') : x.bpm ? '✓ your saved tempo, automatic sections' : 'from your list, automatic sections';
+const setMineSong = (b, song) => { for (const k of ['cuts', 'sections', 'from', 'partLen', 'bpm']) delete b[k]; b.song = song; };
+const mySongBtn = [{ text: '🎶 My songs', callback_data: 'ms:list' }];
+async function songMenu(env, where) {
+  const S = await mySongs(env); if (!S.all.length) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '🎶 No saved songs yet. Send a song for your edit and tap 💾 under my answer, or reply /addsong to one customers may pick too.' }, where));
+  const row = x => [{ text: (x.sections && x.sections.length ? '🎚 ' : '🎵 ') + x.name + (x.dur ? ` · ${Math.floor(x.dur / 60)}:${String(Math.round(x.dur % 60)).padStart(2, '0')}` : ''), callback_data: 'ms:' + x.k }];
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '🎶 <b>Pick a song for your edit</b>\n🎚 = has your own sections', reply_markup: { inline_keyboard: S.M.concat(S.P).slice(0, 60).map(row) } }, where));
+}
+async function songTap(env, q, where) {
+  const k = q.data.slice(3), out = (text, kb) => TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text }, kb ? { reply_markup: { inline_keyboard: kb } } : {}, where)); if (k === 'list') return songMenu(env, where);
+  let b = await getJ(env, 'mine');
+  if (k === 'save') {   // the song of the edit you're making → your own list
+    if (!b || !b.song) return out('That edit is already finished or cleared. Send the song again to save it.'); const S = await mySongs(env); if (S.all.some(x => x.file_id === b.song.file_id || (x.uid && x.uid === b.song.uid))) return out('🎶 That song is already in your list.');
+    if (S.M.length >= 40) return out('You have 40 songs of your own saved, that\'s the most. /songs shows how to remove one.'); const x = { k: rkey(), file_id: b.song.file_id, uid: b.song.uid || undefined, name: String(b.song.name || 'Song').replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 50), dur: b.song.dur || 0 }; if (b.sections && b.sections.length) x.sections = b.sections; if (b.bpm) x.bpm = b.bpm;
+    S.M.push(x); await putJ(env, 'songs:own', S.M); return out(`💾 Saved: <b>${esc(x.name)}</b>. Only you can pick it, with /song.\n🎚 Set its calm, medium and hard parts in your Station → 🎶 Songs.`);
+  }
+  const x = (await mySongs(env)).all.find(x => x.k === k); if (!x) return out('That song is no longer in your list. /song shows the list.');
+  const fresh = !b; if (!b) b = { clips: [], created: Date.now() }; b.where = where; const had = !!b.song; setMineSong(b, { file_id: x.file_id, uid: x.uid || undefined, name: x.name, video: false, dur: x.dur || 0 }); await putJ(env, 'mine', b, 7 * 86400);
+  return out(`🎵 ${had ? 'Song replaced' : 'Song set'}: <b>${esc(x.name)}</b>\n${songState(x)}\n\n` + (b.clips.length ? `${b.clips.length} file${b.clips.length === 1 ? '' : 's'} so far. Send more, or /done.` : `<b>Step 2:</b> send your photos and videos (up to 20 MB each). When all of them have a 👍, send /done.`));
+}
 async function takeMine(env, m, where) {
   const x = mediaOf(m); if (!x) return false;
   if (x.f.file_size > 20 * 1024 * 1024) { await TG(env, 'sendMessage', Object.assign({ text: `⚠️ ${esc(x.f.file_name || 'That file')} is over 20 MB, and bots can only download up to 20 MB. Send it as a normal video (Telegram compresses it) or a smaller version.`, reply_to_message_id: m.message_id }, where)); return true; }
@@ -2401,8 +2442,10 @@ async function takeMine(env, m, where) {
   if (!b) { b = { clips: [], created: Date.now() }; fresh = true; }
   b.where = where;
   const name = x.f.file_name || x.f.title || (x.role === 'song' ? (x.video ? 'song.mp4' : 'song.mp3') : (x.kind === 'photo' ? 'photo.jpg' : 'clip.mp4'));
-  let said = '';
-  if (x.role === 'song') { const had = !!b.song; for (const k of ['cuts', 'sections', 'from', 'partLen', 'bpm']) delete b[k]; b.song = { file_id: x.f.file_id, name, video: !!x.video, dur: x.f.duration || 0 }; said = `🎵 ${had ? 'Song replaced' : 'Song set'}: ${esc(name)}`; }
+  let said = '', known = null;
+  if (x.role === 'song') { const had = !!b.song, K = await knownSong(env, x.f).catch(() => null); known = K;
+    setMineSong(b, K ? { file_id: K.file_id, uid: x.f.file_unique_id, name: K.name, video: false, dur: K.dur || x.f.duration || 0 } : { file_id: x.f.file_id, uid: x.f.file_unique_id, name, video: !!x.video, dur: x.f.duration || 0 });
+    said = `🎵 ${had ? 'Song replaced' : 'Song set'}: <b>${esc(b.song.name)}</b>\n${K ? songState(K) : 'New song, automatic sections'}`; }
   else {
     const uid = x.f.file_unique_id;
     if (b.clips.some(c => (uid && c.uid === uid) || c.file_id === x.f.file_id)) { b.dupes = (b.dupes || 0) + 1; await putJ(env, 'mine', b, 7 * 86400); await react(env, m.chat.id, m.message_id); return true; }   // already have it
@@ -2417,14 +2460,16 @@ async function takeMine(env, m, where) {
   if (x.role !== 'song' && x.video && !b.song && !b.askedSong) { b.askedSong = true; await putJ(env, 'mine', b, 7 * 86400); kb = { inline_keyboard: [[{ text: '🎵 Use this video\'s sound as the song', callback_data: 'minesong:' + (x.f.file_unique_id || '').slice(0, 40) }]] }; }
   if (x.role === 'song') said += b.clips.length ? '' : `\n\n<b>Step 2:</b> send your photos and videos (up to 20 MB each). Each one gets a 👍 when it's saved. When <b>all</b> of them have a 👍, send /done.`;
   else if (fresh) said = `🎬 <b>New edit started.</b> Don't forget the song 🎵: send it too. Each file gets a 👍 when it's saved; when all have one, send /done.`;
-  if (kb) said = (said ? said + '\n\n' : '') + `🎵 Was that video meant to be the song? Tap below to use its sound. (Next time you can also write <b>song</b> as its caption.)`;
+  if (kb && x.role !== 'song') said = (said ? said + '\n\n' : '') + `🎵 Was that video meant to be the song? Tap below to use its sound. (Next time you can also write <b>song</b> as its caption.)`;
+  if (x.role === 'song' && !known) kb = { inline_keyboard: [[{ text: '💾 Save it to my songs', callback_data: 'ms:save' }]] };
+  if (x.role !== 'song' && fresh) { kb = kb || { inline_keyboard: [] }; kb.inline_keyboard.push(mySongBtn); }
   if (said) await TG(env, 'sendMessage', Object.assign({ text: said, parse_mode: 'HTML' }, kb ? { reply_markup: kb, reply_to_message_id: m.message_id } : {}, where));
   return true;
 }
 async function mineDone(env, where) {   // /done: check it's complete and say what's next
   const b = await getJ(env, 'mine');
-  if (!b || (!b.song && !b.clips.length)) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '🎬 Nothing here yet. <b>Step 1:</b> send the song 🎵' }, where));
-  if (!b.song) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎵 Almost: you sent ${b.clips.length} file${b.clips.length === 1 ? '' : 's'}, but no song yet. Send the song, then /done again.` }, where));
+  if (!b || (!b.song && !b.clips.length)) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '🎬 Nothing here yet. <b>Step 1:</b> send the song 🎵 or pick one', reply_markup: { inline_keyboard: [mySongBtn] } }, where));
+  if (!b.song) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎵 Almost: you sent ${b.clips.length} file${b.clips.length === 1 ? '' : 's'}, but no song yet. Send the song or pick one, then /done again.`, reply_markup: { inline_keyboard: [mySongBtn] } }, where));
   if (!b.clips.length) return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: '📸 Got the song, now send your photos/videos, then /done again.' }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length;
   return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `✅ <b>Ready!</b> 🎵 ${esc(b.song.name)} · 🖼 ${ph} · 🎞 ${b.clips.length - ph}${b.dupes ? `\n(${b.dupes} file${b.dupes === 1 ? ' was' : 's were'} sent twice and kept once)` : ''}\n\n<b>Step 3:</b> open RhythmForge → ✈ Orders (or the Station) → <b>🎬 My edit</b> → ✨ Open in editor, or ⚡ Auto-generate. The finished edit comes back here.\n\n<b>PC off?</b> 🤝 lets a helper's PC make it (your files download to that PC).`, reply_markup: mineKb(b) }, where));
@@ -2443,7 +2488,7 @@ async function mineDuo(env, where) {   // sort your own clips into the two group
 }
 async function mineStatus(env, where) {
   const b = await getJ(env, 'mine');
-  if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Step 1: send the song 🎵 here to start one.' }, where));
+  if (!b) return TG(env, 'sendMessage', Object.assign({ text: '🎬 No edit in progress. Step 1: send the song 🎵 here or pick one.', reply_markup: { inline_keyboard: [mySongBtn] } }, where));
   const ph = b.clips.filter(c => c.kind === 'photo').length, vd = b.clips.length - ph;
   return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🎬 <b>My edit</b>\n🎵 ${b.song ? esc(b.song.name) : '<i>no song yet</i>'}\n🖼 ${ph} photo${ph === 1 ? '' : 's'} · 🎞 ${vd} video${vd === 1 ? '' : 's'}\n\nOpen RhythmForge → ✈ Orders → 🎬 My edit.`, reply_markup: mineKb(b) }, where));
 }
@@ -2943,6 +2988,8 @@ async function onUpdate(env, u) {
       if (f.e) return redoMineEdit(env, f.e, wh);
       return TG(env, 'sendMessage', Object.assign({ text: f.old ? "That video was made before I kept each edit separately, so I can't bring back its files. Your latest edit: send /redo." : 'Nothing to redo: that edit is no longer kept.' }, wh));
     }
+    if (q.data.startsWith('ms:') && isOwner(env, q.from.id)) return songTap(env, q, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}));
+    if (q.data.startsWith('hd:k:') && isOwner(env, q.from.id)) return hdCmd(env, { reply_to_message: Object.assign({}, q.message, { reply_markup: { inline_keyboard: [[{ callback_data: q.data.slice(5) }]] } }) }, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}), true);
     if (q.data.startsWith('minesong:') && isOwner(env, q.from.id)) {   // that video is the song, not a clip
       const uid = q.data.slice(9), b = await getJ(env, 'mine'), ix = b ? b.clips.findIndex(c => c.uid === uid) : -1;
       if (ix < 0) return TG(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: 'That edit is gone (already made or cleared).' });
@@ -3153,14 +3200,15 @@ async function onUpdate(env, u) {
       if (!m.chat.is_forum) return say(env, chat, 'Turn on Topics for this group first.');
       let tid = Number(myT) || 0;
       if (!tid) { const r = await TG(env, 'createForumTopic', { chat_id: chat, name: '🎬 My edits' }); if (!r.ok) return say(env, chat, 'Could not make the topic: ' + esc(r.description || '') + ' (I need to be an admin with Manage topics).'); tid = r.result.message_thread_id; await env.ORDERS.put('myedits:' + chat, String(tid)); }
-      return say(env, chat, '🎬 <b>My edits</b>\n<b>Step 1:</b> send the song 🎵\n<b>Step 2:</b> send your photos/videos; each gets a 👍 when saved\n<b>Step 3:</b> when all have a 👍, send /done\nThe finished edit comes back to this topic. /mine shows what\'s in it, /newedit starts over.', { message_thread_id: tid });
+      return say(env, chat, '🎬 <b>My edits</b>\n<b>Step 1:</b> send the song 🎵 or pick one with /song\n<b>Step 2:</b> send your photos/videos; each gets a 👍 when saved\n<b>Step 3:</b> when all have a 👍, send /done\nThe finished edit comes back to this topic. /mine shows what\'s in it, /newedit starts over.', { message_thread_id: tid });
     }
     if (myT && String(m.message_thread_id) === myT) {
       if (cmd === '/babecock') return mineDuo(env, here);
+      if (cmd === '/song') return songMenu(env, here);
       if (cmd === '/mine') return mineStatus(env, here);
       if (cmd === '/done') return mineDone(env, here);
       if (cmd === '/redo') return redoReply(env, m, from, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
-      if (cmd === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { message_thread_id: m.message_thread_id }); }
+      if (cmd === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { message_thread_id: m.message_thread_id, reply_markup: { inline_keyboard: [mySongBtn] } }); }
       if (!t.startsWith('/')) await takeMine(env, m, here);
       return;
     }
@@ -3357,10 +3405,11 @@ async function onUpdate(env, u) {
       if (t === '/pinlink' || t.startsWith('/pinlink ')) return pinLink(env, chat, t.slice(8).trim());
       const capP = (m.caption || '').trim(); if (/^\/?post\b/i.test(capP) && await offerPost(env, m, { chat_id: chat }, capP.replace(/^\/?post\b\s*/i, ''))) return;
       if (/^\/post\b/.test(t) && m.reply_to_message) { if (!(await offerPost(env, m.reply_to_message, { chat_id: chat }, t.replace(/^\/post\b\s*/, '')))) await say(env, chat, 'Reply /post to a video.'); return; }
+      if (/^\/song(@\w+)?$/.test(t)) return songMenu(env, { chat_id: chat });
       if (t === '/mine') return mineStatus(env, { chat_id: chat });
       if (t === '/babecock') return mineDuo(env, { chat_id: chat });
       if (t === '/done') return mineDone(env, { chat_id: chat });
-      if (/^\/redo(@\w+)?$/.test(t)) return redoReply(env, m, from, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.'); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
+      if (/^\/redo(@\w+)?$/.test(t)) return redoReply(env, m, from, { chat_id: chat }); if (t === '/newedit') { await env.ORDERS.delete('mine'); return say(env, chat, '🗑 Cleared. Send a new song and files to start another edit.', { reply_markup: { inline_keyboard: [mySongBtn] } }); } if (!t.startsWith('/')) await takeMine(env, m, { chat_id: chat }); return; }
     if (!isOwner(env, from.id) && !t.startsWith('/')) {
       const cf = clipFrom(m), au = m.audio || (m.document && /^audio\//.test(m.document.mime_type || ''));
       const openOne = cf && !au ? (await listOrders(env)).some(x => String(x.chat) === String(chat) && x.status !== 'done' && x.status !== 'cancelled') : false;   // about an order being made: that's a message for you, below
@@ -3806,8 +3855,9 @@ export default {
 };
 
 const HOOK_UPD = ['message', 'callback_query', 'pre_checkout_query', 'channel_post', 'my_chat_member'];
-const hdJob = async (env, url) => { const o = url.searchParams.get('order') ? await getJ(env, 'order:' + url.searchParams.get('order')) : null; return o && o.hdc ? o : null; };
-async function hdJobDone(env, o) { if (!o) return; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o); }
+const hdJob = async (env, url) => { const o = url.searchParams.get('order') ? await getJ(env, 'order:' + url.searchParams.get('order')) : null; return o && (o.hdc || o.own) ? o : null; };
+const hdKeep = (env, ho, last, v) => { const k = ho ? (ho.hdc && ho.hdc !== 'x' ? ho.hdc : ho.hdc ? '' : ho.id) : last && last.k ? 'mine:' + last.k : ''; return k ? putJ(env, 'hdc:' + k, v, v.t ? FULL_KEEP : MINE_KEEP) : null; };
+async function hdJobDone(env, o) { if (!o || !o.hdc) return; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o); }
 const FULL_PARTS = 22, FULL_KEEP = 7 * 86400;   // a free Worker may make 50 requests per visit, and each piece takes two
 // /v/<token> = a page to watch and save the video, /v/<token>/file = the video itself, read from Telegram piece by piece
 async function fullLink(req, env, path) {
@@ -3929,8 +3979,7 @@ async function handle(req, env) {
         if (cur && by) await putJ(env, 'beat:' + cur, { at: Date.now(), by }, 86400);
         return json(req, { ok: true }); }   // the Station checks in every minute
       if (path === '/api/songs') {   // the songs customers can pick, for the Station
-        const S = (await getJ(env, 'songs')) || []; let ch = false; for (const x of S) if (!x.k) { x.k = Math.random().toString(36).slice(2, 10); ch = true; }
-        if (ch) await putJ(env, 'songs', S); return json(req, { songs: S.map(x => ({ k: x.k, name: x.name, dur: x.dur || 0, file_id: x.file_id, sections: x.sections || null, bpm: x.bpm })) });
+        const S = await mySongs(env); return json(req, { songs: S.M.concat(S.P).map(x => ({ k: x.k, name: x.name, dur: x.dur || 0, file_id: x.file_id, sections: x.sections || null, bpm: x.bpm, own: S.M.includes(x) || undefined })) });
       }
       if (path === '/api/styles') return json(req, { styles: await myStyles(env) });
       if (path === '/api/styles/save' && req.method === 'POST') {
@@ -3954,8 +4003,8 @@ async function handle(req, env) {
         L = (Array.isArray(L) ? L : []).filter(x => x && isFinite(x.t) && ['quiet', 'mid', 'high'].includes(x.level)).slice(0, 300).map(x => ({ t: Math.max(0, Math.round(x.t * 1000) / 1000), level: x.level }));
         const id = url.searchParams.get('order') || '';
         if (id.startsWith('song:')) {   // a song of your list: for everyone who uses it
-          const S = (await getJ(env, 'songs')) || [], x = S.find(x => x.k === id.slice(5)); if (!x) return text(req, 'That song is no longer in your list.', 404);
-          if (L.length) x.sections = L; else delete x.sections; setBpm(x); await putJ(env, 'songs', S); return json(req, { ok: true, n: L.length });
+          const MS = await mySongs(env), S = MS.M.some(x => x.k === id.slice(5)) ? MS.M : MS.P, x = S.find(x => x.k === id.slice(5)); if (!x) return text(req, 'That song is no longer in your list.', 404);
+          if (L.length) x.sections = L; else delete x.sections; setBpm(x); await putJ(env, S === MS.M ? 'songs:own' : 'songs', S); return json(req, { ok: true, n: L.length });
         }
         const SM2 = await songSecs(env), auto = (o) => { if (secsFor(SM2, o.song)) o.sections = []; else delete o.sections; };   // 🤖 Automatic on one order of a list song: really automatic, not the list's
         if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); setBpm(b, SM2); if (L.length) b.sections = L; else auto(b); await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
@@ -4133,15 +4182,15 @@ async function handle(req, env) {
       }
       // 📥 your own edit in full quality: the Station sends it in pieces, then you get a private link that puts them together
       if (path === '/api/full/file' && req.method === 'POST') {   // under 50 MB: straight into your chat as a file, no link needed
-        const blob = await req.blob(), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere } : await getJ(env, 'mine:last'), D = (last && last.where) || { chat_id: env.OWNER_ID }, wh = [url.searchParams.get('w'), url.searchParams.get('h')].map(Number);
+        const blob = await req.blob(), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere || { chat_id: env.OWNER_ID } } : await getJ(env, 'mine:last'), D = (last && last.where) || { chat_id: env.OWNER_ID }, wh = [url.searchParams.get('w'), url.searchParams.get('h')].map(Number);
         const r = await sendFile(env, D.chat_id, blob, 'rhythmgen-edit.' + (url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4'), `📥 Your edit in full quality (${Math.round(blob.size / 1048576)} MB${wh[0] ? `, ${wh[0]}×${wh[1]}` : ''}). Open it, then Share → Save Video.`, undefined, D.message_thread_id, { asDoc: true });
-        if (r.ok) await hdJobDone(env, ho);
+        if (r.ok) { await hdJobDone(env, ho); const fd = r.result && (r.result.document || r.result.video); if (fd) await hdKeep(env, ho, last, { f: fd.file_id }); }
         return r.ok ? json(req, { ok: true }) : text(req, 'Telegram refused it: ' + (r.description || ''), 502);
       }
       if (path === '/api/full/start') {
-        const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere } : await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
+        const q = k => Math.max(0, Number(url.searchParams.get(k)) || 0), n = q('n'), ho = await hdJob(env, url), last = ho ? { where: ho.ownWhere || { chat_id: env.OWNER_ID } } : await getJ(env, 'mine:last'); if (!(n >= 1 && n <= FULL_PARTS) || !q('size') || !q('ps')) return text(req, 'Too big for a link.', 413);
         const t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 40);
-        await putJ(env, 'full:' + t, { n, size: q('size'), ps: q('ps'), w: q('w'), h: q('h'), ext: url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4', ids: [], job: ho ? ho.id : undefined, where: (last && last.where) || { chat_id: env.OWNER_ID } }, FULL_KEEP); return json(req, { t });
+        await putJ(env, 'full:' + t, { n, size: q('size'), ps: q('ps'), w: q('w'), h: q('h'), ext: url.searchParams.get('ext') === 'mov' ? 'mov' : 'mp4', ids: [], job: ho ? ho.id : undefined, mk: !ho && last && last.k ? last.k : undefined, where: (last && last.where) || { chat_id: env.OWNER_ID } }, FULL_KEEP); return json(req, { t });
       }
       if (path === '/api/full/part' && req.method === 'POST') {
         const k = 'full:' + url.searchParams.get('t'), i = Number(url.searchParams.get('i')), F = await getJ(env, k); if (!F || !(i >= 0 && i < F.n)) return text(req, 'No such upload.', 404);
@@ -4153,7 +4202,7 @@ async function handle(req, env) {
           for (let j = 0; j < F.n; j++) if (!F.ids[j]) return text(req, 'A piece is missing.', 409);
           const link = url.origin + '/v/' + url.searchParams.get('t');
           await TG(env, 'sendMessage', Object.assign({ text: `📥 <b>Your edit in full quality</b> (${Math.round(F.size / 1048576)} MB${F.w ? `, ${F.w}×${F.h}` : ''})\n\nOpen it on your phone and save it. The link works for 7 days. Anyone who has it can watch the video, so keep it to yourself.`, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '📥 Open and save', url: link }]] } }, F.where));
-          if (F.job) await hdJobDone(env, await getJ(env, 'order:' + F.job));
+          const fo = F.job ? await getJ(env, 'order:' + F.job) : null; await hdKeep(env, fo, { k: F.mk }, { t: url.searchParams.get('t') }); await hdJobDone(env, fo);
         }
         return json(req, { ok: true });
       }
@@ -4177,7 +4226,7 @@ async function handle(req, env) {
           const b = await getJ(env, 'mine'), w = (b && b.where) || { chat_id: env.OWNER_ID };
           let job = null; try { job = JSON.parse(url.searchParams.get('job') || 'null'); } catch (e) {}
           const ek = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo:' + ek }, { text: '🎞 Before/After', callback_data: 'ba:mine' }]);
+          const kb = scOn(env) ? postKb(env, 'mine') : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo this edit', callback_data: 'mine:redo:' + ek }, { text: '🎞 Before/After', callback_data: 'ba:mine' }], [hdBtn('mine:redo:' + ek)]);
           const r = await sendFile(env, w.chat_id, blob, name, '🎬 Your edit' + (b && b.song ? ': ' + b.song.name : '') + (scOn(env) ? '\nPost it to a showcase?' : ''), kb, w.message_thread_id, vmeta(url));
           if (!r.ok) return text(req, 'Telegram refused it: ' + (r.description || ''), 502);
           await noteSent(env, 'mine', r);
@@ -4197,7 +4246,7 @@ async function handle(req, env) {
         if (!o) { const r0 = await sendFile(env, env.OWNER_ID, blob, name, '', undefined, undefined, vmeta(url)); if (!r0.ok) return text(req, 'Telegram refused it: ' + (r0.description || ''), 502); return json(req, { ok: true }); }
         if (helper) { if (!o.result || o.by !== helperId) o.by = helperId; } else delete o.by;   // whose computer made it (for /helpers)
         if (o.own) {   // your own edit made through the queue: it's yours, nothing to approve
-          const D = await dest(env, o), kb = scOn(env) ? postKb(env, o.id) : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }, { text: '🎞 Before/After', callback_data: `ba:${o.id}` }]);
+          const D = await dest(env, o), kb = scOn(env) ? postKb(env, o.id) : { inline_keyboard: [] }; kb.inline_keyboard.push([{ text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }, { text: '🎞 Before/After', callback_data: `ba:${o.id}` }], [hdBtn('o:' + o.id)]); await env.ORDERS.delete('hdc:' + o.id);
           const r1 = await sendFile(env, D.chat_id, blob, name, `🎬 Your edit is ready (#${o.id}, ${o.preset}).`, kb, D.message_thread_id, vmeta(url)); if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1); const x = r1.result || {}, v = x.video || x.document || {}; o.result = { file_id: v.file_id, kind: x.video ? 'video' : 'document' }; o.status = 'done'; o.delivered = o.renderedAt = Date.now(); await saveOrder(env, o); await putJ(env, 'own:last', { id: o.id, at: Date.now() }, REOPEN_KEEP);
           return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
