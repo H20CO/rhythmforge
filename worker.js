@@ -1830,19 +1830,19 @@ async function autoCmd(env, chat, t, wh) {
   const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (['on', 'all', 'off'].includes(a)) await env.ORDERS.put('autosend', a); const v = await autoSend(env);
   return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: (v === 'off' ? '✋ <b>Auto-send is off.</b> You check every finished video before it goes out.' : `📤 <b>Auto-send is on${v === 'all' ? ', helpers included' : ''}.</b> When the files of an order were approved, the finished video goes straight to the customer and you get a copy.${v === 'all' ? '' : '\n\nVideos made on a helper\'s PC still come to you first.'}`) + '\n\n/autosend on = your own Station\n/autosend all = helpers too\n/autosend off = check everything' }, wh));
 }
-// ---- 👁 /showmedia: an order that didn't need your review still shows you its files, without a sound. Nothing waits for you; ⛔ stops it
+// ---- 👁 /showmedia: an order that didn't need your review still shows you its files. One sound per order, day and night (/showmedia silent = none). Nothing waits for you; ⛔ stops it
 const showOn = async env => (await env.ORDERS.get('showmedia')) !== '0';
 const showKb = (o, sure) => ({ inline_keyboard: sure ? [[{ text: '⚠️ Yes, deny it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: 'N:' + o.id }], [{ text: '↩️ No, go back', callback_data: 'sm:b:' + o.id }]] : [[{ text: '⛔ Something is wrong: deny it', callback_data: 'sm:n:' + o.id }]] });
 async function showMedia(env, o, queued) {
   const r = await queued; try {   // first into the queue: if Telegram is slow, the order is already safe
-    if (!o.user || isOwner(env, o.user.id) || !(await showOn(env))) return r; const D = Object.assign({ disable_notification: true }, await dest(env, o)), n = o.clips.length;
-    await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `👁 <b>#${o.id}</b>: ${n} file${n === 1 ? '' : 's'}, no review needed. Already in the queue.`, reply_markup: showKb(o) }, D)); await reviewPage(env, o, 0, D);
+    if (!o.user || isOwner(env, o.user.id) || !(await showOn(env))) return r; const D0 = await dest(env, o), D = Object.assign({ disable_notification: true }, D0), n = o.clips.length, mute = (await env.ORDERS.get('showmedia')) === 'silent';
+    await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `👁 <b>#${o.id}</b>: ${n} file${n === 1 ? '' : 's'}, no review needed. Already in the queue.`, reply_markup: showKb(o) }, mute ? D : D0)); await reviewPage(env, o, 0, D);
   } catch (e) { console.log('showmedia', e && e.message); } return r;
 }
 async function showTap(env, q) { const [, k, id] = q.data.split(':'), o = await getJ(env, 'order:' + id); return TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: !o || ['done', 'cancelled'].includes(o.status) ? { inline_keyboard: [[{ text: o && o.status === 'done' ? '✔️ Already sent to the customer' : '✔️ Already cancelled', callback_data: 'noop' }]] } : showKb(o, k === 'n') }); }
 async function showCmd(env, chat, t, wh) {
-  const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (a === 'on') await env.ORDERS.delete('showmedia'); else if (a === 'off') await env.ORDERS.put('showmedia', '0'); const on = await showOn(env);
-  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: on ? '👁 <b>Showing media is on.</b> When an order skips your review, you still get its files, without a sound. The order doesn\'t wait for you.\n/showmedia off = only the finished video' : '🙈 <b>Showing media is off.</b> Orders that skip your review only show you the finished video.\n/showmedia on turns it back on' }, wh));
+  const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (a === 'on') await env.ORDERS.delete('showmedia'); else if (a === 'off') await env.ORDERS.put('showmedia', '0'); else if (a === 'silent') await env.ORDERS.put('showmedia', 'silent'); const on = await showOn(env), mute = (await env.ORDERS.get('showmedia')) === 'silent';
+  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: on ? '👁 <b>Showing media is on.</b> When an order skips your review, you still get its files, ' + (mute ? 'without a sound' : 'with a sound, at night too') + '. The order doesn\'t wait for you.\n' + (mute ? '/showmedia on = with a sound' : '/showmedia silent = no sound') + '\n/showmedia off = only the finished video' : '🙈 <b>Showing media is off.</b> Orders that skip your review only show you the finished video.\n/showmedia on turns it back on' }, wh));
 }
 async function denyOrder(env, o, block) {
   const refunded = await cancelOrder(env, o, false, true);
@@ -2381,7 +2381,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
 /autosend on | all | off: finished videos send themselves
-/showmedia on | off: show files that skip review
+/showmedia on | silent | off: show files that skip review
 /approved: who skips your check · on | off · USER_ID off
 /hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
 /template NAME: sell your last own edit as "same edit, your media" · /templates
