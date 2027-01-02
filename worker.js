@@ -1528,10 +1528,10 @@ async function nightEnd(env, to) {
 async function nightRun(env) {   // every 10 minutes
   const n = await getJ(env, 'night'); if (!n) return; if (Date.now() - n.at >= NIGHT_MS) return nightEnd(env); await nightSweep(env);
 }
-// under a finished video. Made at night: also its original files (you haven't seen them) and Deny
+// under a finished video. Made at night or for an approved user: also its original files (you haven't seen them) and Deny
 const checkKb = (o, ask) => ({ inline_keyboard: ask ? [[{ text: '⚠️ Yes, deny it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: `N:${o.id}` }], [{ text: '↩️ No, go back', callback_data: `j:${o.id}:0` }]]
-  : [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(o.night ? [[{ text: '📎 Their files', callback_data: `f:${o.id}` }, { text: '⛔ Deny', callback_data: `j:${o.id}` }]] : []) });
-const checkCap = o => `#${o.id} finished (${o.preset || 'custom'}). Send it?${o.night ? (o.unseen ? '\n🌙 Made at night. You haven\'t seen this person\'s files yet: tap 📎 to check them first.' : '\n🌙 Made at night, without your review.') : ''}`;
+  : [[{ text: '✅ Send to customer', callback_data: `d:${o.id}` }, { text: '🔁 Redo (new take)', callback_data: `o:${o.id}` }], [{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(o.night || o.auto ? [[{ text: '📎 Their files', callback_data: `f:${o.id}` }, { text: '⛔ Deny', callback_data: `j:${o.id}` }]] : []) });
+const checkCap = o => `#${o.id} finished (${o.preset || 'custom'}). Send it?${o.night ? (o.unseen ? '\n🌙 Made at night. You haven\'t seen this person\'s files yet: tap 📎 to check them first.' : '\n🌙 Made at night, without your review.') : o.auto ? '\n✅ Approved user: their new files were not reviewed.' : ''}`;
 async function placeOrder(env, o) {
   if (o.gift) {   // take the gift (checked again here: two taps can't make two)
     const u = await getJ(env, 'user:' + o.user.id); if (!u || !u.gift) { delete o.gift; delete o.free; await say(env, o.chat, '🎁 That gift was already used.'); return askLength(env, o); }
@@ -1553,7 +1553,8 @@ async function placeOrder(env, o) {
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
   if (o.own) { const b = await getJ(env, 'mine'); if (b && b.created === o.mineAt) await env.ORDERS.delete('mine'); return queueOrder(env, o); }
-  const seen = reviewMedia(env) ? await auSeen(env, o) : null, dark = reviewMedia(env) && await nightOn(env); if (seen && !seen.length && (!dark || await auTrusted(env, o))) { o.okFiles = true; return queueOrder(env, o); }   // → APPROVED USERS: every file was approved before
+  const seen = reviewMedia(env) ? await auSeen(env, o) : null, dark = reviewMedia(env) && await nightOn(env), known = seen && !seen.length, trusted = reviewMedia(env) && !o.held && await auTrusted(env, o);
+  if (trusted || (known && !dark)) { if (known) o.okFiles = true; else o.auto = true; return queueOrder(env, o); }   // → APPROVED USERS: every file was approved before, or they are an approved user (auto = nobody has seen the new files)
   const np = dark ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
   if (reviewMedia(env) || isDuo(o)) {   // Babecock is always checked by you first
     o.status = 'review'; if (seen && seen.length < o.clips.length) o.okN = o.clips.length - seen.length; await saveOrder(env, o);
@@ -1632,7 +1633,7 @@ async function queueOrder(env, o) {
   if (o.own) return;
   if (isGone(told)) return parkGone(env, o);   // they blocked the bot while they waited for your review
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
-  await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.${o.night ? ' 🌙 Night mode: you check the finished video.' : ''}`, o.night ? { disable_notification: true } : undefined);
+  await sayO(env, o, `⏳ Queued #${o.id} from ${who}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}, ${o.clips.length} clips. ${q} in the queue.${o.night ? ' 🌙 Night mode: you check the finished video.' : o.auto ? ' ✅ Approved user: new files not reviewed.' : ''}`, o.night ? { disable_notification: true } : undefined);
 }
 
 // Owner review: the song, then the photos/videos as numbered albums, then one message with a button per item
@@ -2354,7 +2355,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /night: render new orders while you sleep; you check the finished videos · /night off
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
-/approved: whose finished videos send themselves · /approved on | off · /approved USER_ID off
+/approved: whose files and finished videos skip your check · /approved on | off · /approved USER_ID off
 /hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
 /template NAME: sell your last own edit as "same edit, your media" · /templates
 /obsidian: the premium style for customers, its price and sample · /buyers: tell past buyers about streaks and Obsidian
@@ -2673,7 +2674,7 @@ async function ownerButton(env, q) {
     if (o.status !== 'review') return reply(`#${o.id} is already ${o.status}.`);
     if (!o.clips.some(c => !c.declined)) return reply(`#${o.id}: everything is declined. Ask for replacements instead.`);
     if (o.clips.some(c => c.declined)) await flagMedia(env, o); else { const au = o.user && await getJ(env, 'user:' + o.user.id); if (au && !au.okd) { au.okd = Date.now(); await putJ(env, 'user:' + au.id, au); } }
-    delete o.unseen; delete o.night; o.okFiles = true; await auKeep(env, o); return queueOrder(env, o);   // → APPROVED USERS
+    delete o.unseen; delete o.night; delete o.auto; o.okFiles = true; await auKeep(env, o); return queueOrder(env, o);   // → APPROVED USERS
   }
   if (kind === 'r') {
     const bad = o.clips.map((c, i) => c.declined ? i : -1).filter(i => i >= 0);
@@ -3246,7 +3247,7 @@ async function onUpdate(env, u) {
     const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
     if (o) {
       const c = { id: newId(), chat: o.chat, user: o.user, song: o.song, clips: o.clips.filter(x => !x.declined), preset: o.preset, shape: o.shape, look: o.look || '', seconds: o.seconds, created: Date.now(), unlockOf: o.id, paid: m.successful_payment.total_amount, charge: m.successful_payment.telegram_payment_charge_id };
-      for (const k of ['adv', 'seed', 'sections', 'cuts', 'from']) if (o[k] !== undefined && o[k] !== null) c[k] = o[k];
+      for (const k of ['adv', 'seed', 'sections', 'cuts', 'from', 'auto']) if (o[k] !== undefined && o[k] !== null) c[k] = o[k];
       o.unlocked = c.id; await saveOrder(env, o);
       await say(env, chat, '💎 Paid, thank you! Your video is being made again without the watermark.');
       return queueOrder(env, c);   // its photos/videos were already approved the first time
@@ -4310,8 +4311,8 @@ async function handle(req, env) {
 
 // ============================================================================================================================
 // =====  APPROVED USERS  (everything about it is here; the lines elsewhere that use it are marked "→ APPROVED USERS")     =====
-// 1. Files you already approved for someone are not shown to you again when the same person sends them again. New files always are.
-// 2. After AU_AT clean videos in a row, their finished videos go straight to them. You get a copy. One decline or denial = back to 0.
+// 1. Files you already approved for someone are not shown to you again when the same person sends them again. New files are, until they are an approved user.
+// 2. After AU_AT clean videos in a row, their new files are approved by themselves and their finished videos go straight to them. You get a copy. One decline or denial = back to 0.
 // Still always with you: Babecock, custom edits, videos made on a helper's PC, night-mode videos, and new takes you asked for.
 // Switch: /approved off turns all of it off (the bot then works as before), /approved on turns it back on.
 // ============================================================================================================================
@@ -4341,8 +4342,8 @@ async function auCount(env, o) {   // you sent them a finished video: one more. 
 async function auTrusted(env, o) {
   if (!auFits(o) || !(await auOn(env))) return false; const u = await getJ(env, 'user:' + o.user.id); return !!u && !u.noauto && !u.blocked && auClean(u, await env.ORDERS.get('meta:repfix')) >= AU_AT;
 }
-async function auDirect(env, o) {   // may this finished video go straight to them? Only when somebody has checked every file in it
-  if (!auFits(o) || o.night || o.unseen || o.watch || !(await auTrusted(env, o))) return false; const use = o.clips.filter(c => !c.declined); if (o.okFiles && !use.some(c => c.fresh)) return true;
+async function auDirect(env, o) {   // may this finished video go straight to them? Only when somebody has checked every file in it, or their files were approved by themselves (auto)
+  if (!auFits(o) || o.night || o.unseen || o.watch || !(await auTrusted(env, o))) return false; const use = o.clips.filter(c => !c.declined); if ((o.okFiles || o.auto) && !use.some(c => c.fresh)) return true;
   const K = new Set(await auFiles(env, o.user.id)); return use.length > 0 && use.every(c => c.uid && K.has(c.uid));
 }
 async function auSet(env, id, off) { const u = await getJ(env, 'user:' + id); if (!u) return null; if (off) u.noauto = true; else delete u.noauto; await putJ(env, 'user:' + id, u); return u; }
@@ -4352,10 +4353,10 @@ async function auTap(env, q) {   // ✋ under the copy you get
 }
 async function auCmd(env, chat, t, wh) {
   const out = text => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML' }, wh)), a = t.trim().split(/\s+/).slice(1);
-  if (/^(on|off)$/i.test(a[0] || '')) { const off = /off/i.test(a[0]); if (off) await env.ORDERS.put('au:off', '1'); else await env.ORDERS.delete('au:off'); return out(off ? '⏸ <b>Approved users are off.</b> You check every file and every finished video again. /approved on turns it back on.' : `✅ <b>Approved users are on.</b> After ${AU_AT} clean videos in a row, finished videos send themselves, and files you approved before are skipped.`); }
+  if (/^(on|off)$/i.test(a[0] || '')) { const off = /off/i.test(a[0]); if (off) await env.ORDERS.put('au:off', '1'); else await env.ORDERS.delete('au:off'); return out(off ? '⏸ <b>Approved users are off.</b> You check every file and every finished video again. /approved on turns it back on.' : `✅ <b>Approved users are on.</b> After ${AU_AT} clean videos in a row, their new files are approved by themselves and finished videos send themselves. Files you approved before are skipped for everyone.`); }
   if (/^\d+$/.test(a[0] || '') && /^(on|off)$/i.test(a[1] || '')) { const off = /off/i.test(a[1]), u = await auSet(env, a[0], off); return out(!u ? `No customer with id ${a[0]}.` : off ? `✋ ${uName(u)}'s finished videos always come to you first.` : `👍 ${uName(u)} can be an approved user again (after ${AU_AT} clean videos).`); }
   if (a.length) return out('Use: /approved · /approved on · /approved off · /approved USER_ID off');
   const fx = await env.ORDERS.get('meta:repfix'), U = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.gone && auClean(u, fx) >= AU_AT), yes = U.filter(u => !u.noauto), no = U.filter(u => u.noauto), line = u => `• ${uName(u)} <code>${u.id}</code>`;
-  return out(`✅ <b>Approved users: ${yes.length}</b>${await auOn(env) ? '' : ' (⏸ switched off)'}\nTheir finished videos go straight to them. You still check every new file.\n\n${yes.slice(0, 40).map(line).join('\n') || 'Nobody yet.'}${yes.length > 40 ? `\n…and ${yes.length - 40} more` : ''}${no.length ? `\n\n✋ <b>You check these first</b>\n${no.slice(0, 20).map(line).join('\n')}` : ''}\n\n<code>/approved USER_ID off</code> = check one person's videos first\n/approved off = switch all of this off`);
+  return out(`✅ <b>Approved users: ${yes.length}</b>${await auOn(env) ? '' : ' (⏸ switched off)'}\nTheir new files are approved by themselves, and their finished videos go straight to them.\n\n${yes.slice(0, 40).map(line).join('\n') || 'Nobody yet.'}${yes.length > 40 ? `\n…and ${yes.length - 40} more` : ''}${no.length ? `\n\n✋ <b>You check these first</b>\n${no.slice(0, 20).map(line).join('\n')}` : ''}\n\n<code>/approved USER_ID off</code> = check one person's videos first\n/approved off = switch all of this off`);
 }
 // =====  END OF APPROVED USERS  ==============================================================================================
