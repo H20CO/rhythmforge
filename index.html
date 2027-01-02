@@ -307,6 +307,12 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
 @keyframes stUp { 0% { opacity: 0; transform: translateY(10px) scale(.8); } 8% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
 .stEarnGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; } .stEarnGrid .muted { font-size: 12px; }
 
+.tgSec.rate { height: 100dvh; box-sizing: border-box; overflow: hidden; gap: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); } .tgSec.rate > .stHead { position: static; padding-bottom: 0; }
+.rtBox { flex: 1 1 0; min-height: 120px; position: relative; border-radius: 12px; overflow: hidden; background: #000; } .rtBox > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .rtBox.off > * { opacity: .25; }
+.rtBox[data-load]::after { content: attr(data-load); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #b9b9c4; }
+.rtInfo { min-height: 1.4em; } .rtCtl { display: flex; flex-direction: column; gap: 8px; } .rtLab { display: block; font-size: 12px; color: #b9b9c4; margin-bottom: 3px; } .rtBtns, .rtNav { display: flex; gap: 6px; } .rtBtns button, .rtNav button { flex: 1; min-height: 44px; font-size: 15px; padding: 2px; }
+.rtBtns button.on { background: #ffc94a; color: #0b0b10; border-color: #ffc94a; font-weight: 700; } .rtNav .primary { flex: 1.5; } .rtNav button.on { background: #5b2330; } .rtDone { margin: auto; font-size: 18px; text-align: center; }
+
 </style>
 </head>
 <body>
@@ -11563,7 +11569,8 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (on && !lockMsg) { lockMsg = el('div', 'rfLockMsg'); document.body.appendChild(lockMsg); }
     if (lockMsg) { lockMsg.textContent = txt || 'Connecting…'; if (!on) { lockMsg.remove(); lockMsg = null; } }
   }
-  if (KEY) lock(true);
+  var RATE = !KEY && q.get('rate') || '';   // opened from the bot's ⭐ Rate my media button: only that screen
+  if (KEY || RATE) lock(true);
   ['keydown', 'keyup', 'keypress'].forEach(function (k) { window.addEventListener(k, function (e) { if (document.body.classList.contains('rfLock')) e.stopImmediatePropagation(); }, true); });   // no editor shortcuts (play, etc.)
 
   // ---- floating Telegram button + panel ----
@@ -11617,6 +11624,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var op = el('button', 'small primary', '✨ Open in editor'); op.disabled = !b.song || !b.clips.length; op.onclick = function () { openMine(op); }; br.appendChild(op);
     var ag = el('button', 'small', mineOpts.open ? '✕ Close' : '⚡ Auto-generate'); ag.disabled = !b.song || !b.clips.length || mineBusy; ag.onclick = function () { mineOpts.open = !mineOpts.open; saveMineOpts(); render(); if (station) drawStation(); }; br.appendChild(ag);
     if (b.song) { var sbm = el('button', 'small', '🎚 Sections' + (b.sections && b.sections.length ? ' ✓' : '')); sbm.onclick = function () { openSections({ id: 'mine', mine: true, song: b.song, sections: b.sections, cuts: b.cuts, from: b.from, bpm: b.bpm, seconds: mineSecs(b) }); }; br.appendChild(sbm); var cbm = el('button', 'small', '✂ Cuts' + (b.cuts ? ' ✓' : '')); cbm.onclick = function () { openCuts({ id: 'mine', mine: true, song: b.song, cuts: b.cuts, sections: b.sections, from: b.from, bpm: b.bpm, seconds: mineSecs(b) }); }; br.appendChild(cbm); }
+    if (b.clips.length) { var rbm = el('button', 'small', '⭐ Rate' + (b.clips.some(function (c) { return c.r; }) ? ' ✓' : '')); rbm.onclick = function () { openRate({ id: 'mine', label: 'My edit' }); }; br.appendChild(rbm); }
     var cl = el('button', 'small', '🗑 Start over'); cl.onclick = function () { twoTap(cl, 'Tap again to clear', function () { return api('/api/mine/clear').then(function () { state.mine = null; stMine = null; if (state.active && state.active.mine) state.active = null; render(); if (station) pollStation(); }); }); }; br.appendChild(cl);
     row.appendChild(br);
     if (!mineBusy && b.redoJob && b.song && b.clips.length) {
@@ -11814,7 +11822,16 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   function savedBpm(o) { if (window.RF.app.setBpm) window.RF.app.setBpm(o.bpm > 0 ? o.bpm : 0); }   // ♩ the tempo you corrected
   function savedSecs(o) { savedBpm(o); var L = o.sections && o.sections.length ? o.sections : []; if (window.RF.app.setSections) window.RF.app.setSections(L); return L.length; }   // the calm-medium-hard sections you set by hand (for this order, or for the song in your list) → the editor. None: automatic
   function setGroups(clips, src) {   // Babecock: babe clips go in the centre, cock clips at the sides (files are named clip1, clip2… in the order's order)
-    clips.forEach(function (c) { var m = /^clip(\d+)\./.exec(c.name || ''), x = m && src[m[1] - 1]; c.pool = (x && x.grp) || 'both'; });
+    clips.forEach(function (c) { var m = /^clip(\d+)\./.exec(c.name || ''), x = m && src[m[1] - 1]; c.pool = (x && x.grp) || 'both';
+      var r = x && x.r; if (r && !c.rating && !c.partUser && !(c.explicitUser >= 0) && !c.excluded) { if (r.s) c.rating = r.s; if (r.p) c.partUser = r.p; if (r.x >= 0) c.explicitUser = r.x; if (r.off) c.excluded = true; }   // ⭐ your ratings (a clip already rated in the editor keeps its own)
+    });
+    var ok = clips.filter(function (c) { return c.analyzed && !c.failed; }); if (ok.length && ok.every(function (c) { return c.excluded; })) ok.forEach(function (c) { c.excluded = false; });   // the only ones that open were left out: better than no edit
+  }
+  function rateStyle(set, clips, src) {   // ⭐ an automatic edit with rated media: the ratings count more than a style gives them
+    if (!(src || []).some(function (c) { return c.r; })) return; var Se = set.select = Object.assign({}, set.select);
+    if (clips.some(function (c) { return c.rating > 0; })) { clips.forEach(function (c) { if (!c.rating) c.rating = 3; }); Se.rating = Math.max(Se.rating || 0, 1.5); }   // not rated = in the middle, not the worst
+    if (clips.some(function (c) { return c.explicitUser >= 0; })) Se.explicitMatch = Math.max(Se.explicitMatch || 0, 0.8);
+    if (clips.some(function (c) { return c.partUser > 0; })) Se.partMatch = Math.max(Se.partMatch || 0, 1);
   }
   // Some styles retime the song a little so beats fall on whole frames (frame lock). That belongs to one render: every song is loaded plain,
   // so your sections and cuts are read on the real song. The style then locks it again and carries them over.
@@ -11878,7 +11895,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var shp = (pcMode() ? { v: [1080, 1920], h: [1920, 1080], q: [1080, 1080] } : { v: [720, 1280], h: [1280, 720], q: [960, 960] })[o.shape || 'v']; S.settings.comp.w = shp[0]; S.settings.comp.h = shp[1]; // 60 fps for paid orders and your own edits (the bot decides with /fps), when there is room for it in 50 MB; everything else 30
     var L60 = Math.min(S.audio && S.audio.an ? S.audio.an.duration : 1e9, o.seconds || maxSeconds || 90), f60 = pcMode() && (o.mine || o.hf) && L60 <= 75; S.settings.comp.fps = f60 ? 60 : 30; if (f60) setMsg('#' + o.id + ': 60 fps');
     if (o.seed) S.settings.seed = o.seed;
-    applyHouse(S.settings, o);
+    applyHouse(S.settings, o); rateStyle(S.settings, S.clips, o.clips);
     if (pcMode()) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { quality: 4 });
     if (!pcMode() || !(o.mine || o.own)) S.settings.fx.blur = Object.assign({}, S.settings.fx.blur || {}, { all: false });   // blur inside every clip makes the graphics card open twice as many videos: only for your own edits, not for the whole queue or a phone
     if (o.cuts && o.cuts.length) {   // ✂ your own cut marks: the edit cuts there and nowhere else, exactly where you tapped
@@ -12370,6 +12387,58 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     me.keys = onKey; labelPlay(audio, pb);
     tick();
   }
+  // ⭐ Rate media: one clip at a time, big. It doesn't touch the editor, so rendering goes on meanwhile
+  var XL = ['No nudity', 'Lingerie, bikini or suggestive', 'Topless', 'Top and bottom bare, no genitals', 'Full nudity', 'Sexual acts'];
+  async function openRate(o) {
+    var ov = el('div', 'tgSec rate' + (TOUCH ? ' touch' : '')), head = el('div', 'stHead'), ttl = el('b', '', '⭐ Rate · ' + o.label), xb = el('button', 'small', 'Close'), sv = el('button', 'small primary', o.app ? '✅ Submit' : '✅ Save'); sv.disabled = true;
+    head.appendChild(ttl); head.appendChild(el('span', 'stSpace')); head.appendChild(xb); head.appendChild(sv); ov.appendChild(head);
+    var info = el('div', 'muted rtInfo', 'Loading…'), box = el('div', 'rtBox'), ctl = el('div', 'rtCtl'); info.setAttribute('aria-live', 'polite'); ov.appendChild(box); ov.appendChild(info); ov.appendChild(ctl); (station || document.body).appendChild(ov);
+    var L = [], R = [], i = 0, urls = {}, done = false, dk = '', adv = 0, me = goSolo(close);
+    function close() { if (done) return; done = true; clearTimeout(adv); ov.remove(); Object.keys(urls).forEach(drop); if (solo === me) solo = null; if (o.app) { try { TG.close(); } catch (e) {} return; } render(); if (station) { drawStation(); pollStation(); } }
+    function drop(k) { var u = urls[k]; delete urls[k]; if (u) u.p.then(function (x) { URL.revokeObjectURL(x); }, function () {}); }
+    xb.onclick = close;
+    function get(k) { if (!urls[k]) { var u = urls[k] = { mb: '' }; u.p = fetchFile0(L[k].file_id, L[k].kind, k, function (g, t) { u.mb = g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB'; if (k === i && !done) box.setAttribute('data-load', 'Loading ' + u.mb); }).then(function (f) { return URL.createObjectURL(f); }); u.p.catch(function () { if (urls[k] === u) delete urls[k]; }); } return urls[k].p; }
+    function keep() { try { localStorage.setItem(dk, JSON.stringify(R)); } catch (e) {} }
+    function n() { return R.filter(function (r) { return r && (r.s || r.p || r.x >= 0 || r.off); }).length; }
+    function show() {
+      clearTimeout(adv); var at = i; box.innerHTML = ''; box.setAttribute('data-load', 'Loading…'); Object.keys(urls).forEach(function (k) { if (Math.abs(k - i) > 3) drop(k); });
+      get(i).then(function (u) {
+        if (done || at !== i) return; box.removeAttribute('data-load'); var m = document.createElement(L[i].kind === 'photo' ? 'img' : 'video');
+        if (L[i].kind !== 'photo') { m.muted = true; m.loop = true; m.playsInline = true; m.autoplay = true; m.setAttribute('playsinline', ''); m.setAttribute('muted', ''); m.onclick = function () { if (m.paused) m.play().catch(function () {}); else m.pause(); }; }
+        m.onerror = function () { if (at === i && !done) { box.innerHTML = ''; box.setAttribute('data-load', 'This file can\'t be shown here. You can still rate it or go to the next one.'); } };
+        m.src = u; box.appendChild(m); if (m.play) m.play().catch(function () {});
+        if (i + 1 < L.length) get(i + 1).then(function () { if (!done && at === i && i + 2 < L.length) get(i + 2).catch(function () {}); }, function () {});
+      }, function (e) { if (!done && at === i) { box.setAttribute('data-load', '⚠️ ' + e.message + ' · tap to try again'); box.onclick = function () { box.onclick = null; if (at === i) show(); }; } });
+      draw();
+    }
+    function set(k, v) { var r = R[i] = R[i] || {}, full = function () { return r.s && r.p && r.x >= 0; }, was = full(); if (r[k] === v) delete r[k]; else r[k] = v; keep(); draw(); clearTimeout(adv); if ((!was && full()) || (k === 'off' && r.off)) adv = setTimeout(function () { if (!done && i < L.length - 1) { i++; show(); } }, 450); }
+    function row(lab, items, key) { var w = el('div', 'rtRow'); w.appendChild(el('span', 'rtLab', lab)); var g = el('div', 'rtBtns'); items.forEach(function (x) { var b = el('button', 'small' + (x.on ? ' on' : ''), x.t); b.setAttribute('aria-pressed', x.on ? 'true' : 'false'); if (x.c) { b.style.borderColor = x.c; b.style.color = x.on ? '#0b0b10' : x.c; if (x.on) b.style.background = x.c; } if (x.l) b.setAttribute('aria-label', x.l); b.onclick = function () { set(key, x.v); }; g.appendChild(b); }); w.appendChild(g); ctl.appendChild(w); }
+    function draw() {
+      var r = R[i] || {}, c = n(); ctl.innerHTML = ''; box.classList.toggle('off', !!r.off); sv.disabled = false;
+      info.textContent = (i + 1) + ' of ' + L.length + ' · ' + c + ' rated' + (r.off ? ' · 🚫 left out' : r.x >= 0 ? ' · 🔥 ' + XL[r.x] : '');
+      row('⭐ How good', [1, 2, 3, 4, 5].map(function (v) { return { t: r.s >= v ? '★' : '☆', v: v, on: r.s >= v, l: v + ' stars' }; }), 's');
+      row('🎵 Part of the song', ['quiet', 'mid', 'high'].map(function (lv, k) { return { t: LV[lv][0], v: k + 1, on: r.p === k + 1, c: LV[lv][1] }; }), 'p');
+      row('🔥 How explicit', XL.map(function (t, k) { return { t: String(k), v: k, on: r.x === k, l: t }; }), 'x');
+      var nav = el('div', 'rtNav'), bk = el('button', 'small', '◀ Back'), of = el('button', 'small' + (r.off ? ' on' : ''), r.off ? '↩ Use it' : '🚫 Leave out'), last = i === L.length - 1, nx = el('button', 'small primary', last ? (o.app ? '✅ Submit' : '✅ Save') : 'Next ▶');
+      bk.disabled = !i; bk.onclick = function () { i--; show(); }; of.onclick = function () { set('off', true); }; nx.onclick = function () { if (last) save(); else { i++; show(); } }; [bk, of, nx].forEach(function (b) { nav.appendChild(b); }); ctl.appendChild(nav);
+    }
+    var saving = false;
+    function save() {
+      if (saving || done) return; clearTimeout(adv); saving = true; sv.disabled = true; info.textContent = 'Saving…'; var B = {}; L.forEach(function (c, k) { B[c.file_id] = R[k] || null; });
+      api('/api/rates?order=' + encodeURIComponent(o.id), { method: 'POST', body: JSON.stringify(B) }).then(function (r) { return r.json(); }).then(function (d) {
+        try { localStorage.removeItem(dk); } catch (e) {} haptic(); if (o.id === 'mine') L.forEach(function (c, k) { [state.mine, stMine].forEach(function (b) { if (b && b.clips && b.clips[k] && b.clips[k].file_id === c.file_id) b.clips[k].r = R[k] || undefined; }); });
+        note('⭐ ' + d.n + ' of ' + L.length + ' rated for ' + o.label + '.'); if (!o.app) return close();
+        ov.innerHTML = ''; ov.appendChild(el('div', 'rtDone', '✅ Sent! It\'s in the queue now. You can close this.')); setTimeout(close, 1200);
+      }).catch(function (e) { saving = false; sv.disabled = false; info.textContent = '⚠️ ' + e.message; });
+    }
+    sv.onclick = save;
+    me.keys = function (e) { if (!L.length || e.repeat) return; if (/^[1-5]$/.test(e.key)) set('s', Number(e.key)); else if (e.key === 'ArrowRight' && i < L.length - 1) { i++; show(); } else if (e.key === 'ArrowLeft' && i) { i--; show(); } else if (e.key === 'Escape') close(); };
+    try {
+      var d = await (await api('/api/rates?order=' + encodeURIComponent(o.id))).json(); if (done) return; L = d.clips || []; if (!L.length) { info.textContent = 'There are no files to rate.'; return; }
+      dk = 'rfRate:' + o.id + ':' + L.length + ':' + L[0].file_id.slice(-24) + L[L.length - 1].file_id.slice(-24); var sv0 = null; try { sv0 = JSON.parse(localStorage.getItem(dk) || 'null'); } catch (e) {}
+      R = L.map(function (c, k) { return (sv0 && sv0.length === L.length ? sv0[k] : null) || c.r || c.old || null; }); if (!o.app && d.status === 'rendering') note('#' + o.id + ' is rendering right now: these ratings count for the next Redo.'); show();
+    } catch (e) { info.textContent = '⚠️ ' + e.message; }
+  }
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   /**
    * Which part of the song to use: L seconds with the strongest drop in the middle, starting on a bar.
@@ -12814,6 +12883,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       r.appendChild(t);
       if (HELPER) { q.appendChild(r); return; }   // no sections, cuts or cancel
       if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections && o.sections.length ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
+      if (!o.custom && !o.tpl && !o.hdc && (o.clips || []).length) { var rb = el('button', 'small stX', '⭐' + (o.clips.some(function (c) { return c.r; }) ? '✓' : '')); rb.title = 'Rate the media: best clips, part of the song, how explicit'; rb.onclick = function () { openRate({ id: o.id, label: '#' + o.id }); }; r.appendChild(rb); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);
@@ -12831,6 +12901,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       t.appendChild(el('div', 'muted', '#' + o.id + ' · ' + (o.status === 'done' ? 'sent to customer ' + hhmm(o.delivered) : 'rendered ' + hhmm(o.renderedAt) + ', waiting for your OK in the chat')));
       r.appendChild(t); if (!HELPER && o.status === 'done' && !o.custom && o.song && o.song.file_id) {   // fix it first, then 🔁 Redo in the chat: it uses what you saved here
         [['🎚' + (o.sections && o.sections.length ? '✓' : ''), 'Sections and BPM for the next Redo', openSections], ['✂' + (o.cuts ? '✓' : ''), 'Cuts for the next Redo', openCuts]].forEach(function (z) { var fb = el('button', 'small stX', z[0]); fb.title = z[1]; fb.onclick = function () { z[2](o); }; r.appendChild(fb); });
+        if (!o.tpl && !o.hdc && (o.clips || []).length) { var rb2 = el('button', 'small stX', '⭐' + (o.clips.some(function (c) { return c.r; }) ? '✓' : '')); rb2.title = 'Rate the media for the next Redo'; rb2.onclick = function () { openRate({ id: o.id, label: '#' + o.id }); }; r.appendChild(rb2); }
       }
       sc.appendChild(r);
     });
@@ -12895,6 +12966,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
   (function hello() { api('/api/me').then(function (r) { return r.json(); }).then(function (me) {
     HELPER = !!me.helper || me.name === 'Helper'; if (KEY && !HELPER) lock(false);
     if (me.bot) state.bot = me.bot;
+    if (RATE) { if (!me.owner) return lock(true, 'Only the owner can rate this.'); lock(false); document.body.classList.add('rfRateOnly'); openRate({ id: RATE, label: 'your media', app: true }); return; }
     if (!me.owner) return;
     loadStyles();
     setTimeout(wipeOrder, 2500);
@@ -12902,7 +12974,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var saved = null; try { saved = localStorage.getItem('rfStation'); } catch (e) {}
     var desktop = /tdesktop|macos|weba|webk|web|unigram/.test(TG.platform || '');
     if (HELPER || q.get('station') === '1' || saved === '1' || (saved === null && desktop)) openStation();
-  }).catch(function (e) { if (KEY) { lock(true, e.message || 'No connection. Trying again…'); if (!/no longer valid|Ctrl/.test(e.message || '')) setTimeout(hello, 5000); } }); })();
+  }).catch(function (e) { if (KEY || RATE) { lock(true, e.message || 'No connection. Trying again…'); if (!/no longer valid|Ctrl/.test(e.message || '')) setTimeout(hello, 5000); } }); })();
 
   // ---- phone-friendly first start inside Telegram: 720p vertical at 30 fps keeps exports small and within memory ----
   setTimeout(function () { try {

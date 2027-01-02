@@ -3115,6 +3115,7 @@ async function onUpdate(env, u) {
     if (q.data === 'l:happy' && cd.step === 'length') { const h = await happyFor(env, await getJ(env, 'user:' + q.from.id)); if (!h) return say(env, cd.chat, '🎉 Happy hour just ended, or the spots ran out. Your files are saved: you can still make this video.'); const dur = Math.floor(cd.song.dur || 0); cd.happyUse = h.id; cd.free = true; cd.seconds = dur ? Math.min(HAPPY_SECS, dur) : HAPPY_SECS; return checkout(env, cd); }
     if (q.data.startsWith('l:f') && cd.step === 'length') { const n = Number(q.data.slice(3)), u = await getJ(env, 'user:' + q.from.id); if (!freeLens(env).includes(n)) return; if (!u || (u.credits || 0) < n) return say(env, cd.chat, `You need ${n} credits for a free ${n} s video.`); cd.seconds = n; cd.free = true; cd.creditsUsed = n; return checkout(env, cd); }
     if (q.data.startsWith('l:') && cd.step === 'length') { const sec = Number(q.data.slice(2)); if (!(sec >= 5 && sec <= (cd.own ? OWN_MAX : maxSecs(env)))) return; cd.bonus = cd.sb && !cd.own ? bonusSecs(sec, cd.sb, Math.floor(cd.song.dur || 0)) : 0; cd.seconds = sec + cd.bonus; return prio(env) ? askSpeed(env, cd) : checkout(env, cd); }
+    if (q.data === 'rt:go' && cd.step === 'rate') { cd.rateOk = true; return checkout(env, cd); }
     if (q.data.startsWith('k:') && cd.step === 'speed') { cd.priority = q.data === 'k:1'; return checkout(env, cd); }
     return;
   }
@@ -3654,7 +3655,14 @@ async function askSpeed(env, d) {
   return say(env, d.chat, `Length: <b>${d.seconds} s</b> ✔️ ${ahead ? `There ${ahead === 1 ? 'is 1 order' : 'are ' + ahead + ' orders'} in the queue right now.` : 'The queue is empty right now.'}\nWant to skip the line?`, { reply_markup: { inline_keyboard: [[{ text: `Standard${base ? ' · ' + base + '⭐' : ''}`, callback_data: 'k:0' }], [{ text: `⚡ Skip the line · ${fast}⭐`, callback_data: 'k:1' }]] } });
 }
 
+// ⭐ media ratings. A clip carries r = { s: stars 1-5, p: 1 calm / 2 medium / 3 hard, x: how explicit 0-5, off: leave it out }; 'ratings' remembers them by file for next time
+const cleanRate = r => { if (!r || typeof r !== 'object') return null; const o = {}, n = (v, a, z) => v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) >= a && Number(v) <= z; if (n(r.s, 1, 5)) o.s = Number(r.s); if (n(r.p, 1, 3)) o.p = Number(r.p); if (n(r.x, 0, 5)) o.x = Number(r.x); if (r.off === true) o.off = true; return Object.keys(o).length ? o : null; };
+async function askRate(env, d) {
+  d.step = 'rate'; await putJ(env, 'draft:' + d.chat, d, 86400); const n = d.clips.filter(c => c.r).length, app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(ORIGIN) + '&rate=draft';
+  return say(env, d.chat, `⭐ <b>Rate your media first?</b>\n\nPick the best clips, which part of the song each one is for, and how explicit it is. The edit follows it, also on a helper's PC.${n ? `\n\n✓ ${n} of ${d.clips.length} rated already.` : ''}`, { reply_markup: { inline_keyboard: [[{ text: n ? '⭐ Change my ratings' : '⭐ Rate my media', web_app: { url: app } }], [{ text: n ? '🤝 Send it like this' : '⏭ Skip and send', callback_data: 'rt:go' }]] } });
+}
 async function checkout(env, d) {
+  if (d.own && !d.tpl && !d.rateOk) return askRate(env, d); delete d.rateOk;
   d.step = 'pay';
   const price = totalFor(env, d);
   if (price <= 0) { await env.ORDERS.delete('draft:' + d.chat); return placeOrder(env, d); }
@@ -4018,6 +4026,17 @@ async function handle(req, env) {
         if (id === 'mine') { const b = await getJ(env, 'mine'); if (!b) return text(req, 'No edit in progress.', 404); setPart(b); setBpm(b, await songSecs(env)); if (L.length) b.cuts = L; else delete b.cuts; await putJ(env, 'mine', b, 7 * 86400); return json(req, { ok: true }); }
         const o = await getJ(env, 'order:' + id); if (!o) return text(req, 'Order not found.', 404);
         setPart(o); setBpm(o, await songSecs(env)); if (L.length) o.cuts = L; else delete o.cuts; await saveOrder(env, o); return json(req, { ok: true, n: L.length });
+      }
+      if (path === '/api/rates') {   // ⭐ rate the media of an order, of My edit, or of the edit you're sending to a helper (draft)
+        const id = url.searchParams.get('order') || '', key = id === 'mine' ? 'mine' : id === 'draft' ? 'draft:' + env.OWNER_ID : 'order:' + id, x = await getJ(env, key); if (!x || (id === 'draft' && !(x.own && x.step === 'rate'))) return text(req, id === 'draft' ? 'This edit was already sent or cancelled.' : 'That edit is gone.', 404);
+        const L = (x.clips || []).filter(c => !c.declined), RM = (await getJ(env, 'ratings')) || {};
+        if (req.method !== 'POST') return json(req, { name: x.song ? x.song.name : '', status: x.status || '', clips: L.map(c => ({ file_id: c.file_id, kind: c.kind, r: c.r || null, old: (!c.r && c.uid && cleanRate(RM[c.uid])) || null })) });
+        let B; try { B = JSON.parse(await req.text()); } catch (e) { return text(req, 'Bad ratings.', 400); } if (!B || typeof B !== 'object') return text(req, 'Bad ratings.', 400);
+        const has = c => Object.prototype.hasOwnProperty.call(B, c.file_id), R = new Map(L.map(c => [c, has(c) ? cleanRate(B[c.file_id]) : c.r || null])); if (L.length && L.every(c => R.get(c) && R.get(c).off)) return text(req, 'Every file is left out. Keep at least one.', 400);
+        for (const c of L) { const r = R.get(c); if (r) c.r = r; else delete c.r; if (c.uid && has(c)) { delete RM[c.uid]; if (r) RM[c.uid] = r; } }
+        const ks = Object.keys(RM); for (const k of ks.slice(0, Math.max(0, ks.length - 2000))) delete RM[k]; await putJ(env, 'ratings', RM);
+        if (id === 'draft') { x.rateOk = true; await checkout(env, x); } else if (id === 'mine') await putJ(env, 'mine', x, 7 * 86400); else await saveOrder(env, x);
+        return json(req, { ok: true, n: L.filter(c => c.r).length });
       }
       if (path === '/api/mine/clear') { await env.ORDERS.delete('mine'); return json(req, { ok: true }); }
       if (path === '/api/queue' && !helper) { try { await annRun(env); } catch (e) { console.log('announce', e && e.message); } if (Date.now() - (Number(await env.ORDERS.get('cron:at')) || 0) > 30 * 60000) try { await followups(env); } catch (e) { console.log('followups', e && e.message); } }   // the Station only steps in when the timer isn't running; saved with this request (at most once per 10 min)
