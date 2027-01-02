@@ -1828,7 +1828,7 @@ async function filesOk(env, o) {   // every file in it was approved by you or a 
 }
 async function autoCmd(env, chat, t, wh) {
   const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (['on', 'all', 'off'].includes(a)) await env.ORDERS.put('autosend', a); const v = await autoSend(env);
-  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: (v === 'off' ? '✋ <b>Auto-send is off.</b> You check every finished video before it goes out.' : `📤 <b>Auto-send is on${v === 'all' ? ', helpers included' : ''}.</b> When the files of an order were approved, the finished video goes straight to the customer and you get a copy.${v === 'all' ? '' : '\n\nVideos made on a helper\'s PC still come to you first.'}`) + '\n\n/autosend on = your own Station\n/autosend all = helpers too\n/autosend off = check everything' }, wh));
+  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: (v === 'off' ? '✋ <b>Auto-send is off.</b> You check every finished video before it goes out.' : `📤 <b>Auto-send is on${v === 'all' ? ', helpers included' : ''}.</b> When the files of an order were approved, the finished video goes straight to the customer and you get a copy.${v === 'all' ? '' : '\n\nVideos made on a helper\'s PC still come to you first, except for /approved users.'}`) + '\n\n/autosend on = your own Station\n/autosend all = helpers too\n/autosend off = check everything' }, wh));
 }
 // ---- 👁 /showmedia: an order that didn't need your review still shows you its files. One sound per order, day and night (/showmedia silent = none). Nothing waits for you; ⛔ stops it
 const showOn = async env => (await env.ORDERS.get('showmedia')) !== '0';
@@ -2198,7 +2198,7 @@ async function helpersCmd(env, chat, t, wh) {
     const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
     if (!h) { h = { id: 'h' + Math.random().toString(36).slice(2, 9), name, pct: 50, at: Date.now() }; H.push(h); } if (pct !== null) h.pct = pct; h.sha = await sha(key); await putJ(env, 'helpers', H);
     const link = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
-    return out(`🤝 <b>Station link for ${esc(h.name)}</b> (${h.pct}% of the automatic paid edits their computer makes)\n\nThey can only render the queue, and every finished video comes to you first. The files are downloaded to their computer, so only give this to someone you trust.\n\n/helpers shows what they made · /helper ${esc(h.name)} makes a new link and the old one stops · /helper_off ${esc(h.name)} switches it off\n<code>${esc(link)}</code>`);
+    return out(`🤝 <b>Station link for ${esc(h.name)}</b> (${h.pct}% of the automatic paid edits their computer makes)\n\nThey can only render the queue. Finished videos come to you first, except for /approved users or with /autosend all. The files are downloaded to their computer, so only give this to someone you trust.\n\n/helpers shows what they made · /helper ${esc(h.name)} makes a new link and the old one stops · /helper_off ${esc(h.name)} switches it off\n<code>${esc(link)}</code>`);
   }
   if (cmd === '/helper_off') { const h = find(rest.join(' ')); if (!h) return out('No helper with that name. /helpers lists them.'); delete h.sha; await putJ(env, 'helpers', H); return out(`🤝 ${esc(h.name)}'s link no longer works. What they earned stays in /helpers.`); }
   if (cmd === '/helper_paid') {   // /helper_paid NAME STARS: you paid them
@@ -3417,7 +3417,7 @@ async function onUpdate(env, u) {
     const key = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
     await env.ORDERS.put('station:helper', await sha(key));
     const link = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'station=1&api=' + encodeURIComponent(ORIGIN) + '#k=' + key;
-    return say(env, chat, '🤝 <b>Helper Station link</b>\nThey can render orders, and every finished video comes to you first to approve. They only see the queue: no editor, no preview, no customer names or song titles. They can\'t cancel, clear or change anything, or see your own edits.\n\n⚠️ The files are still downloaded to their computer to render them, so only give this to someone you trust. Your own /station link keeps working.\n\nSending /helper again makes a new link and the old one stops working; /helper_off switches it off.\n<code>' + esc(link) + '</code>');
+    return say(env, chat, '🤝 <b>Helper Station link</b>\nThey can render orders. Finished videos come to you first to approve, except for /approved users or with /autosend all. They only see the queue: no editor, no preview, no customer names or song titles. They can\'t cancel, clear or change anything, or see your own edits.\n\n⚠️ The files are still downloaded to their computer to render them, so only give this to someone you trust. Your own /station link keeps working.\n\nSending /helper again makes a new link and the old one stops working; /helper_off switches it off.\n<code>' + esc(link) + '</code>');
   }
   if (t === '/helper_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station:helper'); return say(env, chat, '🤝 Helper link switched off. It no longer works.'); }
   if (t === '/station_off' && isOwner(env, from.id)) { await env.ORDERS.delete('station'); return say(env, chat, 'Station link switched off.'); }
@@ -4309,8 +4309,8 @@ async function handle(req, env) {
           return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const quiet = o.night && await nightOn(env) ? { silent: true } : null;
-        const as = await autoSend(env), okd = as !== 'off' && await filesOk(env, o), direct = helper ? as === 'all' && okd : okd || await auDirect(env, o);   // 📤 /autosend, or → APPROVED USERS
-        if ((reviewResult(env) && !o.custom && !direct) || (helper && !direct) || o.night) { // you see it first (always, when a helper made it)
+        const as = await autoSend(env), okd = (helper ? as === 'all' : as !== 'off') && await filesOk(env, o), direct = okd || await auDirect(env, o);   // 📤 /autosend, or → APPROVED USERS
+        if ((reviewResult(env) && !o.custom && !direct) || (helper && !direct) || o.night) { // you see it first
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, checkCap(o), checkKb(o), D.message_thread_id, quiet ? Object.assign(vmeta(url) || {}, quiet) : vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1);
@@ -4345,7 +4345,8 @@ async function handle(req, env) {
 // =====  APPROVED USERS  (everything about it is here; the lines elsewhere that use it are marked "→ APPROVED USERS")     =====
 // 1. Files you already approved for someone are not shown to you again when the same person sends them again. New files are, until they are an approved user.
 // 2. After AU_AT clean videos in a row, their new files are approved by themselves and their finished videos go straight to them. You get a copy. One decline or denial = back to 0.
-// Still always with you: Babecock, custom edits, videos made on a helper's PC, night-mode videos, and new takes you asked for.
+// It doesn't matter whose computer made the video: yours or a helper's.
+// Still always with you: Babecock, custom edits, night-mode videos, and new takes you asked for.
 // Switch: /approved off turns all of it off (the bot then works as before), /approved on turns it back on.
 // ============================================================================================================================
 const AU_AT = 3, AU_KEEP = 180 * 86400;   // clean videos needed · how long approved files are remembered
