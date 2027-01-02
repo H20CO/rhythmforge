@@ -312,6 +312,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
 .rtBox[data-load]::after { content: attr(data-load); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #b9b9c4; }
 .rtInfo { min-height: 1.4em; } .rtCtl { display: flex; flex-direction: column; gap: 8px; } .rtLab { display: block; font-size: 12px; color: #b9b9c4; margin-bottom: 3px; } .rtBtns, .rtNav { display: flex; gap: 6px; } .rtBtns button, .rtNav button { flex: 1; min-height: 44px; font-size: 15px; padding: 2px; }
 .rtBtns button.on { background: #ffc94a; color: #0b0b10; border-color: #ffc94a; font-weight: 700; } .rtNav .primary { flex: 1.5; } .rtNav button.on { background: #5b2330; } .rtDone { margin: auto; font-size: 18px; text-align: center; }
+.rate .rtBtns button { min-height: 64px; font-size: 18px; font-weight: 700; }
 
 </style>
 </head>
@@ -617,7 +618,7 @@ body.rfLock > *:not(.tgStation):not(.rfLockMsg) * { visibility: hidden !importan
       <label class="row"><span>Favour rated</span><input type="range" data-k="select.rating" min="0" max="1.5" step="0.05"><output></output></label>
       <label class="row" title="Uses each clip's explicitness (your rating in Rate media, or the AI's): tamer clips on calm parts, the most explicit ones on the loudest parts and drops. Clips with no explicitness rating are not affected."><span>Explicitness follows energy</span><input type="range" data-k="select.explicitMatch" min="0" max="1.5" step="0.05"><output></output></label>
       <label class="row" title="Build-up: calmer (or less explicit) clips early, the strongest ones late."><span>Build through song</span><input type="range" data-k="select.arc" min="0" max="1.5" step="0.05"><output></output></label>
-      <div class="checks"><label><input type="checkbox" data-k="select.avoidDupes"> Avoid near-duplicates</label></div>
+      <div class="checks"><label><input type="checkbox" data-k="select.avoidDupes"> Avoid near-duplicates</label><label title="Calm and full screen at the start, then more panels, faster cuts and stronger effects until the end, whatever the music does. Clips marked calm, medium or drop/hard follow it."><input type="checkbox" data-k="timing.rise"> Climb from calm to wild</label></div>
       <label class="row" title="Smart: scored on energy, look and variety. Clip order: in the order of your clip list, looping (like a manual AMV order). Random: any clip."><span>Next clip</span><select data-k="select.order"><option value="smart">Smart choice</option><option value="library">In my clip order</option><option value="random">Random</option></select></label>
       <label class="row" title="Where inside a clip each shot starts. Continue: each time a clip comes back it carries on where it stopped."><span>Start in clip</span><select data-k="select.srcMode"><option value="random">Random point</option><option value="continue">Continue from last use</option><option value="start">Always from the start</option></select></label>
       <label class="row" title="With Continue, when a clip reaches its end. Pull back: the shot moves back so it ends on the last frame (never runs out), then the clip starts over. Wrap: start over straight away."><span>At clip end</span><select data-k="select.atEnd"><option value="pullback">Pull back, then start over</option><option value="wrap">Start over</option></select></label>
@@ -1875,8 +1876,8 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       var sec = levelAt(st.sections, beats[b] + 0.01), len, dir = direct(beats[b] + 0.01), vel = false;
       if (dir && dir.beats > 0) len = dir.beats;
       else if (T.density === 'adaptive') {
-        len = sec.level === 'quiet' ? T.quietBeats : (sec.level === 'high' ? T.highBeats : T.midBeats);
-        if (sec.level === 'high' && isBar(b) && rand() < T.burst) burstUntil = b + bpb;
+        len = sec.level === 'quiet' ? T.quietBeats : (sec.level === 'high' ? (st.rise && st.rise(beats[b]) < 0.8 ? Math.max(2, T.highBeats) : T.highBeats) : T.midBeats);
+        if (sec.level === 'high' && !st.rise && isBar(b) && rand() < T.burst) burstUntil = b + bpb;
         if (b < burstUntil) len = 1;
       } else len = parseInt(T.density, 10) || 1;
       len = Math.max(1, Math.round(len));
@@ -1987,7 +1988,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       else if (L.mode === 'dynamic' || dseg) { // a directed part on auto (or dynamic) mixes layouts by loudness, whatever the global layout mode
         var set = (L.dynamicSet && L.dynamicSet.length > 1) ? L.dynamicSet : (dseg ? ['single', 'split2', 'triptych', 'grid4', 'mirror'] : (L.dynamicSet && L.dynamicSet.length ? L.dynamicSet : ['single']));
         if (tallV) { set = set.filter(function (x) { return !/^(triptych|cols4|cols5)$/.test(x); }); if (!set.length || (set.length === 1 && set[0] !== 'single')) set = ['single', 'split2'].concat(set.filter(function (x) { return x !== 'split2'; })); }
-        var wts = LAYOUT_WEIGHTS[segStarts[i].level] || LAYOUT_WEIGHTS.mid, tot = 0, w = [];
+        var wts = (st.rise ? riseLayouts(st.rise(segStarts[i].beat >= 0 ? beats[segStarts[i].beat] + 0.01 : 0)) : LAYOUT_WEIGHTS[segStarts[i].level]) || LAYOUT_WEIGHTS.mid, tot = 0, w = [];
         for (k = 0; k < set.length; k++) { var ww = (wts[set[k]] || 0.5) * (set[k] === prevName && set.length > 1 ? 0.15 : 1); w.push(ww); tot += ww; }
         var pick = rand() * tot;
         for (k = 0; k < set.length; k++) { pick -= w[k]; if (pick <= 0) break; }
@@ -2443,6 +2444,21 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
    * @param settings  partial settings (merged over defaults())
    * @param pins      optional {"slot@frame": {clipId, srcIn}} locked shots carried across re-rolls
    */
+  /** The song's structure as a climb from a to b: calm full-screen start, medium, hard from the turning point (the strongest drop near the middle, if there is one), strongest at the end. */
+  function riseSt(an, st, S) {
+    var W = st.riseWin || [], end = an.duration, a = clamp(W[0] || 0, 0, Math.max(0, end - 2)), b = W[1] > a + 2 ? Math.min(W[1], end) : end, L = b - a, bars = (st.bars || []).map(function (x) { return x.t; });
+    var near = function (t) { var r = t, d = 1e9; bars.forEach(function (x) { if (Math.abs(x - t) < d) { d = Math.abs(x - t); r = x; } }); return d < L * 0.12 ? r : t; }, hit = -1, best = -1;
+    st.drops.concat(st.sections.filter(function (x, i) { return i && x.level === 'high' && st.sections[i - 1].level !== 'high'; }).map(function (x) { return x.t0; })).forEach(function (d) { var u = (d - a) / L; if (u < 0.35 || u > 0.72) return; var e = levelAt(st.sections, d + 0.05).energy || 0.5, sc = e - Math.abs(u - 0.55) * 0.6; if (sc > best) { best = sc; hit = d; } });
+    var hi = hit >= 0 ? hit : near(a + L * 0.58), md = near(a + (hi - a) * 0.5); if (md <= a + 0.5 || md >= hi - 0.5) md = a + (hi - a) * 0.5;
+    var rise = function (t) { t = clamp(t, a, b); return t < md ? 0.3 * (t - a) / (md - a) : t < hi ? 0.3 + 0.25 * (t - md) / (hi - md) : 0.65 + 0.35 * (t - hi) / Math.max(0.1, b - hi); };
+    var o = {}; for (var k in st) o[k] = st[k]; o.rise = rise; o.riseEnd = b;
+    o.sections = [{ t0: 0, t1: md, level: 'quiet', energy: 0.15 }, { t0: md, t1: hi, level: 'mid', energy: 0.45 }, { t0: hi, t1: end, level: 'high', energy: 0.9 }];
+    o.beatEnergy = an.beats.map(function (t, i) { return clamp(0.85 * rise(t) + 0.15 * (st.beatEnergy[i] || 0), 0, 1); });
+    o.drops = st.drops.filter(function (d) { return d >= hi - 0.05; }); if (!o.drops.some(function (d) { return Math.abs(d - hi) < 0.5; })) o.drops.unshift(hi);
+    return o;
+  }
+  /** Panels while climbing: one picture, then two or three, then the fullest layouts. */
+  function riseLayouts(u) { var w = u < 0.3 ? { single: 1 } : u < 0.6 ? { split2: 3, mirror: 0.5, triptych: 1, custom: 0.3 } : u < 0.82 ? { split2: 0.8, triptych: 3, custom: 1, grid4: 1, cols4: 1 } : { triptych: 1, grid4: 4, cols4: 3, cols5: 2, custom: 0.5 }; ['single', 'split2', 'mirror', 'triptych', 'grid4', 'custom', 'cols4', 'cols5'].forEach(function (k) { w[k] = w[k] || 0.001; }); return w; }
   function plan(an, st, clips, settings, pins) {
     var S = merge(defaults(), settings || {}), fps = S.comp.fps, W = S.comp.w, H = S.comp.h; RF.maxSync = S.timing.maxSpeed > 0 ? Math.max(1.2, S.timing.maxSpeed * 0.75) : 0;
     if (fps > 45 && !S.f60) { S.f60 = true; S.fx.trans.frames = Math.round(S.fx.trans.frames * fps / 30); S.layout.transFrames = Math.round(S.layout.transFrames * fps / 30); }   // lengths are given in 30 fps frames
@@ -2459,6 +2475,10 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     if (!clips || !clips.length) throw new Error('No clips available. Add a folder in the Clips tab (or relax the filters).');
     if (!an || !an.beats || an.beats.length < 2) throw new Error('No beats detected. Analyze audio first.');
+    if (S.timing.rise && !S.layout.duo) {
+      st = riseSt(an, st, S); S.select.arc = 0; S.select.energyMatch = Math.max(S.select.energyMatch || 0, 1.2); if (clips.some(function (c) { return c.part > 0; })) { var hk = clamp((clips.filter(function (c) { return c.part === 3; }).length - 1) / 3, 0, 1); S.select.partMatch = Math.max(S.select.partMatch || 0, 1 + 2 * hk); S.select.reuse = (S.select.reuse || 0) * (1 - 0.75 * hk); }   /* with only one or two hard clips, others may help fill the panels */ S.scrollAuto = merge(S.scrollAuto || {}, { on: false, rapidSwap: '' });
+      if (!S.manual || S.manual.mode === 'off') { var rbl = 60 / (an.bpm || 120); S.rapid = (S.rapid || []).concat([{ t0: st.riseEnd - Math.max(4 * rbl, Math.min(8 * rbl, (st.riseEnd - st.sections[2].t0) * 0.35)), t1: st.riseEnd, rate: 2 }]); }   // the last bars: two cuts per beat
+    }
     var rand = rng(S.seed), i, j, k;
     var introClip = null;
     if (S.intro && S.intro.clipId) { // the intro video stays out of the rest of the edit unless you allow it
@@ -2931,6 +2951,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     }
     for (i = 0; i < st.sections.length; i++) { var sc = st.sections[i]; if (sc.level === 'quiet' && sc.t1 - sc.t0 >= 4) calms.push({ t0: sc.t0, t1: sc.t1 }); }
     fxOut.cine = { builds: builds, calm: calms };
+    if (st.rise) ['flash', 'zoom', 'shake', 'chroma', 'impact', 'glitch', 'tilt'].forEach(function (k3) { fxOut[k3].forEach(function (ev) { ev.amt = Math.min(k3 === 'flash' || k3 === 'impact' ? 1 : 1.6, ev.amt * (0.25 + 1.1 * st.rise(ev.t))); }); });   // the hits grow too
     if (F.glow.on) for (i = 0; i < st.sections.length; i++) if (st.sections[i].level === 'high') fxOut.glow.push({ t0: st.sections[i].t0, t1: st.sections[i].t1, amt: clamp(F.glow.amt * I, 0, 1) });
 
     // 5b) Beat bar hits.
@@ -3233,11 +3254,11 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       }
     },
     'Building Intensity': {
-      about: 'Starts calm and full frame; panels, pace and effects scale with the music.',
+      about: 'Starts calm and full frame, then panels, pace, effects and clips climb to the end, whatever the music does.',
       settings: {
-        timing: { density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 1, burst: 0.5, rampProb: 0.35, freezeProb: 0.8, pushIn: true, pushAmount: 7 },
-        layout: { mode: 'dynamic', dynamicSet: ['single', 'split2', 'triptych', 'grid4'], changeBars: 4, multiCut: 'lead', sideHold: 2, transFrames: 8 },
-        select: { energyMatch: 1.0, consistency: 0.5 },
+        timing: { rise: true, density: 'adaptive', quietBeats: 8, midBeats: 4, highBeats: 1, burst: 0.5, rampProb: 0.35, freezeProb: 0.8, pushIn: true, pushAmount: 7 },
+        layout: { mode: 'dynamic', dynamicSet: ['single', 'split2', 'triptych', 'grid4'], changeBars: 2, multiCut: 'lead', sideHold: 2, transFrames: 8 },
+        select: { energyMatch: 1.2, consistency: 0.3 },
         fx: { intensity: 1, flash: { on: true, amt: 0.6, prob: 0.4 }, zoom: { on: true, amt: 0.5, prob: 0.6 }, shake: { on: true, amt: 0.7, prob: 0.3 }, chroma: { on: true, amt: 0.5, prob: 0.3 }, glow: { on: true, amt: 0.5, style: 'soft' }, impact: { on: true, amt: 0.8 }, glitch: { on: false, amt: 0.4, prob: 0.2 }, blur: { on: true }, drift: 0.6, react: 1.0, look: 'punchy', vignette: 0.4, grain: 0.25, trans: { on: true, prob: 0.35, frames: 7, types: ['whip', 'zoom', 'punch', 'dissolve'] } }
       }
     },
@@ -8179,7 +8200,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     var an = state.audio.an, clips = eligible();
     if (!an || !clips.length) { state.plan = null; $('#planInfo').textContent = an ? 'Add clips to build the edit.' : (clips.length ? 'Choose a track to build the edit.' : ''); state.dirty = true; drawTimeline(); return; }
     var pins = state.plan ? planner.collectPins(state.plan) : null; if (state.pinsNext) { pins = state.pinsNext; state.pinsNext = null; }
-    try { state.plan = state.tpl && state.tpl.exact ? JSON.parse(JSON.stringify(state.tpl.plan)) : state.tpl ? planner.remake(state.tpl, clips, an, state.settings.seed) : planner.plan(an, state.audio.st, clips, state.settings, pins); }
+    try { state.plan = state.tpl && state.tpl.exact ? JSON.parse(JSON.stringify(state.tpl.plan)) : state.tpl ? planner.remake(state.tpl, clips, an, state.settings.seed) : (state.audio.st.riseWin = [state.x.from || 0, state.x.to || 0], planner).plan(an, state.audio.st, clips, state.settings, pins); }
     catch (e) { status(e.message, 'err'); return; }
     if (!state.tpl && state.settings.fx.obs && state.settings.fx.obs.on) obsTune(state.plan);
     computeTarget();
@@ -11920,6 +11941,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     if (chosen) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (the part you picked)');
     if (win[2]) setMsg('#' + o.id + ': using ' + fmtT(win[0]) + '–' + fmtT(win[0] + L) + ' of the song (drop at ' + fmtT(win[1]) + ')');
     }
+    if (!HE && !o.tpl && S.settings.timing.rise) { A.replan(); await sleep(600); await until(function () { return S.plan && !S.busy; }, 120000, 'the edit'); }   // it climbs over exactly this part
     if (o.hdc) return hdRender(o, A, S, L);
     // long video: Telegram's 50 MB would squeeze it, so first make a full-quality copy and keep it here; it's only uploaded if you tap "Send HD link" in the bot
     var hdMb = 0, pcH = pcMode(), tgRate = ((pcH ? 46.5 : 44) * 8 - 0.2 * L) / L;
@@ -12388,7 +12410,6 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     tick();
   }
   // ⭐ Rate media: one clip at a time, big. It doesn't touch the editor, so rendering goes on meanwhile
-  var XL = ['No nudity', 'Lingerie, bikini or suggestive', 'Topless', 'Top and bottom bare, no genitals', 'Full nudity', 'Sexual acts'];
   async function openRate(o) {
     var ov = el('div', 'tgSec rate' + (TOUCH ? ' touch' : '')), head = el('div', 'stHead'), ttl = el('b', '', '⭐ Rate · ' + o.label), xb = el('button', 'small', 'Close'), sv = el('button', 'small primary', o.app ? '✅ Submit' : '✅ Save'); sv.disabled = true;
     head.appendChild(ttl); head.appendChild(el('span', 'stSpace')); head.appendChild(xb); head.appendChild(sv); ov.appendChild(head);
@@ -12399,7 +12420,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
     xb.onclick = close;
     function get(k) { if (!urls[k]) { var u = urls[k] = { mb: '' }; u.p = fetchFile0(L[k].file_id, L[k].kind, k, function (g, t) { u.mb = g.toFixed(1) + (t ? ' / ' + t.toFixed(1) : '') + ' MB'; if (k === i && !done) box.setAttribute('data-load', 'Loading ' + u.mb); }).then(function (f) { return URL.createObjectURL(f); }); u.p.catch(function () { if (urls[k] === u) delete urls[k]; }); } return urls[k].p; }
     function keep() { try { localStorage.setItem(dk, JSON.stringify(R)); } catch (e) {} }
-    function n() { return R.filter(function (r) { return r && (r.s || r.p || r.x >= 0 || r.off); }).length; }
+    function n() { return R.filter(function (r) { return r && (r.p || r.off); }).length; }
     function show() {
       clearTimeout(adv); var at = i; box.innerHTML = ''; box.setAttribute('data-load', 'Loading…'); Object.keys(urls).forEach(function (k) { if (Math.abs(k - i) > 3) drop(k); });
       get(i).then(function (u) {
@@ -12411,14 +12432,12 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       }, function (e) { if (!done && at === i) { box.setAttribute('data-load', '⚠️ ' + e.message + ' · tap to try again'); box.onclick = function () { box.onclick = null; if (at === i) show(); }; } });
       draw();
     }
-    function set(k, v) { var r = R[i] = R[i] || {}, full = function () { return r.s && r.p && r.x >= 0; }, was = full(); if (r[k] === v) delete r[k]; else r[k] = v; keep(); draw(); clearTimeout(adv); if ((!was && full()) || (k === 'off' && r.off)) adv = setTimeout(function () { if (!done && i < L.length - 1) { i++; show(); } }, 450); }
+    function set(k, v) { var r = R[i] = R[i] || {}, full = function () { return r.p; }, was = full(); if (r[k] === v) delete r[k]; else r[k] = v; keep(); draw(); clearTimeout(adv); if ((k === 'p' && full()) || (k === 'off' && r.off)) adv = setTimeout(function () { if (!done && i < L.length - 1) { i++; show(); } }, 450); }
     function row(lab, items, key) { var w = el('div', 'rtRow'); w.appendChild(el('span', 'rtLab', lab)); var g = el('div', 'rtBtns'); items.forEach(function (x) { var b = el('button', 'small' + (x.on ? ' on' : ''), x.t); b.setAttribute('aria-pressed', x.on ? 'true' : 'false'); if (x.c) { b.style.borderColor = x.c; b.style.color = x.on ? '#0b0b10' : x.c; if (x.on) b.style.background = x.c; } if (x.l) b.setAttribute('aria-label', x.l); b.onclick = function () { set(key, x.v); }; g.appendChild(b); }); w.appendChild(g); ctl.appendChild(w); }
     function draw() {
       var r = R[i] || {}, c = n(); ctl.innerHTML = ''; box.classList.toggle('off', !!r.off); sv.disabled = false;
-      info.textContent = (i + 1) + ' of ' + L.length + ' · ' + c + ' rated' + (r.off ? ' · 🚫 left out' : r.x >= 0 ? ' · 🔥 ' + XL[r.x] : '');
-      row('⭐ How good', [1, 2, 3, 4, 5].map(function (v) { return { t: r.s >= v ? '★' : '☆', v: v, on: r.s >= v, l: v + ' stars' }; }), 's');
-      row('🎵 Part of the song', ['quiet', 'mid', 'high'].map(function (lv, k) { return { t: LV[lv][0], v: k + 1, on: r.p === k + 1, c: LV[lv][1] }; }), 'p');
-      row('🔥 How explicit', XL.map(function (t, k) { return { t: String(k), v: k, on: r.x === k, l: t }; }), 'x');
+      info.textContent = (i + 1) + ' of ' + L.length + ' · ' + c + ' rated' + (r.off ? ' · 🚫 left out' : r.p ? '' : ' · any part');
+      row('🎵 Which part of the song is it for?', ['quiet', 'mid', 'high'].map(function (lv, k) { return { t: LV[lv][0], v: k + 1, on: r.p === k + 1, c: LV[lv][1] }; }), 'p');
       var nav = el('div', 'rtNav'), bk = el('button', 'small', '◀ Back'), of = el('button', 'small' + (r.off ? ' on' : ''), r.off ? '↩ Use it' : '🚫 Leave out'), last = i === L.length - 1, nx = el('button', 'small primary', last ? (o.app ? '✅ Submit' : '✅ Save') : 'Next ▶');
       bk.disabled = !i; bk.onclick = function () { i--; show(); }; of.onclick = function () { set('off', true); }; nx.onclick = function () { if (last) save(); else { i++; show(); } }; [bk, of, nx].forEach(function (b) { nav.appendChild(b); }); ctl.appendChild(nav);
     }
@@ -12432,11 +12451,11 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       }).catch(function (e) { saving = false; sv.disabled = false; info.textContent = '⚠️ ' + e.message; });
     }
     sv.onclick = save;
-    me.keys = function (e) { if (!L.length || e.repeat) return; if (/^[1-5]$/.test(e.key)) set('s', Number(e.key)); else if (e.key === 'ArrowRight' && i < L.length - 1) { i++; show(); } else if (e.key === 'ArrowLeft' && i) { i--; show(); } else if (e.key === 'Escape') close(); };
+    me.keys = function (e) { if (!L.length || e.repeat) return; if (/^[1-3]$/.test(e.key)) set('p', Number(e.key)); else if (e.key === 'ArrowRight' && i < L.length - 1) { i++; show(); } else if (e.key === 'ArrowLeft' && i) { i--; show(); } else if (e.key === 'Escape') close(); };
     try {
       var d = await (await api('/api/rates?order=' + encodeURIComponent(o.id))).json(); if (done) return; L = d.clips || []; if (!L.length) { info.textContent = 'There are no files to rate.'; return; }
       dk = 'rfRate:' + o.id + ':' + L.length + ':' + L[0].file_id.slice(-24) + L[L.length - 1].file_id.slice(-24); var sv0 = null; try { sv0 = JSON.parse(localStorage.getItem(dk) || 'null'); } catch (e) {}
-      R = L.map(function (c, k) { return (sv0 && sv0.length === L.length ? sv0[k] : null) || c.r || c.old || null; }); if (!o.app && d.status === 'rendering') note('#' + o.id + ' is rendering right now: these ratings count for the next Redo.'); show();
+      R = L.map(function (c, k) { return (sv0 && sv0.length === L.length ? sv0[k] : null) || c.r || c.old || null; }).map(function (r) { var q = {}; if (r && r.p) q.p = r.p; if (r && r.off) q.off = true; return q.p || q.off ? q : null; }); if (!o.app && d.status === 'rendering') note('#' + o.id + ' is rendering right now: these ratings count for the next Redo.'); show();
     } catch (e) { info.textContent = '⚠️ ' + e.message; }
   }
   function fmtT(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
@@ -12883,7 +12902,7 @@ var api={create:create,bts:bts,HERO:HERO,SLOTS:ORDER};if(typeof module==='object
       r.appendChild(t);
       if (HELPER) { q.appendChild(r); return; }   // no sections, cuts or cancel
       if (!o.custom && o.song && o.song.file_id) { var sb = el('button', 'small stX', '🎚' + (o.sections && o.sections.length ? '✓' : '')); sb.title = 'Check / set the calm-medium-hard sections'; sb.onclick = function () { openSections(o); }; r.appendChild(sb); var cb2 = el('button', 'small stX', '✂' + (o.cuts ? '✓' : '')); cb2.title = 'Mark the cuts yourself while the song plays'; cb2.onclick = function () { openCuts(o); }; r.appendChild(cb2); }
-      if (!o.custom && !o.tpl && !o.hdc && (o.clips || []).length) { var rb = el('button', 'small stX', '⭐' + (o.clips.some(function (c) { return c.r; }) ? '✓' : '')); rb.title = 'Rate the media: best clips, part of the song, how explicit'; rb.onclick = function () { openRate({ id: o.id, label: '#' + o.id }); }; r.appendChild(rb); }
+      if (!o.custom && !o.tpl && !o.hdc && (o.clips || []).length) { var rb = el('button', 'small stX', '⭐' + (o.clips.some(function (c) { return c.r; }) ? '✓' : '')); rb.title = 'Choose which part of the song each clip is for'; rb.onclick = function () { openRate({ id: o.id, label: '#' + o.id }); }; r.appendChild(rb); }
       var x = el('button', 'small stX', '✕'); x.title = o.paid ? 'Cancel and refund ' + o.paid + '⭐' : 'Remove';
       x.onclick = function () { twoTap(x, o.paid ? 'Refund?' : 'Sure?', function () { return api('/api/cancel?order=' + encodeURIComponent(o.id) + (o.paid ? '&notify=1' : '')).then(pollStation); }); };
       r.appendChild(x); q.appendChild(r);

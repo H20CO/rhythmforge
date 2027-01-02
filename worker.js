@@ -3659,7 +3659,7 @@ async function askSpeed(env, d) {
 const cleanRate = r => { if (!r || typeof r !== 'object') return null; const o = {}, n = (v, a, z) => v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) >= a && Number(v) <= z; if (n(r.s, 1, 5)) o.s = Number(r.s); if (n(r.p, 1, 3)) o.p = Number(r.p); if (n(r.x, 0, 5)) o.x = Number(r.x); if (r.off === true) o.off = true; return Object.keys(o).length ? o : null; };
 async function askRate(env, d) {
   d.step = 'rate'; await putJ(env, 'draft:' + d.chat, d, 86400); const n = d.clips.filter(c => c.r).length, app = env.APP_URL + (env.APP_URL.includes('?') ? '&' : '?') + 'api=' + encodeURIComponent(ORIGIN) + '&rate=draft';
-  return say(env, d.chat, `⭐ <b>Rate your media first?</b>\n\nPick the best clips, which part of the song each one is for, and how explicit it is. The edit follows it, also on a helper's PC.${n ? `\n\n✓ ${n} of ${d.clips.length} rated already.` : ''}`, { reply_markup: { inline_keyboard: [[{ text: n ? '⭐ Change my ratings' : '⭐ Rate my media', web_app: { url: app } }], [{ text: n ? '🤝 Send it like this' : '⏭ Skip and send', callback_data: 'rt:go' }]] } });
+  return say(env, d.chat, `⭐ <b>Rate your media first?</b>\n\nTap Calm, Medium or Hard for each one, and it goes in that part of the song. Works on a helper's PC too.${n ? `\n\n✓ ${n} of ${d.clips.length} rated already.` : ''}`, { reply_markup: { inline_keyboard: [[{ text: n ? '⭐ Change my ratings' : '⭐ Rate my media', web_app: { url: app } }], [{ text: n ? '🤝 Send it like this' : '⏭ Skip and send', callback_data: 'rt:go' }]] } });
 }
 async function checkout(env, d) {
   if (d.own && !d.tpl && !d.rateOk) return askRate(env, d); delete d.rateOk;
