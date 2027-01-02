@@ -1554,14 +1554,14 @@ async function placeOrder(env, o) {
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
   if (o.own) { const b = await getJ(env, 'mine'); if (b && b.created === o.mineAt) await env.ORDERS.delete('mine'); return queueOrder(env, o); }
   const seen = reviewMedia(env) ? await auSeen(env, o) : null, dark = reviewMedia(env) && await nightOn(env), known = seen && !seen.length, trusted = reviewMedia(env) && !o.held && await auTrusted(env, o);
-  if (trusted || (known && !dark)) { if (known) o.okFiles = true; else o.auto = true; return queueOrder(env, o); }   // → APPROVED USERS: every file was approved before, or they are an approved user (auto = nobody has seen the new files)
-  const np = dark ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
+  if (trusted || (known && !dark)) { if (known) o.okFiles = true; else o.auto = true; return showMedia(env, o, queueOrder(env, o)); }   // → APPROVED USERS: every file was approved before, or they are an approved user (auto = nobody has seen the new files)
+  const np = dark ? await nightPass(env, o) : 0; if (np) return showMedia(env, o, nightQueue(env, o, np));
   if (reviewMedia(env) || isDuo(o)) {   // Babecock is always checked by you first
     o.status = 'review'; if (seen && seen.length < o.clips.length) o.okN = o.clips.length - seen.length; await saveOrder(env, o);
     await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! Our team is reviewing your media; then it goes into the queue. /status shows where it is.`, (kb => kb ? { reply_markup: kb } : undefined)(await shareKb(env, o)));
     return sendForReview(env, o, o.okN ? seen : o.clips.map((c, i) => i));   // → APPROVED USERS: only the new files
   }
-  return queueOrder(env, o);
+  return showMedia(env, o, queueOrder(env, o));
 }
 
 // ---- Is your Station rendering right now? It checks in every minute while auto-render runs.
@@ -1820,6 +1820,20 @@ async function reviewersCmd(env, chat, t, wh) {
   }
   if (!R.length) return out('👀 No reviewers yet. /reviewer NAME makes a link for someone you trust.');
   return out(`👀 <b>Reviewers</b>\n${R.map(r => `<b>${esc(r.name)}</b>: ${r.m || 0} media check${r.m === 1 ? '' : 's'}, ${r.e || 0} finished edit${r.e === 1 ? '' : 's'}`).join('\n')}\n\n/reviewer NAME adds one · /reviewer_off NAME removes one`);
+}
+// ---- 👁 /showmedia: an order that didn't need your review still shows you its files, without a sound. Nothing waits for you; ⛔ stops it
+const showOn = async env => (await env.ORDERS.get('showmedia')) !== '0';
+const showKb = (o, sure) => ({ inline_keyboard: sure ? [[{ text: '⚠️ Yes, deny it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: 'N:' + o.id }], [{ text: '↩️ No, go back', callback_data: 'sm:b:' + o.id }]] : [[{ text: '⛔ Something is wrong: deny it', callback_data: 'sm:n:' + o.id }]] });
+async function showMedia(env, o, queued) {
+  const r = await queued; try {   // first into the queue: if Telegram is slow, the order is already safe
+    if (!o.user || isOwner(env, o.user.id) || !(await showOn(env))) return r; const D = Object.assign({ disable_notification: true }, await dest(env, o)), n = o.clips.length;
+    await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `👁 <b>#${o.id}</b>: ${n} file${n === 1 ? '' : 's'}, no review needed. Already in the queue.`, reply_markup: showKb(o) }, D)); await reviewPage(env, o, 0, D);
+  } catch (e) { console.log('showmedia', e && e.message); } return r;
+}
+async function showTap(env, q) { const [, k, id] = q.data.split(':'), o = await getJ(env, 'order:' + id); return TG(env, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: !o || ['done', 'cancelled'].includes(o.status) ? { inline_keyboard: [[{ text: o && o.status === 'done' ? '✔️ Already sent to the customer' : '✔️ Already cancelled', callback_data: 'noop' }]] } : showKb(o, k === 'n') }); }
+async function showCmd(env, chat, t, wh) {
+  const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (a === 'on') await env.ORDERS.delete('showmedia'); else if (a === 'off') await env.ORDERS.put('showmedia', '0'); const on = await showOn(env);
+  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: on ? '👁 <b>Showing media is on.</b> When an order skips your review, you still get its files, without a sound. The order doesn\'t wait for you.\n/showmedia off = only the finished video' : '🙈 <b>Showing media is off.</b> Orders that skip your review only show you the finished video.\n/showmedia on turns it back on' }, wh));
 }
 async function denyOrder(env, o, block) {
   const refunded = await cancelOrder(env, o, false, true);
@@ -2347,7 +2361,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /announce: message everyone about levels and free daily videos, with the video, in their language (you see it first). Your own text: /announce en: … then es: … ru: … pt: … on new lines, also as the caption of a photo or video · /announce stop
 /followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
 /waiting: finished edits you haven't sent, media to review and custom edits to make
-/reminders N: remind me when one of those has waited N minutes (default 10; 2h = 2 hours) · /reminders off
+/reminders N: remind me after N minutes (default 10; 2h = 2 hours) · /reminders off
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
@@ -2357,7 +2371,8 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /night: render new orders while you sleep; you check the finished videos · /night off
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
-/approved: whose files and finished videos skip your check · /approved on | off · /approved USER_ID off
+/showmedia on | off: show files that skip review
+/approved: who skips your check · on | off · USER_ID off
 /hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
 /template NAME: sell your last own edit as "same edit, your media" · /templates
 /obsidian: the premium style for customers, its price and sample · /buyers: tell past buyers about streaks and Obsidian
@@ -2993,6 +3008,7 @@ async function onUpdate(env, u) {
       if (f.e) return redoMineEdit(env, f.e, wh);
       return TG(env, 'sendMessage', Object.assign({ text: f.old ? "That video was made before I kept each edit separately, so I can't bring back its files. Your latest edit: send /redo." : 'Nothing to redo: that edit is no longer kept.' }, wh));
     }
+    if (q.data.startsWith('sm:') && isOwner(env, q.from.id)) return showTap(env, q);
     if (q.data.startsWith('au:') && isOwner(env, q.from.id)) return auTap(env, q);   // → APPROVED USERS
     if (q.data.startsWith('ms:') && isOwner(env, q.from.id)) return songTap(env, q, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}));
     if (q.data.startsWith('hd:k:') && isOwner(env, q.from.id)) return hdCmd(env, { reply_to_message: Object.assign({}, q.message, { reply_markup: { inline_keyboard: [[{ callback_data: q.data.slice(5) }]] } }) }, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}), true);
@@ -3168,6 +3184,7 @@ async function onUpdate(env, u) {
     if (cmd === '/reopen') return reopenCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/fps') return fpsCmd(env, chat, t.split(/\s+/)[1], m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/showmedia') return showCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/approved') return auCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});   // → APPROVED USERS
     if (cmd === '/hd') return hdCmd(env, m, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
     if (/^\/template(s|_off|_on|_price)?$/.test(cmd)) return templateCmd(env, m, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
@@ -3307,6 +3324,7 @@ async function onUpdate(env, u) {
   if (/^\/reopen\b/.test(t) && isOwner(env, from.id)) return reopenCmd(env, chat, t);
   if (/^\/fps\b/.test(t) && isOwner(env, from.id)) return fpsCmd(env, chat, t.split(/\s+/)[1]);
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
+  if (/^\/showmedia\b/.test(t) && isOwner(env, from.id)) return showCmd(env, chat, t, {});
   if (/^\/approved\b/.test(t) && isOwner(env, from.id)) return auCmd(env, chat, t, {});   // → APPROVED USERS
   if (/^\/hd(@\w+)?$/.test(t) && isOwner(env, from.id)) return hdCmd(env, m, { chat_id: chat });
   if (/^\/template(s|_off|_on|_price)?(\s|$)/.test(t) && isOwner(env, from.id)) return templateCmd(env, m, chat, t);
