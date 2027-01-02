@@ -1593,24 +1593,26 @@ function waitMsg(L, head) {
   for (const o of S) { row.push({ text: `${WAITS[o.status][0]} Show #${o.id}`, callback_data: 'w:' + o.id }); if (row.length === 2) { rows.push(row); row = []; } } if (row.length) rows.push(row);
   return { parse_mode: 'HTML', text: `${head}\n\n` + S.map(o => `${WAITS[o.status][0]} <b>#${o.id}</b> ${esc((o.user && o.user.first_name) || '')}${o.paid ? ` · paid ${o.paid}⭐` : ''}: ${WAITS[o.status][1]} · ${agoTxt(Date.now() - waitSince(o))}`).join('\n') + (L.length > 15 ? `\n…and ${L.length - 15} more` : ''), reply_markup: { inline_keyboard: rows } };
 }
-const remCfg = async env => { const v = await env.ORDERS.get('rem:h'); return v === null || v === undefined ? 2 : Number(v) || 0; };   // hours before the first reminder; 0 = off
+const REM_MIN = 10;   // minutes before the first reminder, unless you set it with /reminders
+const remCfg = async env => { const m = await env.ORDERS.get('rem:m'); if (m !== null && m !== undefined) return Number(m) || 0; return (await env.ORDERS.get('rem:h')) === '0' ? 0 : REM_MIN; };   // in minutes; 0 = off (rem:h = switched off before this was in minutes)
+const remTxt = m => m % 60 ? m + ' min' : m / 60 + ' h';
 async function remindYou(env) {   // every 10 minutes. One message for everything; again after 8 h if something still waits
   const h = await remCfg(env); if (!h || await nightOn(env)) return; const L = await waitingOnYou(env), now = Date.now(), old = (id => L.some(o => String(o.id) === id)), S = env.ORDERS;
   if (!L.length) return;
   const R = JSON.parse((S.fresh ? await S.fresh('rem:last') : await S.get('rem:last')) || 'null') || { seen: {} };
-  const due = L.filter(o => now - waitSince(o) >= (o.status === 'custom' ? Math.max(12, h) : h) * 3600000), key = o => o.status + ':' + waitSince(o);
-  if (!due.some(o => { const x = R.seen[o.id]; return !x || x[0] !== key(o) || now - x[1] >= 8 * 3600000; }) || (R.at && now - R.at < 3600000)) return;   // never more than one an hour
+  const due = L.filter(o => now - waitSince(o) >= (o.status === 'custom' ? Math.max(720, h) : h) * 60000 - 60000), key = o => o.status + ':' + waitSince(o);
+  if (!due.some(o => { const x = R.seen[o.id]; return !x || x[0] !== key(o) || now - x[1] >= 8 * 3600000; }) || (R.at && now - R.at < Math.min(60, h) * 60000 - 60000)) return;   // one message at a time; with a short wait, a new order isn't held back by the last reminder
   const n = { at: now, seen: {} }; for (const k in R.seen) if (old(k)) n.seen[k] = R.seen[k]; for (const o of due) n.seen[o.id] = [key(o), now];
   await putJ(env, 'rem:last', n); if (S.flush) await S.flush();
   const r = await TG(env, 'sendMessage', Object.assign({ chat_id: env.OWNER_ID }, waitMsg(due, `⏰ <b>${due.length === 1 ? 'An order is' : due.length + ' orders are'} waiting for you</b>`)));
   if (R.mid) try { await TG(env, 'deleteMessage', { chat_id: env.OWNER_ID, message_id: R.mid }); } catch (e) {}   // the old reminder goes, so they don't pile up
   if (r.ok && r.result) { n.mid = r.result.message_id; await putJ(env, 'rem:last', n); }
 }
-async function waitCmd(env, chat, t, wh) {   // /waiting · /reminders 4 · /reminders off
+async function waitCmd(env, chat, t, wh) {   // /waiting · /reminders 30 · /reminders 2h · /reminders off
   const to = Object.assign({ chat_id: chat }, wh || {}), a = t.split(/\s+/)[1] || '';
   if (/^\/reminders/.test(t)) {
-    if (a) { const h = /^(off|stop|0)$/i.test(a) ? 0 : /^on$/i.test(a) ? 2 : Number(a); if (!(h >= 0 && h <= 72)) return TG(env, 'sendMessage', Object.assign({ text: 'Use /reminders 4 (hours, up to 72) or /reminders off.' }, to)); await env.ORDERS.put('rem:h', String(h)); }
-    const h = await remCfg(env); return TG(env, 'sendMessage', Object.assign({ text: h ? `⏰ I remind you when an order has waited ${h} h for you, and again every 8 h until it's done.\n/reminders 4 changes the hours · /reminders off · /waiting shows the list now` : '⏰ Reminders are off. /reminders on turns them back on. /waiting shows the list any time.' }, to));
+    if (a) { const x = /^(\d+)\s*(m|min|h)?$/i.exec(a), h = /^(off|stop|0)$/i.test(a) ? 0 : /^on$/i.test(a) ? REM_MIN : x ? Number(x[1]) * (/h/i.test(x[2] || '') ? 60 : 1) : -1; if (h !== 0 && !(h >= 10 && h <= 4320)) return TG(env, 'sendMessage', Object.assign({ text: 'Use /reminders 10 (minutes, 10 or more), /reminders 2h (hours, up to 72h) or /reminders off.' }, to)); await env.ORDERS.put('rem:m', String(h)); }
+    const h = await remCfg(env); return TG(env, 'sendMessage', Object.assign({ text: h ? `⏰ I remind you when an order has waited about ${remTxt(h)} for you (custom edits: 12 h), and again every 8 h until it's done.\n/reminders 30 = 30 minutes · /reminders 2h = 2 hours · /reminders off · /waiting shows the list now` : '⏰ Reminders are off. /reminders on turns them back on. /waiting shows the list any time.' }, to));
   }
   const L = await waitingOnYou(env); return TG(env, 'sendMessage', Object.assign(L.length ? waitMsg(L, `⏰ <b>Waiting for you: ${L.length}</b>`) : { text: '✅ Nothing is waiting for you.' }, to));
 }
@@ -2345,7 +2347,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /announce: message everyone about levels and free daily videos, with the video, in their language (you see it first). Your own text: /announce en: … then es: … ru: … pt: … on new lines, also as the caption of a photo or video · /announce stop
 /followups: send the due follow-ups now (free-video reminders, deals, surveys) and see what went out
 /waiting: finished edits you haven't sent, media to review and custom edits to make
-/reminders N: remind me when one of those has waited N hours (default 2) · /reminders off
+/reminders N: remind me when one of those has waited N minutes (default 10; 2h = 2 hours) · /reminders off
 /retry ORDER_ID: put a failed order back in the queue
 /review ORDER_ID: show an order's photos/videos again with the review buttons (❌ one, then ↩️ to ask the customer for new ones)
 /resong ORDER_ID: ask a customer to send their song again (it re-queues when they do)
