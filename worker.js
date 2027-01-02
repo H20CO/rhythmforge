@@ -1496,7 +1496,7 @@ async function idxDel(env, id) { const ids = (await getJ(env, 'idx')) || []; if 
 // Not for: people whose files you declined before, Babecock, custom edits. Switches itself off after 12 h.
 const NIGHT_MS = 12 * 3600000;
 async function nightOn(env) { const n = await getJ(env, 'night'); return !!(n && Date.now() - n.at < NIGHT_MS); }
-async function flagMedia(env, o) { const u = o.user && await getJ(env, 'user:' + o.user.id); if (u) { u.rep = (u.rep || 0) + 1; await putJ(env, 'user:' + u.id, u); } }   // you declined something of theirs
+async function flagMedia(env, o, all) { await auForget(env, o, all); const u = o.user && await getJ(env, 'user:' + o.user.id); if (u) { u.rep = (u.rep || 0) + 1; u.cl = []; await putJ(env, 'user:' + u.id, u); } }   // you declined something of theirs
 async function nightPass(env, o) {   // 0 = needs your review, 1 = someone new, 2 = you've approved them before
   if (o.held || o.custom || isDuo(o) || !o.user || (o.clips || []).some(c => c.declined || c.fresh)) return 0;
   const u = await getJ(env, 'user:' + o.user.id); if (!u || u.rep) return 0; return u.okd || (u.st && u.st.vids > 0) ? 2 : 1;
@@ -1553,11 +1553,12 @@ async function placeOrder(env, o) {
   if (o.trialUse) { const u = (await getJ(env, 'user:' + o.user.id)) || { id: o.user.id, credits: 0, joined: Date.now(), invites: 0 }; if (u.trialUsed) return say(env, o.chat, 'Your free trial was already used. Send /order to start a new video.'); u.trialUsed = Date.now(); await putJ(env, 'user:' + u.id, u); }
   if (o.creditsUsed) { const u = await getJ(env, 'user:' + o.user.id); if (!u || (u.credits || 0) < o.creditsUsed) return say(env, o.chat, `You don't have ${o.creditsUsed} credits anymore. Send /order to start again.`); u.credits -= o.creditsUsed; bump(u, 'spent', o.creditsUsed); await putJ(env, 'user:' + u.id, u); }
   if (o.own) { const b = await getJ(env, 'mine'); if (b && b.created === o.mineAt) await env.ORDERS.delete('mine'); return queueOrder(env, o); }
-  const np = reviewMedia(env) && await nightOn(env) ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
+  const seen = reviewMedia(env) ? await auSeen(env, o) : null, dark = reviewMedia(env) && await nightOn(env); if (seen && !seen.length && (!dark || await auTrusted(env, o))) { o.okFiles = true; return queueOrder(env, o); }   // → APPROVED USERS: every file was approved before
+  const np = dark ? await nightPass(env, o) : 0; if (np) return nightQueue(env, o, np);
   if (reviewMedia(env) || isDuo(o)) {   // Babecock is always checked by you first
-    o.status = 'review'; await saveOrder(env, o);
+    o.status = 'review'; if (seen && seen.length < o.clips.length) o.okN = o.clips.length - seen.length; await saveOrder(env, o);
     await say(env, o.chat, `✅ Order <b>#${o.id}</b> received! Our team is reviewing your media; then it goes into the queue. /status shows where it is.`, (kb => kb ? { reply_markup: kb } : undefined)(await shareKb(env, o)));
-    return sendForReview(env, o, o.clips.map((c, i) => i));
+    return sendForReview(env, o, o.okN ? seen : o.clips.map((c, i) => i));   // → APPROVED USERS: only the new files
   }
   return queueOrder(env, o);
 }
@@ -1662,7 +1663,7 @@ async function sendForReview(env, o, idx) {
   const who = o.user ? `${esc(o.user.first_name || '')}${o.user.username ? ' (@' + esc(o.user.username) + ')' : ''}` : 'someone';
   const D = await dest(env, o), full = idx.length === o.clips.length;
   const what = o.custom ? `✨ <b>Custom edit</b>` : `${esc(o.preset)}, ${SHAPES[o.shape || 'v'][0]}${o.seconds ? ', ' + o.seconds + ' s' : ''}${o.look && LOOKS[o.look] ? ', ' + LOOKS[o.look][0] : ''}${o.adv && Object.keys(o.adv).length ? ', ⚙️ ' + Object.entries(o.adv).map(([k, v]) => k + ' ' + v).join(' ') : ''}${o.priority ? ', ⚡ skip the line' : ''}`;
-  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.lvFree ? ', 🎮 free (level ' + o.lv + ')' : ''}${o.gift ? ', 🎁 your gift (no watermark)' : o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
+  await TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: `🔎 <b>Review #${o.id}</b> from ${who}: ${what}${o.paid ? `, paid ${o.paid}⭐` : ''}${o.tester ? ', 🧪 tester (free)' : ''}${o.lvFree ? ', 🎮 free (level ' + o.lv + ')' : ''}${o.gift ? ', 🎁 your gift (no watermark)' : o.trialUse ? ', 🎁 free trial' : o.free ? `, 🎁 free with ${o.creditsUsed} credits` : ''}. ${idx.length} item${idx.length === 1 ? '' : 's'} to check.${!full && o.okN ? ` ♻️ You approved their other ${o.okN} before.` : ''}${o.custom && o.notes && full ? `\n\n📝 <b>Notes:</b>\n${esc(o.notes).slice(0, 3000)}` : ''}` }, D));
   if (full) { try { await TG(env, o.song.video ? 'sendVideo' : 'sendAudio', Object.assign({ [o.song.video ? 'video' : 'audio']: o.song.file_id, caption: `#${o.id} song` }, D)); } catch (e) {} }
   o.reviewIdx = idx; delete o.btnAt; await saveOrder(env, o);
   if (isDuo(o)) await TG(env, 'sendMessage', Object.assign({ text: `👩 Babe: ${o.clips.map((c, i) => c.grp !== 'side' ? i + 1 : 0).filter(Boolean).join(', ')}\n🍆 Cock: ${o.clips.map((c, i) => c.grp === 'side' ? i + 1 : 0).filter(Boolean).join(', ')}\n\n⚠️ Approve only if everyone is clearly an adult performer or agreed to this. Social media photos of other people or celebrities: decline.` }, D));
@@ -2353,6 +2354,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /night: render new orders while you sleep; you check the finished videos · /night off
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
+/approved: whose finished videos send themselves · /approved on | off · /approved USER_ID off
 /hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
 /template NAME: sell your last own edit as "same edit, your media" · /templates
 /obsidian: the premium style for customers, its price and sample · /buyers: tell past buyers about streaks and Obsidian
@@ -2661,7 +2663,7 @@ async function ownerButton(env, q) {
   if (kind === 'j') return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: checkKb(o, n !== '0') });
   if (kind === 'n' || kind === 'b') return TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: reviewKb(o, kind === 'n' ? 'deny' : 'block') });
   if (kind === 'N' || kind === 'B') {
-    if (o.status === 'done') return reply(`#${o.id} was already sent.`); await flagMedia(env, o);
+    if (o.status === 'done') return reply(`#${o.id} was already sent.`); await flagMedia(env, o, true);
     const refunded = await denyOrder(env, o, kind === 'B');
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: kind === 'B' ? '🚫 Denied and blocked' : '⛔ Denied', callback_data: 'noop' }]] } });
     return reply(`#${o.id} ${kind === 'B' ? 'denied and the customer is blocked (/unblock ' + o.user.id + ' to undo)' : 'denied'}${refunded ? `, ${o.paid}⭐ refunded` : ''}.`);
@@ -2671,7 +2673,7 @@ async function ownerButton(env, q) {
     if (o.status !== 'review') return reply(`#${o.id} is already ${o.status}.`);
     if (!o.clips.some(c => !c.declined)) return reply(`#${o.id}: everything is declined. Ask for replacements instead.`);
     if (o.clips.some(c => c.declined)) await flagMedia(env, o); else { const au = o.user && await getJ(env, 'user:' + o.user.id); if (au && !au.okd) { au.okd = Date.now(); await putJ(env, 'user:' + au.id, au); } }
-    delete o.unseen; delete o.night; return queueOrder(env, o);
+    delete o.unseen; delete o.night; o.okFiles = true; await auKeep(env, o); return queueOrder(env, o);   // → APPROVED USERS
   }
   if (kind === 'r') {
     const bad = o.clips.map((c, i) => c.declined ? i : -1).filter(i => i >= 0);
@@ -2695,14 +2697,14 @@ async function ownerButton(env, q) {
     const r = await TG(env, o.result.kind === 'video' ? 'sendVideo' : 'sendDocument', { chat_id: o.chat, [o.result.kind === 'video' ? 'video' : 'document']: o.result.file_id, caption: await readyCap(env, o), supports_streaming: true, reply_markup: (await shareKb(env, o)) || undefined });
     if (isGone(r)) { await markGone(env, o); return reply(`🔕 #${o.id} can't be delivered: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot. If they come back, you can still send it.`, { reply_markup: goneKb(o) }); }
     if (!r.ok) return reply('Could not send it: ' + esc(r.description));
-    o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o);
+    o.status = 'done'; o.delivered = Date.now(); await saveOrder(env, o); await auCount(env, o);   // → APPROVED USERS
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '✅ Sent to the customer', callback_data: 'noop' }]] } });
     return onDelivered(env, o);
   }
   if (kind === 'o' && o.custom) return reply(await reopen(env, o));   // you made this one by hand: it goes back to the editor, not to the automatic queue
   if (kind === 'o') { // redo with a new take
     if (!o.anyway && !(await reach(env, o))) { await markGone(env, o); return reply(`🔕 #${o.id}: ${esc((o.user && o.user.first_name) || 'the customer')} blocked the bot, so I didn't queue a new take.`, { reply_markup: goneKb(o) }); }
-    o.status = 'queued'; o.seed = (o.seed || 1) + 7919; o.result = null; await saveOrder(env, o);
+    o.status = 'queued'; o.seed = (o.seed || 1) + 7919; o.result = null; o.watch = true; await saveOrder(env, o);   // → APPROVED USERS: you asked for a new take, so you see it first
     await TG(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: '🔁 Back in the queue (new take)', callback_data: 'noop' }]] } });
     return say(env, o.chat, `🎬 Your video (#${o.id}) is getting a final polish, it'll be here soon.`);
   }
@@ -2988,6 +2990,7 @@ async function onUpdate(env, u) {
       if (f.e) return redoMineEdit(env, f.e, wh);
       return TG(env, 'sendMessage', Object.assign({ text: f.old ? "That video was made before I kept each edit separately, so I can't bring back its files. Your latest edit: send /redo." : 'Nothing to redo: that edit is no longer kept.' }, wh));
     }
+    if (q.data.startsWith('au:') && isOwner(env, q.from.id)) return auTap(env, q);   // → APPROVED USERS
     if (q.data.startsWith('ms:') && isOwner(env, q.from.id)) return songTap(env, q, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}));
     if (q.data.startsWith('hd:k:') && isOwner(env, q.from.id)) return hdCmd(env, { reply_to_message: Object.assign({}, q.message, { reply_markup: { inline_keyboard: [[{ callback_data: q.data.slice(5) }]] } }) }, Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {}), true);
     if (q.data.startsWith('minesong:') && isOwner(env, q.from.id)) {   // that video is the song, not a clip
@@ -3162,6 +3165,7 @@ async function onUpdate(env, u) {
     if (cmd === '/reopen') return reopenCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/fps') return fpsCmd(env, chat, t.split(/\s+/)[1], m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/approved') return auCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});   // → APPROVED USERS
     if (cmd === '/hd') return hdCmd(env, m, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
     if (/^\/template(s|_off|_on|_price)?$/.test(cmd)) return templateCmd(env, m, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/obsidian') return obsidianCmd(env, m, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
@@ -3300,6 +3304,7 @@ async function onUpdate(env, u) {
   if (/^\/reopen\b/.test(t) && isOwner(env, from.id)) return reopenCmd(env, chat, t);
   if (/^\/fps\b/.test(t) && isOwner(env, from.id)) return fpsCmd(env, chat, t.split(/\s+/)[1]);
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
+  if (/^\/approved\b/.test(t) && isOwner(env, from.id)) return auCmd(env, chat, t, {});   // → APPROVED USERS
   if (/^\/hd(@\w+)?$/.test(t) && isOwner(env, from.id)) return hdCmd(env, m, { chat_id: chat });
   if (/^\/template(s|_off|_on|_price)?(\s|$)/.test(t) && isOwner(env, from.id)) return templateCmd(env, m, chat, t);
   if (/^\/templates?$/.test(t)) return tplList(env, chat);
@@ -3447,7 +3452,7 @@ async function onUpdate(env, u) {
     if (!f) return say(env, chat, `Please send ${o.need} photo${o.need === 1 ? '' : 's'}/video${o.need === 1 ? '' : 's'} to replace the declined ones.`);
     if (f.file_size > 20 * 1024 * 1024) return say(env, chat, '⚠️ That file is over 20 MB. Send it as a regular video so Telegram compresses it.');
     const i = o.clips.findIndex(c => c.declined); if (i < 0) return; const wasG = o.clips[i].grp;
-    o.clips[i] = { file_id: f.file_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4'), fresh: true }; if (wasG) o.clips[i].grp = wasG; if (m.document) o.clips[i].as = 'document'; else if (m.animation) o.clips[i].as = 'animation'; o.need--;
+    o.clips[i] = { file_id: f.file_id, uid: f.file_unique_id, kind, name: f.file_name || (kind === 'photo' ? 'photo.jpg' : 'clip.mp4'), fresh: true }; if (wasG) o.clips[i].grp = wasG; if (m.document) o.clips[i].as = 'document'; else if (m.animation) o.clips[i].as = 'animation'; o.need--;
     if (o.need > 0) { await saveOrder(env, o); if (!m.media_group_id) await say(env, chat, `Got it 👍 ${o.need} more to go.`); return; }
     const fresh = o.clips.map((c, j) => c.fresh ? j : -1).filter(j => j >= 0); o.clips.forEach(c => delete c.fresh);
     o.status = 'review'; await saveOrder(env, o); await env.ORDERS.delete('draft:' + chat);
@@ -4271,7 +4276,8 @@ async function handle(req, env) {
           return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const quiet = o.night && await nightOn(env) ? { silent: true } : null;
-        if ((reviewResult(env) && !o.custom) || helper || o.night) { // you see it first (always, when a helper made it)
+        const direct = !helper && await auDirect(env, o);   // → APPROVED USERS
+        if ((reviewResult(env) && !o.custom && !direct) || helper || o.night) { // you see it first (always, when a helper made it)
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, checkCap(o), checkKb(o), D.message_thread_id, quiet ? Object.assign(vmeta(url) || {}, quiet) : vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1);
@@ -4292,7 +4298,7 @@ async function handle(req, env) {
         if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }
         const rpT = await partsStart(env, o.id, o.result && o.result.file_id, url);
         await onDelivered(env, o);
-        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(o.custom ? [[{ text: '✏️ Reopen and change it', callback_data: `o:${o.id}` }]] : []) } }, await dest(env, o))); } catch (e) {} }
+        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}${direct ? ' (approved user: it was sent by itself)' : ''}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(direct && o.user ? [[{ text: '✋ Check their videos first again', callback_data: 'au:off:' + o.user.id }]] : []).concat(o.custom ? [[{ text: '✏️ Reopen and change it', callback_data: `o:${o.id}` }]] : []) } }, await dest(env, o))); } catch (e) {} }
         return json(req, { ok: true, rp: rpT });
       }
       return text(req, 'Unknown request.', 404);
@@ -4300,3 +4306,56 @@ async function handle(req, env) {
     return text(req, 'RhythmForge bot is running.');
   }
 }
+
+
+// ============================================================================================================================
+// =====  APPROVED USERS  (everything about it is here; the lines elsewhere that use it are marked "→ APPROVED USERS")     =====
+// 1. Files you already approved for someone are not shown to you again when the same person sends them again. New files always are.
+// 2. After AU_AT clean videos in a row, their finished videos go straight to them. You get a copy. One decline or denial = back to 0.
+// Still always with you: Babecock, custom edits, videos made on a helper's PC, night-mode videos, and new takes you asked for.
+// Switch: /approved off turns all of it off (the bot then works as before), /approved on turns it back on.
+// ============================================================================================================================
+const AU_AT = 3, AU_KEEP = 180 * 86400;   // clean videos needed · how long approved files are remembered
+const auOn = async env => (await env.ORDERS.get('au:off')) !== '1';
+const auFits = o => !!o && !!o.user && !o.custom && !o.own && !isDuo(o);
+// file ids you approved for this person: okf:<user> = [ids]
+const auFiles = async (env, uid) => (await getJ(env, 'okf:' + uid)) || [];
+async function auSeen(env, o) {   // which files of this order you have NOT approved yet ([] = all known); null = check everything, as always
+  if (!auFits(o) || o.held || o.clips.some(c => c.declined || c.fresh) || !(await auOn(env))) return null;
+  const K = new Set(await auFiles(env, o.user.id)), L = o.clips.map((c, i) => c.uid && K.has(c.uid) ? -1 : i).filter(i => i >= 0); return L.length === o.clips.length ? null : L;
+}
+async function auKeep(env, o) {   // you (or a reviewer) approved these
+  if (!auFits(o)) return; const ids = o.clips.filter(c => !c.declined && c.uid).map(c => c.uid); if (!ids.length) return;
+  const K = await auFiles(env, o.user.id); await putJ(env, 'okf:' + o.user.id, K.filter(x => !ids.includes(x)).concat(ids).slice(-1500), AU_KEEP);
+}
+async function auForget(env, o, all) {   // declined files (or the whole denied order) are never known again
+  if (!o || !o.user) return; const bad = o.clips.filter(c => c.uid && (all || c.declined)).map(c => c.uid), K = bad.length ? await auFiles(env, o.user.id) : []; if (K.some(x => bad.includes(x))) await putJ(env, 'okf:' + o.user.id, K.filter(x => !bad.includes(x)), AU_KEEP);
+}
+function auClean(u, fixed) {   // clean videos in a row. People from before this existed: what they already have, if nothing of theirs was ever declined
+  if (Array.isArray(u.cl)) return u.cl.length; return fixed && !u.rep ? Math.min(AU_AT, (u.st && u.st.vids) || 0) : 0;
+}
+async function auCount(env, o) {   // you sent them a finished video: one more. The same files again or a copy without the watermark doesn't count
+  if (!auFits(o) || o.unlockOf || o.remixOf || o.unseen || !o.okFiles || o.clips.some(c => c.declined)) return; const u = await getJ(env, 'user:' + o.user.id); if (!u) return;
+  const L = Array.isArray(u.cl) ? u.cl : Array.from({ length: auClean(u, await env.ORDERS.get('meta:repfix')) }, (x, i) => 'old' + i); if (L.includes(o.id)) return; u.cl = L.concat(o.id).slice(-AU_AT); await putJ(env, 'user:' + u.id, u);
+}
+async function auTrusted(env, o) {
+  if (!auFits(o) || !(await auOn(env))) return false; const u = await getJ(env, 'user:' + o.user.id); return !!u && !u.noauto && !u.blocked && auClean(u, await env.ORDERS.get('meta:repfix')) >= AU_AT;
+}
+async function auDirect(env, o) {   // may this finished video go straight to them? Only when somebody has checked every file in it
+  if (!auFits(o) || o.night || o.unseen || o.watch || !(await auTrusted(env, o))) return false; const use = o.clips.filter(c => !c.declined); if (o.okFiles && !use.some(c => c.fresh)) return true;
+  const K = new Set(await auFiles(env, o.user.id)); return use.length > 0 && use.every(c => c.uid && K.has(c.uid));
+}
+async function auSet(env, id, off) { const u = await getJ(env, 'user:' + id); if (!u) return null; if (off) u.noauto = true; else delete u.noauto; await putJ(env, 'user:' + id, u); return u; }
+async function auTap(env, q) {   // ✋ under the copy you get
+  const u = await auSet(env, q.data.split(':')[2], true), to = Object.assign({ chat_id: q.message.chat.id }, q.message.message_thread_id ? { message_thread_id: q.message.message_thread_id } : {});
+  return TG(env, 'sendMessage', Object.assign({ parse_mode: 'HTML', text: u ? `✋ ${uName(u)}'s finished videos come to you first again.\nUndo: <code>/approved ${u.id} on</code>` : 'I can\'t find that person any more.' }, to));
+}
+async function auCmd(env, chat, t, wh) {
+  const out = text => TG(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML' }, wh)), a = t.trim().split(/\s+/).slice(1);
+  if (/^(on|off)$/i.test(a[0] || '')) { const off = /off/i.test(a[0]); if (off) await env.ORDERS.put('au:off', '1'); else await env.ORDERS.delete('au:off'); return out(off ? '⏸ <b>Approved users are off.</b> You check every file and every finished video again. /approved on turns it back on.' : `✅ <b>Approved users are on.</b> After ${AU_AT} clean videos in a row, finished videos send themselves, and files you approved before are skipped.`); }
+  if (/^\d+$/.test(a[0] || '') && /^(on|off)$/i.test(a[1] || '')) { const off = /off/i.test(a[1]), u = await auSet(env, a[0], off); return out(!u ? `No customer with id ${a[0]}.` : off ? `✋ ${uName(u)}'s finished videos always come to you first.` : `👍 ${uName(u)} can be an approved user again (after ${AU_AT} clean videos).`); }
+  if (a.length) return out('Use: /approved · /approved on · /approved off · /approved USER_ID off');
+  const fx = await env.ORDERS.get('meta:repfix'), U = (await allUsers(env)).filter(u => !isOwner(env, u.id) && !u.gone && auClean(u, fx) >= AU_AT), yes = U.filter(u => !u.noauto), no = U.filter(u => u.noauto), line = u => `• ${uName(u)} <code>${u.id}</code>`;
+  return out(`✅ <b>Approved users: ${yes.length}</b>${await auOn(env) ? '' : ' (⏸ switched off)'}\nTheir finished videos go straight to them. You still check every new file.\n\n${yes.slice(0, 40).map(line).join('\n') || 'Nobody yet.'}${yes.length > 40 ? `\n…and ${yes.length - 40} more` : ''}${no.length ? `\n\n✋ <b>You check these first</b>\n${no.slice(0, 20).map(line).join('\n')}` : ''}\n\n<code>/approved USER_ID off</code> = check one person's videos first\n/approved off = switch all of this off`);
+}
+// =====  END OF APPROVED USERS  ==============================================================================================
