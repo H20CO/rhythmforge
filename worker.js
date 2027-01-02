@@ -1821,6 +1821,15 @@ async function reviewersCmd(env, chat, t, wh) {
   if (!R.length) return out('👀 No reviewers yet. /reviewer NAME makes a link for someone you trust.');
   return out(`👀 <b>Reviewers</b>\n${R.map(r => `<b>${esc(r.name)}</b>: ${r.m || 0} media check${r.m === 1 ? '' : 's'}, ${r.e || 0} finished edit${r.e === 1 ? '' : 's'}`).join('\n')}\n\n/reviewer NAME adds one · /reviewer_off NAME removes one`);
 }
+// ---- 📤 /autosend: once somebody approved the files of an order, its finished video goes straight to the customer. 'on' = made on your own Station, 'all' = on a helper's PC too, 'off' = you check every finished video
+const autoSend = async env => (await env.ORDERS.get('autosend')) || 'on';
+async function filesOk(env, o) {   // every file in it was approved by you or a reviewer. Not: night orders nobody checked, a new take you asked for, or someone you marked ✋
+  if (!o.okFiles || o.custom || o.night || o.unseen || o.watch || !o.user || o.clips.some(c => c.fresh)) return false; const u = await getJ(env, 'user:' + o.user.id); return !(u && u.noauto);
+}
+async function autoCmd(env, chat, t, wh) {
+  const a = (t.trim().split(/\s+/)[1] || '').toLowerCase(); if (['on', 'all', 'off'].includes(a)) await env.ORDERS.put('autosend', a); const v = await autoSend(env);
+  return TG(env, 'sendMessage', Object.assign({ chat_id: chat, parse_mode: 'HTML', text: (v === 'off' ? '✋ <b>Auto-send is off.</b> You check every finished video before it goes out.' : `📤 <b>Auto-send is on${v === 'all' ? ', helpers included' : ''}.</b> When the files of an order were approved, the finished video goes straight to the customer and you get a copy.${v === 'all' ? '' : '\n\nVideos made on a helper\'s PC still come to you first.'}`) + '\n\n/autosend on = your own Station\n/autosend all = helpers too\n/autosend off = check everything' }, wh));
+}
 // ---- 👁 /showmedia: an order that didn't need your review still shows you its files, without a sound. Nothing waits for you; ⛔ stops it
 const showOn = async env => (await env.ORDERS.get('showmedia')) !== '0';
 const showKb = (o, sure) => ({ inline_keyboard: sure ? [[{ text: '⚠️ Yes, deny it' + (o.paid ? ` and refund ${o.paid}⭐` : ''), callback_data: 'N:' + o.id }], [{ text: '↩️ No, go back', callback_data: 'sm:b:' + o.id }]] : [[{ text: '⛔ Something is wrong: deny it', callback_data: 'sm:n:' + o.id }]] });
@@ -2371,6 +2380,7 @@ const ADMIN = `<b>Your commands</b> (only you can use these)
 /night: render new orders while you sleep; you check the finished videos · /night off
 /helper NAME 50: a limited Station link for someone you trust, who gets 50% of the paid edits their computer makes · /helpers: what each one made · /helper_paid NAME STARS · /helper_off NAME
 /reviewer NAME: a link for someone who checks files and finished edits with you · /reviewers · /reviewer_off NAME
+/autosend on | all | off: finished videos send themselves
 /showmedia on | off: show files that skip review
 /approved: who skips your check · on | off · USER_ID off
 /hd (as a reply to one of your own edits, or alone for the last one): make it again in full quality on your own Station
@@ -3184,6 +3194,7 @@ async function onUpdate(env, u) {
     if (cmd === '/reopen') return reopenCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/fps') return fpsCmd(env, chat, t.split(/\s+/)[1], m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/night') return nightCmd(env, chat, t.split(/\s+/)[1] || '', m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
+    if (cmd === '/autosend') return autoCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/showmedia') return showCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});
     if (cmd === '/approved') return auCmd(env, chat, t, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {});   // → APPROVED USERS
     if (cmd === '/hd') return hdCmd(env, m, Object.assign({ chat_id: chat }, m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}));
@@ -3266,7 +3277,7 @@ async function onUpdate(env, u) {
     const o = await getJ(env, 'order:' + m.successful_payment.invoice_payload.slice(2));
     if (o) {
       const c = { id: newId(), chat: o.chat, user: o.user, song: o.song, clips: o.clips.filter(x => !x.declined), preset: o.preset, shape: o.shape, look: o.look || '', seconds: o.seconds, created: Date.now(), unlockOf: o.id, paid: m.successful_payment.total_amount, charge: m.successful_payment.telegram_payment_charge_id };
-      for (const k of ['adv', 'seed', 'sections', 'cuts', 'from', 'auto']) if (o[k] !== undefined && o[k] !== null) c[k] = o[k];
+      for (const k of ['adv', 'seed', 'sections', 'cuts', 'from', 'auto', 'okFiles']) if (o[k] !== undefined && o[k] !== null) c[k] = o[k];
       o.unlocked = c.id; await saveOrder(env, o);
       await say(env, chat, '💎 Paid, thank you! Your video is being made again without the watermark.');
       return queueOrder(env, c);   // its photos/videos were already approved the first time
@@ -3324,6 +3335,7 @@ async function onUpdate(env, u) {
   if (/^\/reopen\b/.test(t) && isOwner(env, from.id)) return reopenCmd(env, chat, t);
   if (/^\/fps\b/.test(t) && isOwner(env, from.id)) return fpsCmd(env, chat, t.split(/\s+/)[1]);
   if (/^\/night\b/.test(t) && isOwner(env, from.id)) return nightCmd(env, chat, t.split(/\s+/)[1] || '');
+  if (/^\/autosend\b/.test(t) && isOwner(env, from.id)) return autoCmd(env, chat, t, {});
   if (/^\/showmedia\b/.test(t) && isOwner(env, from.id)) return showCmd(env, chat, t, {});
   if (/^\/approved\b/.test(t) && isOwner(env, from.id)) return auCmd(env, chat, t, {});   // → APPROVED USERS
   if (/^\/hd(@\w+)?$/.test(t) && isOwner(env, from.id)) return hdCmd(env, m, { chat_id: chat });
@@ -4297,8 +4309,8 @@ async function handle(req, env) {
           return json(req, { ok: true, rp: await partsStart(env, o.id, o.result.file_id, url) });
         }
         const quiet = o.night && await nightOn(env) ? { silent: true } : null;
-        const direct = !helper && await auDirect(env, o);   // → APPROVED USERS
-        if ((reviewResult(env) && !o.custom && !direct) || helper || o.night) { // you see it first (always, when a helper made it)
+        const as = await autoSend(env), okd = as !== 'off' && await filesOk(env, o), direct = helper ? as === 'all' && okd : okd || await auDirect(env, o);   // 📤 /autosend, or → APPROVED USERS
+        if ((reviewResult(env) && !o.custom && !direct) || (helper && !direct) || o.night) { // you see it first (always, when a helper made it)
           const D = await dest(env, o), r1 = await sendFile(env, D.chat_id, blob, name, checkCap(o), checkKb(o), D.message_thread_id, quiet ? Object.assign(vmeta(url) || {}, quiet) : vmeta(url));
           if (!r1.ok) return text(req, 'Telegram refused it: ' + (r1.description || ''), 502);
           await noteSent(env, o.id, r1);
@@ -4318,8 +4330,8 @@ async function handle(req, env) {
         const res2 = r.result || {}, f2 = res2.video || res2.document;
         if (f2 && !o.result) { o.result = { file_id: f2.file_id, kind: res2.video ? 'video' : 'document' }; await saveOrder(env, o); }
         const rpT = await partsStart(env, o.id, o.result && o.result.file_id, url);
-        await onDelivered(env, o);
-        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}${direct ? ' (approved user: it was sent by itself)' : ''}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(direct && o.user ? [[{ text: '✋ Check their videos first again', callback_data: 'au:off:' + o.user.id }]] : []).concat(o.custom ? [[{ text: '✏️ Reopen and change it', callback_data: `o:${o.id}` }]] : []) } }, await dest(env, o))); } catch (e) {} }
+        await onDelivered(env, o); if (direct) await auCount(env, o);
+        if (f2) { try { await TG(env, res2.video ? 'sendVideo' : 'sendDocument', Object.assign({ [res2.video ? 'video' : 'document']: f2.file_id, caption: `✅ Delivered #${o.id}${direct ? (okd ? ' (sent by itself: the files were approved)' : ' (approved user: it was sent by itself)') : ''}`, reply_markup: { inline_keyboard: [[{ text: '🎞 Before/After', callback_data: `ba:${o.id}` }]].concat(direct && o.user ? [[{ text: '✋ Check their videos first again', callback_data: 'au:off:' + o.user.id }]] : []).concat(o.custom ? [[{ text: '✏️ Reopen and change it', callback_data: `o:${o.id}` }]] : []) } }, await dest(env, o))); } catch (e) {} }
         return json(req, { ok: true, rp: rpT });
       }
       return text(req, 'Unknown request.', 404);
